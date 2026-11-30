@@ -2,33 +2,58 @@
 .env
 .env.*
 !.env.example
-!**/.env.example
-!**/.env.testing.example
+!.env.testing.example
+.my.cnf
+.mylogin.cnf
 
 # Local isolated database recovery environments
 /.mysql-recovery-*/
 /.mysql-production-candidate-*/
+/.mysql-provenance-rehearsal-*/
 
 # JavaScript build and dependencies
 node_modules/
 dist/
 build/
+coverage/
+playwright-report/
+test-results/
 
 # PHP dependencies and runtime
 vendor/
 *.log
-laravel-serve*.log
 .phpunit.cache/
 .phpunit.result.cache
-logistics-backend/storage/qa/
+/logistics-backend/storage/qa/
 
 # Investigation and generated artifacts
 .tmp-*/
+/.codex-artifacts/
+/OUTPUT/
+/PowerPoint_BaoVe_DATN_Logistics/
+/PowerPoint_BaoVe_DATN_Logistics.zip
+/PowerPoint_BaoVe_DATN_Logistics_Professional/
+/PowerPoint_BaoVe_DATN_Logistics_Professional.zip
+/tomer finance*
+*.bak
+*.orig
+*.tmp
+
+# Local database exports.
+*.sql.gz
+*.sql.bz2
+*.sql.xz
+*.sql.zip
+/logistics-backend/database/snapshots/*.sql
+/logistics-backend/database/snapshots/*.sql.*
+/docs/customer-web/screenshots/create-request-desktop.png
+/docs/customer-web/screenshots/create-request-mobile.png
+/docs/customer-web/screenshots/create-request-wide.png
 
 # Machine-local recovery material is maintained outside feature branches.
 # Remove these entries only in a dedicated, security-reviewed operations PR.
-docs/recovery/
-ops/mysql/
+/docs/recovery/
+/ops/mysql/
 
 # Operating system files
 .DS_Store
@@ -37,6 +62,3 @@ Thumbs.db
 # Editors
 .idea/
 .vscode/
-## Database snapshots
-database/snapshots/*.sql
-/.mysql-provenance-rehearsal-20261118/
