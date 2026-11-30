@@ -86,11 +86,13 @@ final class ChinaPurchaseShipping
             } elseif ((float) $subtotal > 0) {
                 $goodsVndKnown = false;
             }
+
             return ['id' => $line->id, 'name' => $source->product_name, 'quantity' => $quantity];
         })->filter()->values();
         $fee = $purchase->china_shipping_cny === null ? null
             : $this->decimal($this->cents((string) $purchase->china_shipping_cny) - $this->cents((string) $purchase->china_shipping_refund_cny));
         $feeVnd = $fee === null ? null : $this->netVnd($purchase, $fee);
+
         return [
             'items' => $items,
             'goods_cny' => $goods,
@@ -128,6 +130,7 @@ final class ChinaPurchaseShipping
         }
         $items = $purchases->where('china_shipping_status', '!=', 'pending')->map(function (TaobaoPurchaseOrder $purchase) {
             $net = $this->cents((string) $purchase->china_shipping_cny) - $this->cents((string) $purchase->china_shipping_refund_cny);
+
             return [
                 'purchase_id' => (string) $purchase->id,
                 'purchase_code' => $purchase->external_order_code,
@@ -140,6 +143,7 @@ final class ChinaPurchaseShipping
                 'amount_vnd' => $this->netVnd($purchase, $this->decimal($net)),
             ];
         })->values();
+
         return [
             'china_domestic_shipping_items' => $items->all(),
             'china_domestic_shipping_total' => $items->sum('amount_vnd'),
@@ -161,6 +165,7 @@ final class ChinaPurchaseShipping
         if (! preg_match('/\A([0-9]{1,10})(?:\.([0-9]{1,2}))?\z/', $value, $parts)) {
             throw new HttpException(422, 'Số tiền CNY phải không âm và có tối đa hai chữ số thập phân.');
         }
+
         return ((int) $parts[1]) * 100 + (int) str_pad($parts[2] ?? '', 2, '0');
     }
 
@@ -169,6 +174,7 @@ final class ChinaPurchaseShipping
         if ($this->cents((string) $purchase->china_shipping_refund_cny) === 0) {
             return (int) $purchase->china_shipping_vnd;
         }
+
         return $this->pricing->convertCnyToVnd($fee, (string) $purchase->china_shipping_rate);
     }
 

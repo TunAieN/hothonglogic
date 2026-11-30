@@ -4,6 +4,7 @@ namespace App\Services\Payments;
 
 use App\Models\Customer;
 use App\Models\CustomerPaymentIntent;
+use App\Models\GhnStagingDispatch;
 use App\Models\SepayWebhookEvent;
 use App\Support\BusinessWriteGuard;
 use Illuminate\Database\QueryException;
@@ -133,7 +134,7 @@ class SepayWebhookService
                     $intent->update(['status' => 'completed', 'completed_at' => now(), 'ledger_id' => $ledger->id]);
                 } elseif ($intent->type === 'voucher_payment' && $intent->payment_voucher_id) {
                     $voucher = $intent->voucher()->lockForUpdate()->first();
-                    if ($voucher && \App\Models\GhnStagingDispatch::paymentHeld($voucher->id, lock: true)) {
+                    if ($voucher && GhnStagingDispatch::paymentHeld($voucher->id, lock: true)) {
                         return $this->reconcile($event, 'ghn_staging_cod_held');
                     }
                     if ($voucher?->voucher_type === 'deposit' && config('sepay.deposit_auto_confirmation_enabled') !== true) {

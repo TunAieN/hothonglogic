@@ -1,15 +1,17 @@
 <?php
 
+use App\Http\Controllers\ChinaPurchaseEvidenceController;
+use App\Http\Controllers\GhnStagingWebhookController;
 use App\Http\Controllers\SepayWebhookController;
 use App\Http\Controllers\VnPackageEvidenceController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
-Route::post('orders/{order}/china-purchases', [\App\Http\Controllers\ChinaPurchaseEvidenceController::class, 'submit'])
+Route::post('orders/{order}/china-purchases', [ChinaPurchaseEvidenceController::class, 'submit'])
     ->whereNumber('order')->middleware(['auth:api', 'throttle:20,1']);
 
 Route::prefix('china-purchases/{purchase}')->middleware(['auth:api', 'throttle:60,1'])
-    ->whereNumber('purchase')->controller(\App\Http\Controllers\ChinaPurchaseEvidenceController::class)->group(function () {
+    ->whereNumber('purchase')->controller(ChinaPurchaseEvidenceController::class)->group(function () {
         Route::get('/', 'show');
         Route::put('shipping', 'shipping');
         Route::post('evidence', 'upload');
@@ -38,4 +40,4 @@ Route::middleware(['auth:sanctum', 'business.writes'])->group(function () {
 });
 
 Route::post('/webhooks/sepay', SepayWebhookController::class)->middleware('throttle:120,1');
-Route::post('/webhooks/ghn-staging', \App\Http\Controllers\GhnStagingWebhookController::class)->middleware('throttle:120,1');
+Route::post('/webhooks/ghn-staging', GhnStagingWebhookController::class)->middleware('throttle:120,1');

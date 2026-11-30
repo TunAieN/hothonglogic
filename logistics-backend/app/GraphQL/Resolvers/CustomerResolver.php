@@ -26,20 +26,20 @@ class CustomerResolver
         $filter = $args['filter'] ?? [];
 
         $query = Customer::query()->select([
-                'id',
-                'code',
-                'name',
-                'vip_group',
-                'phone',
-                'email',
-                'province',
-                'district',
-                'ward',
-                'address',
-                'note',
-                'status',
-                'created_at',
-            ]);
+            'id',
+            'code',
+            'name',
+            'vip_group',
+            'phone',
+            'email',
+            'province',
+            'district',
+            'ward',
+            'address',
+            'note',
+            'status',
+            'created_at',
+        ]);
         if (Schema::hasColumn('customers', 'vip_tier_id')) {
             $query->addSelect(['vip_tier_id', 'vip_qualified_spend_vnd'])->with('vipTier');
         }

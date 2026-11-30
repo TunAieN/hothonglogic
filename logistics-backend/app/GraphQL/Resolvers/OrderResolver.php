@@ -2,15 +2,15 @@
 
 namespace App\GraphQL\Resolvers;
 
-use App\Models\CnPackage;
 use App\Models\AuditLog;
+use App\Models\CnPackage;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\OrderTracking;
 use App\Models\OrderTrackingItem;
 use App\Models\TaobaoPurchaseOrder;
-use App\Services\Orders\OrderPricingService;
 use App\Services\Orders\OrderDepositPolicyService;
+use App\Services\Orders\OrderPricingService;
 use App\Services\Payments\PaymentVoucherService;
 use App\Support\BusinessWriteGuard;
 use Illuminate\Database\Eloquent\Builder;
@@ -583,6 +583,7 @@ class OrderResolver
                     'dispatched_at' => $payload['dispatched_at'],
                     'note' => $payload['note'],
                 ]);
+
                 continue;
             }
 

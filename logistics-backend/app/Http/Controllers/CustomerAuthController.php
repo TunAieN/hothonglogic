@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Customer;
 use App\Models\CustomerAccount;
+use App\Models\VipTier;
 use App\Services\Customers\CustomerVipService;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
@@ -273,7 +274,7 @@ class CustomerAuthController extends Controller
         $account->loadMissing('customer.vipTier');
         $tier = $account->customer->vipTier;
         $nextTier = $tier && Schema::hasTable('vip_tiers')
-            ? \App\Models\VipTier::query()->where('is_active', true)->where('priority', '>', $tier->priority)->orderBy('priority')->first()
+            ? VipTier::query()->where('is_active', true)->where('priority', '>', $tier->priority)->orderBy('priority')->first()
             : null;
 
         return [

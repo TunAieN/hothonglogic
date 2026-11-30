@@ -16,8 +16,8 @@ class VipDepositPolicySafetyTest extends TestCase
         }
         $this->assertStringContainsString("->foreignId('vip_tier_id')->nullable()", $source);
         $this->assertStringContainsString("'deposit_policy_enabled' => false", $source);
-        $this->assertStringNotContainsString("dropColumn", $down);
-        $this->assertStringNotContainsString("dropIfExists", $down);
+        $this->assertStringNotContainsString('dropColumn', $down);
+        $this->assertStringNotContainsString('dropIfExists', $down);
         $this->assertStringNotContainsString("DB::table('customers')->update", $source);
     }
 
@@ -27,11 +27,11 @@ class VipDepositPolicySafetyTest extends TestCase
         $deposit = file_get_contents(dirname(__DIR__, 2).'/app/Services/Orders/OrderDepositPolicyService.php');
         $voucher = file_get_contents(dirname(__DIR__, 2).'/app/Services/Payments/PaymentVoucherService.php');
 
-        $this->assertStringContainsString("vip_spend_source_event_unique", file_get_contents(dirname(__DIR__, 2).'/database/migrations/2026_11_25_000051_create_vip_and_order_deposit_policy_domain.php'));
+        $this->assertStringContainsString('vip_spend_source_event_unique', file_get_contents(dirname(__DIR__, 2).'/database/migrations/2026_11_25_000051_create_vip_and_order_deposit_policy_domain.php'));
         $this->assertStringContainsString("'order_completed'", $vip);
         $this->assertStringContainsString("'order_cancelled_adjustment'", $vip);
-        $this->assertStringContainsString("deposit_exceptions.approve", $deposit);
-        $this->assertStringContainsString("max(\$configuredFloors)", $deposit);
+        $this->assertStringContainsString('deposit_exceptions.approve', $deposit);
+        $this->assertStringContainsString('max($configuredFloors)', $deposit);
         $this->assertStringContainsString('public function preview(Order $order', $deposit);
         $this->assertStringContainsString('CURRENT_FALLBACK_PERCENT = 70.0', $deposit);
         $this->assertStringContainsString('Tỷ lệ xem trước đã thay đổi', $deposit);
@@ -60,7 +60,7 @@ class VipDepositPolicySafetyTest extends TestCase
 
         $this->assertStringContainsString("'low' => 5", $source);
         $this->assertStringContainsString("'special' => 30", $source);
-        $this->assertStringContainsString("risk_surcharge_percent", $source);
+        $this->assertStringContainsString('risk_surcharge_percent', $source);
         $this->assertStringContainsString('risk_deposit_surcharge_unique', $source);
         $this->assertStringNotContainsString("deposit_policy_enabled' => true", $source);
         $this->assertStringNotContainsString("DB::table('customers')", $source);

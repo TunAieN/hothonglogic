@@ -94,7 +94,7 @@ class OrderDepositPolicyBreakdownTest extends TestCase
 
     private function risk(?float $floor, ?float $surcharge = null): RiskDepositPolicy
     {
-        $risk = new RiskDepositPolicy();
+        $risk = new RiskDepositPolicy;
         $risk->minimum_deposit_percent = $floor;
         $risk->surcharge_percent = $surcharge;
 

@@ -2,6 +2,7 @@
 
 namespace App\Services\Shipping;
 
+use App\Services\Payments\VipCodPolicy;
 use Illuminate\Support\Facades\Validator;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
@@ -14,6 +15,7 @@ final class GhnStagingSandbox
         $config = config('services.ghn');
         $configured = trim((string) $config['staging_probe_token']) !== '';
         $fixture = $configured && $config['staging_probe_create_enabled'] === true ? $this->fixture() : null;
+
         return [
             'configured' => $configured, 'shop_id' => $config['staging_probe_shop_id'],
             'create_available' => $fixture !== null, 'fixture_reference' => $fixture['client_order_code'] ?? null,
@@ -27,6 +29,7 @@ final class GhnStagingSandbox
     {
         return $this->staging(function () {
             $shop = $this->client->verifyStagingShop();
+
             return ['shop_id' => (int) $shop['_id'], 'pickup_address' => (string) $shop['address']];
         });
     }
@@ -45,6 +48,7 @@ final class GhnStagingSandbox
     public function lookup(string $code): array
     {
         abort_unless(preg_match('/^[A-Za-z0-9-]{1,50}$/D', $code), 422, 'Mã vận đơn Staging không hợp lệ.');
+
         return $this->staging(function () use ($code) {
             $remote = $this->client->stagingOrder($code);
             $reference = $remote['client_order_code'] ?? null;
@@ -59,6 +63,7 @@ final class GhnStagingSandbox
             if ($saved !== []) {
                 $this->saveRecord($file, $result);
             }
+
             return $result;
         });
     }
@@ -66,6 +71,7 @@ final class GhnStagingSandbox
     public function quote(array $input): array
     {
         $data = Validator::make($input, $this->dimensions())->validate();
+
         return $this->staging(function () use ($data) {
             $this->client->verifyStagingShop();
             $quote = $this->client->calculateFee($data + [
@@ -74,6 +80,7 @@ final class GhnStagingSandbox
             ]);
             $fee = filter_var($quote['total'] ?? null, FILTER_VALIDATE_INT);
             abort_if($fee === false || $fee < 0, 502, 'GHN Staging chưa trả cước hợp lệ.');
+
             return ['quoted_fee_vnd' => $fee];
         });
     }
@@ -94,6 +101,7 @@ final class GhnStagingSandbox
         foreach (['to_district_id', 'to_ward_code'] as $key) {
             abort_if((string) $data[$key] !== (string) $fixture[$key], 422, 'Mã địa bàn không khớp người nhận thử đã được phê duyệt.');
         }
+
         return $data;
     }
 
@@ -118,6 +126,7 @@ final class GhnStagingSandbox
         }
         $payload['required_note'] = 'KHONGCHOXEMHANG';
         $fingerprint = hash('sha256', json_encode($payload, JSON_THROW_ON_ERROR));
+
         return $this->staging(function () use ($payload, $fingerprint, $input, $fixture, $pilot, $taskLabel) {
             $shopId = (int) $this->client->verifyStagingShop()['_id'];
             $ref = $payload['client_order_code'];
@@ -159,6 +168,7 @@ final class GhnStagingSandbox
             if ($input !== null && ! $pilot && ! $taskLabel) {
                 $this->saveRecord($this->recordPath($fixture, $shopId).'.latest', ['order_code' => $result['order_code']]);
             }
+
             return $result;
         });
     }
@@ -182,6 +192,7 @@ final class GhnStagingSandbox
         } catch (HttpException) {
             // Keep the two fee sources separate if GHN has not exposed SOC yet.
         }
+
         return [
             'shop_id' => (int) $data['shop_id'], 'order_code' => $orderCode,
             'client_order_code' => $data['client_order_code'] ?? null,
@@ -234,6 +245,7 @@ final class GhnStagingSandbox
         $validator = Validator::make($data, $this->dimensions() + $this->recipientRules() + [
             'client_order_code' => 'required|regex:/^VT-STG-PROBE-[A-Z0-9-]{8,30}$/D',
         ]);
+
         return $validator->fails() ? null : $validator->validated();
     }
 
@@ -249,8 +261,9 @@ final class GhnStagingSandbox
     public function codLimit(bool $pilot = false, bool $taskLabel = false): int
     {
         if ($taskLabel) {
-            return app(\App\Services\Payments\VipCodPolicy::class)->carrierLimit();
+            return app(VipCodPolicy::class)->carrierLimit();
         }
+
         return max(0, min(GhnClient::MAX_COD_VND, (int) config($pilot ? 'services.ghn.pilot_cod_limit_vnd' : 'services.ghn.staging_probe_cod_limit')));
     }
 
@@ -262,6 +275,7 @@ final class GhnStagingSandbox
     private function recordedOrder(array $fixture, int $shopId): ?string
     {
         $file = $this->recordPath($fixture, $shopId);
+
         return $this->readRecord($file.'.latest')['order_code'] ?? $this->readRecord($file)['order_code'] ?? null;
     }
 
@@ -269,6 +283,7 @@ final class GhnStagingSandbox
     {
         $raw = is_file($file) ? @file_get_contents($file) : false;
         $decoded = $raw === false ? null : json_decode($raw, true);
+
         return is_array($decoded) ? $decoded : [];
     }
 

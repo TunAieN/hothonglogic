@@ -17,6 +17,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 
 final class ChinaPurchaseEvidenceController extends Controller
 {
@@ -78,6 +79,7 @@ final class ChinaPurchaseEvidenceController extends Controller
                     ->where('after_data->request_id', $form['request_id'])->latest('id')->first();
                 if ($receipt) {
                     abort_unless(hash_equals($receipt->after_data['signature'], $signature), 409, 'Mã gửi này đã được dùng cho dữ liệu khác. Hãy tải lại đơn mua.');
+
                     return $workflow->progress($order);
                 }
                 $result = $workflow->save($order, ['purchases' => $purchases], $actor, $confirm,
@@ -93,6 +95,7 @@ final class ChinaPurchaseEvidenceController extends Controller
                 $this->audit($request, $model->refresh(), 'taobao_purchase_form_submitted', null, extra: [
                     'request_id' => $form['request_id'], 'signature' => $signature,
                 ]);
+
                 return $result;
             });
         } catch (\Throwable $exception) {
@@ -112,6 +115,7 @@ final class ChinaPurchaseEvidenceController extends Controller
                 'trackings' => $purchase->trackings->map(fn ($line) => ['id' => (string) $line->id, 'tracking_number' => $line->tracking_number]),
             ];
         }
+
         return response()->json($progress);
     }
 
@@ -141,6 +145,7 @@ final class ChinaPurchaseEvidenceController extends Controller
 
         return $this->write($purchase, function (TaobaoPurchaseOrder $model) use ($request, $shipping, $data) {
             $this->applyShipping($request, $model, $shipping, $data);
+
             return response()->json(['saved' => true]);
         });
     }
@@ -179,6 +184,7 @@ final class ChinaPurchaseEvidenceController extends Controller
             $this->discardUncommittedFiles($paths);
             throw $exception;
         }
+
         return response()->json($this->adminEvidence($evidence), 201);
     }
 
@@ -195,6 +201,7 @@ final class ChinaPurchaseEvidenceController extends Controller
             'evidence_type' => $type, 'mime_type' => $file->getMimeType(), 'file_size' => $file->getSize(),
         ]);
         $this->audit($request, $evidence, 'china_purchase_evidence_uploaded', null);
+
         return $evidence;
     }
 
@@ -224,6 +231,7 @@ final class ChinaPurchaseEvidenceController extends Controller
             abort_unless($source !== false, 404);
             $thumbnail = imagescale($source, min(160, imagesx($source)));
             abort_unless($thumbnail !== false, 503);
+
             return response()->stream(fn () => imagewebp($thumbnail, null, 75), 200, $this->imageHeaders('image/webp'));
         }
 
@@ -247,6 +255,7 @@ final class ChinaPurchaseEvidenceController extends Controller
 
         return DB::transaction(function () use ($orderId, $purchase, $callback) {
             Order::query()->lockForUpdate()->findOrFail($orderId);
+
             return $callback(TaobaoPurchaseOrder::query()->where('order_id', $orderId)->lockForUpdate()->findOrFail($purchase));
         });
     }
@@ -261,6 +270,7 @@ final class ChinaPurchaseEvidenceController extends Controller
     {
         $path = Storage::disk('local')->putFile('private/china-purchase-evidence', $file);
         abort_unless($path, 503, 'Không lưu được ảnh minh chứng.');
+
         return $path;
     }
 
@@ -300,9 +310,10 @@ final class ChinaPurchaseEvidenceController extends Controller
             // Re-encode pixels to strip file metadata. This does not redact visible content.
             abort_unless(imagewebp($image, $temp, 90) && ftell($temp) > 0, 503, 'Không thể xử lý bản ảnh dành cho khách.');
             rewind($temp);
-            $path = 'private/china-purchase-evidence/'.\Illuminate\Support\Str::uuid().'.webp';
+            $path = 'private/china-purchase-evidence/'.Str::uuid().'.webp';
             $paths[] = $path;
             abort_unless(Storage::disk('local')->put($path, $temp), 503, 'Không lưu được bản ảnh dành cho khách.');
+
             return $path;
         } finally {
             if (is_resource($temp)) {
@@ -317,6 +328,7 @@ final class ChinaPurchaseEvidenceController extends Controller
         abort_unless($disk->exists($path), 404);
         $mime = $disk->mimeType($path);
         abort_unless(in_array($mime, ['image/jpeg', 'image/png', 'image/webp'], true), 404);
+
         return $disk->response($path, null, $this->imageHeaders($mime));
     }
 

@@ -353,10 +353,12 @@ class CustomerFinanceController extends Controller
                         'amount_vnd' => $this->ledgerService->vnd($item->amount),
                     ];
                 }
+
                 continue;
             }
             $lines[] = ['id' => $type, 'description' => $label, 'amount_vnd' => $this->ledgerService->vnd($items[$type]->sum('amount'))];
         }
+
         return $lines;
     }
 }

@@ -2,8 +2,8 @@
 
 namespace Tests\Unit;
 
-use App\Services\Shipping\GhnClient;
 use App\GraphQL\Resolvers\GhnResolver;
+use App\Services\Shipping\GhnClient;
 use GraphQL\Error\UserError;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;

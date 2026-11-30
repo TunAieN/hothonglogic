@@ -220,8 +220,6 @@ class CnBatchResolver
         return $progress + ['needs_review' => $stale];
     }
 
-
-
     public function addPackages($_, array $args): CnBatch
     {
         BusinessWriteGuard::assertEnabled(__METHOD__);
@@ -714,10 +712,9 @@ class CnBatchResolver
     {
         return collect($batch->getAttributes())->only(['destination_warehouse_id', 'destination_warehouse_name', 'shipping_type',
             'expected_arrival_at', 'departed_at', 'arrived_at', 'note', 'freight_cost', 'total_weight'])->all() + [
-            'packages' => $batch->packages()->orderBy('cn_packages.id')->get()->map(fn (CnPackage $package) =>
-                $package->only(['id', 'weight', 'actual_length', 'actual_width', 'actual_height'])
-            )->all(),
-        ];
+                'packages' => $batch->packages()->orderBy('cn_packages.id')->get()->map(fn (CnPackage $package) => $package->only(['id', 'weight', 'actual_length', 'actual_width', 'actual_height'])
+                )->all(),
+            ];
     }
 
     private function audit(CnBatch $batch, string $action, array $before, array $after): void

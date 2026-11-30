@@ -67,7 +67,7 @@ class DepositPaymentAutomationSafetyTest extends TestCase
     {
         $source = file_get_contents(__DIR__.'/../../app/Services/Payments/PaymentVoucherService.php');
 
-        self::assertStringContainsString("mb_strlen(\$manualReason) < 10", $source);
+        self::assertStringContainsString('mb_strlen($manualReason) < 10', $source);
         self::assertStringContainsString("'confirm_deposit_payment_manual'", $source);
         self::assertStringContainsString("'confirm_deposit_payment_auto'", $source);
     }

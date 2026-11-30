@@ -39,7 +39,7 @@ class ChinaWarehouseReceivingOptionsSafetyTest extends TestCase
         self::assertStringContainsString("foreignId('receiver_user_id')", $migration);
         self::assertStringContainsString('->nullable()', $migration);
         self::assertStringContainsString('->nullOnDelete()', $migration);
-        self::assertStringContainsString("\$receiver?->name ?? \$package->receiver_name", $resolver);
+        self::assertStringContainsString('$receiver?->name ?? $package->receiver_name', $resolver);
         self::assertStringNotContainsString('truncate', strtolower($migration));
     }
 
@@ -48,7 +48,7 @@ class ChinaWarehouseReceivingOptionsSafetyTest extends TestCase
         $resolver = file_get_contents(dirname(__DIR__, 2).'/app/GraphQL/Resolvers/CnPackageResolver.php');
         $policy = file_get_contents(dirname(__DIR__, 2).'/app/Services/Warehouses/China/CnPackageTrackingInputPolicy.php');
 
-        self::assertStringContainsString("OrderTracking::query()", $resolver);
+        self::assertStringContainsString('OrderTracking::query()', $resolver);
         self::assertStringContainsString("->where('tracking_number', \$trackingNumber)", $resolver);
         self::assertStringContainsString("Order::query()->where('order_code', \$trackingNumber)->exists()", $resolver);
         self::assertStringContainsString('Đây là mã đơn hàng VietTrung, không phải mã vận đơn.', $policy);

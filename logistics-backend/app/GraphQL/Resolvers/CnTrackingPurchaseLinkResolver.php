@@ -11,9 +11,9 @@ use App\Models\OrderTracking;
 use App\Models\TaobaoPurchaseOrder;
 use App\Services\Auth\PermissionService;
 use App\Support\BusinessWriteGuard;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Collection;
 
 class CnTrackingPurchaseLinkResolver
 {

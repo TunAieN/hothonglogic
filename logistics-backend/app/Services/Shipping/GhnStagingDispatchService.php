@@ -130,6 +130,7 @@ final class GhnStagingDispatchService
         if ($existing && $existing->state !== 'retryable') {
             // An earlier request might already exist at GHN, even if approval expired afterward.
             $existing->update(['state' => 'sending', 'attempted_at' => now(), 'failure' => null]);
+
             return [$existing, true];
         }
         $amount = $this->eligibility->assertCodAmount($case, $voucher);
@@ -185,6 +186,7 @@ final class GhnStagingDispatchService
         }
         if ($existing) {
             $existing->update(['state' => 'sending', 'attempted_at' => now(), 'failure' => null, 'payload' => $payload]);
+
             return [$existing, false];
         }
         $shipment = $this->shipments->createPending($request, [
@@ -196,6 +198,7 @@ final class GhnStagingDispatchService
             'state' => 'sending', 'attempted_at' => now(), 'payload' => $payload,
         ]);
         $this->audit($dispatch, 'reserved');
+
         return [$dispatch, false];
     }
 
@@ -235,6 +238,7 @@ final class GhnStagingDispatchService
         $this->recordCarrierEvent($dispatch, 'lookup', (string) ($detail['status'] ?? ''), (string) ($detail['updated_date'] ?? ''));
         $this->updateCarrierDetails($dispatch, $detail);
         $this->applyCarrierCodEvidence($dispatch, $detail);
+
         return $this->view($taskId);
     }
 
@@ -441,8 +445,7 @@ final class GhnStagingDispatchService
             $case = PaymentCollectionAuthorization::query()->where('shipping_task_id', $task->id)->lockForUpdate()->firstOrFail();
             $ids = $task->exportSlip?->items->pluck('vn_package_id') ?? collect();
             $packages = VnPackage::query()->whereIn('id', $ids)->lockForUpdate()->get();
-            if ($packages->isEmpty() || $packages->contains(fn ($package) =>
-                (int) $package->payment_voucher_id !== (int) $voucher->id
+            if ($packages->isEmpty() || $packages->contains(fn ($package) => (int) $package->payment_voucher_id !== (int) $voucher->id
                 || ! $package->received_at || ! in_array($package->error_resolution_status, [null, 'resolved'], true))) {
                 throw new HttpException(422, 'Có kiện thiếu dữ liệu hoặc ngoại lệ kho chưa xử lý.');
             }
@@ -461,6 +464,7 @@ final class GhnStagingDispatchService
             $locked->update(['state' => 'released', 'carrier_status' => $detail['status']]);
             $this->audit($locked, 'return_received', ['evidence' => $evidence, 'package_ids' => $ids->all()]);
         }, 3);
+
         return $this->view($taskId);
     }
 
@@ -499,6 +503,7 @@ final class GhnStagingDispatchService
             ]);
             $this->audit($row, 'simulated_'.$step);
         }, 3);
+
         return $this->view($taskId);
     }
 
@@ -509,6 +514,7 @@ final class GhnStagingDispatchService
         $case = $enabled && Schema::hasTable('payment_collection_authorizations')
             ? PaymentCollectionAuthorization::query()->where('shipping_task_id', $taskId)->first() : null;
         $demo = $enabled && config('services.ghn.demo_simulation_enabled') === true;
+
         return [
             'enabled' => $enabled && (bool) ($row || $this->eligibility->isCod($case)),
             'state' => $row?->state, 'shop_id' => $row?->shop_id, 'order_code' => $row?->order_code,
@@ -549,6 +555,7 @@ final class GhnStagingDispatchService
         if (! preg_match('/^[A-Za-z0-9_-]{1,50}$/D', $code)) {
             throw new HttpException(502, 'GHN Staging không trả về mã vận đơn hợp lệ.');
         }
+
         return $code;
     }
 

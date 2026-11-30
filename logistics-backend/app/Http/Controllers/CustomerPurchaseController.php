@@ -7,17 +7,18 @@ use App\Models\CustomerPurchaseDraft;
 use App\Models\CustomerPurchaseDraftItem;
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Services\Orders\ChinaPurchaseShipping;
 use App\Services\Orders\CustomerPurchaseRequestService;
 use App\Services\Orders\OrderPricingService;
 use App\Services\Orders\PurchaseCheckout;
 use App\Support\Utf8ValueNormalizer;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
-use Carbon\CarbonImmutable;
 
 class CustomerPurchaseController extends Controller
 {
@@ -275,9 +276,9 @@ class CustomerPurchaseController extends Controller
             ->where('orders.customer_id', $customerId)
             ->whereBetween('orders.created_at', [$start, $end])
             ->selectRaw("DATE_FORMAT(orders.created_at, '%Y-%m') as month")
-            ->selectRaw("SUM(CASE WHEN order_items.note LIKE ? THEN 0 ELSE order_items.price_cny * order_items.quantity END) as known_amount", ['%Giá tham khảo: Chưa xác định%'])
-            ->selectRaw("SUM(CASE WHEN order_items.note LIKE ? THEN 0 ELSE 1 END) as known_items", ['%Giá tham khảo: Chưa xác định%'])
-            ->selectRaw("SUM(CASE WHEN order_items.note LIKE ? THEN 1 ELSE 0 END) as unknown_items", ['%Giá tham khảo: Chưa xác định%'])
+            ->selectRaw('SUM(CASE WHEN order_items.note LIKE ? THEN 0 ELSE order_items.price_cny * order_items.quantity END) as known_amount', ['%Giá tham khảo: Chưa xác định%'])
+            ->selectRaw('SUM(CASE WHEN order_items.note LIKE ? THEN 0 ELSE 1 END) as known_items', ['%Giá tham khảo: Chưa xác định%'])
+            ->selectRaw('SUM(CASE WHEN order_items.note LIKE ? THEN 1 ELSE 0 END) as unknown_items', ['%Giá tham khảo: Chưa xác định%'])
             ->groupBy('month')
             ->get()
             ->keyBy('month');
@@ -324,8 +325,8 @@ class CustomerPurchaseController extends Controller
     {
         $owned = $this->ordersQuery($request)->findOrFail($order);
         $payload = $this->orderPayload($owned, true);
-        if (\App\Services\Orders\ChinaPurchaseShipping::available()) {
-            $shipping = app(\App\Services\Orders\ChinaPurchaseShipping::class);
+        if (ChinaPurchaseShipping::available()) {
+            $shipping = app(ChinaPurchaseShipping::class);
             $purchases = $owned->taobaoPurchaseOrders()->where(fn ($query) => $query->where('status', 'confirmed')
                 ->orWhere(fn ($drafts) => $drafts->where('status', 'recorded')->whereHas('evidence', fn ($evidence) => $evidence->published())))
                 ->with(['evidence' => fn ($query) => $query->published()->orderBy('id')])
@@ -343,6 +344,7 @@ class CustomerPurchaseController extends Controller
                 if ($purchase->status === 'recorded') {
                     return $result;
                 }
+
                 return [
                     ...$result,
                     ...$purchase->only(['external_order_code', 'shop_name',

@@ -2,8 +2,9 @@
 
 namespace App\Services\Shipping;
 
-use App\Models\GhnStagingDispatch;
+use App\Models\AuditLog;
 use App\Models\DeliveryRequest;
+use App\Models\GhnStagingDispatch;
 use App\Models\PaymentCollectionAuthorization;
 use App\Models\PaymentVoucher;
 use App\Models\ShippingTask;
@@ -48,6 +49,7 @@ final class GhnTaskStagingLabel
         if (! isset($record['order_code'], $record['client_order_code']) && ! isset($record['snapshot'])) {
             unset($record['quoted_fee_vnd'], $record['district_id'], $record['ward_code']);
         }
+
         return $this->publicFields($record) + ['enabled' => self::available()
             && $task->carrier_code === 'ghn' && $task->delivery_method === 'door_delivery'
             && (isset($record['order_code']) || in_array($task->status, [ShippingTask::STATUS_CREATED, ShippingTask::STATUS_PREPARING], true))];
@@ -74,6 +76,7 @@ final class GhnTaskStagingLabel
                     abort_unless((int) config('services.ghn.shop_id') === (int) config('services.ghn.staging_probe_shop_id'),
                         409, 'Mã vận đơn thuộc Shop GHN cũ.');
                 }
+
                 return $this->view($task) + ['print_url' => $this->client->stagingPrintUrl($record['order_code'])];
             }
             if ($action === 'sync') {
@@ -97,6 +100,7 @@ final class GhnTaskStagingLabel
                     $remote = $this->findRemote($record['client_order_code']);
                     if ($remote) {
                         $this->save($path, $this->withDetail($record, $remote));
+
                         return $this->view($task);
                     }
                     abort_unless($record['rejected'] ?? false, 409,
@@ -122,6 +126,7 @@ final class GhnTaskStagingLabel
                     $remote = $this->findRemote($ref);
                     if ($remote) {
                         $this->save($path, $this->withDetail($record, $remote));
+
                         return $this->view($task);
                     }
                     $record['attempted_at'] = now()->toISOString();
@@ -161,6 +166,7 @@ final class GhnTaskStagingLabel
             $record['updated_by'] = $actor;
             $record['updated_at'] = now()->toISOString();
             $this->save($path, $record);
+
             return $this->view($task);
         } finally {
             fclose($lock);
@@ -172,6 +178,7 @@ final class GhnTaskStagingLabel
         $difference = self::feeDifference($packages, $fee);
         abort_if($difference > 0 && ! $companyPaysDifference, 422,
             'Cần xác nhận doanh nghiệp chịu chênh lệch cước, hoặc điều chỉnh phiếu và duyệt lại trước khi gửi.');
+
         return ['ghn_fee_difference_vnd' => $difference, 'company_pays_ghn_difference' => $companyPaysDifference];
     }
 
@@ -226,6 +233,7 @@ final class GhnTaskStagingLabel
         }
         abort_unless($amount === (int) $task->cod_amount && $amount <= $this->sandbox->codLimit(taskLabel: true),
             422, 'Số COD không khớp nhiệm vụ hoặc vượt hạn mức GHN Staging.');
+
         return $this->preparePayload($packages, $amount, (int) $task->vn_warehouse_id, $serviceId, (string) $task->staging_cargo_description);
     }
 
@@ -289,6 +297,7 @@ final class GhnTaskStagingLabel
             if ($error->getStatusCode() !== 404) {
                 throw $error;
             }
+
             return null;
         }
     }
@@ -313,6 +322,7 @@ final class GhnTaskStagingLabel
         } catch (HttpException) {
             // SOC is independent of the create response fee and may arrive later.
         }
+
         return array_replace($record, [
             'order_code' => $code, 'carrier_status' => $detail['status'] ?? null,
             'created_at' => $detail['created_date'] ?? ($record['created_at'] ?? null),
@@ -345,7 +355,7 @@ final class GhnTaskStagingLabel
 
     private function taskRecord(ShippingTask $task): array
     {
-        return $this->read($this->path($task)) ?: (\App\Models\AuditLog::query()
+        return $this->read($this->path($task)) ?: (AuditLog::query()
             ->where('entity_type', 'ShippingTask')->where('entity_id', $task->id)
             ->where('action', 'create_shipping_task')->first()?->after_data['ghn_label'] ?? []);
     }

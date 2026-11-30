@@ -7,23 +7,26 @@ use App\Models\Customer;
 use App\Models\CustomerBalanceLedger;
 use App\Models\CustomerPaymentIntent;
 use App\Models\DeliveryRequest;
+use App\Models\GhnStagingDispatch;
 use App\Models\Invoice;
 use App\Models\InvoiceItem;
 use App\Models\Order;
+use App\Models\OrderDepositPolicySnapshot;
 use App\Models\PaymentAccount;
 use App\Models\PaymentTransaction;
 use App\Models\PaymentVoucher;
 use App\Models\PaymentVoucherItem;
 use App\Models\PaymentVoucherPackage;
+use App\Models\TaobaoPurchaseOrder;
 use App\Models\User;
 use App\Models\VnPackage;
 use App\Services\Auth\PermissionService;
 use App\Services\Customers\CustomerAddressService;
 use App\Services\Delivery\DeliveryRequestService;
+use App\Services\Orders\ChinaPurchaseShipping;
+use App\Services\Orders\OrderDepositPolicyService;
 use App\Services\Orders\OrderPricingService;
 use App\Services\Orders\PurchaseCheckout;
-use App\Models\OrderDepositPolicySnapshot;
-use App\Services\Orders\OrderDepositPolicyService;
 use App\Services\Shipping\GhnInsuranceValueService;
 use App\Services\Shipping\GhnService;
 use App\Services\Shipping\ShippingRateService;
@@ -666,7 +669,7 @@ class PaymentVoucherService
             if (! $voucher) {
                 throw new HttpException(404, 'Không tìm thấy phiếu thanh toán.');
             }
-            \App\Models\GhnStagingDispatch::assertDirectPaymentAvailable($voucher->id);
+            GhnStagingDispatch::assertDirectPaymentAvailable($voucher->id);
             if (! in_array($voucher->status, [PaymentVoucher::STATUS_WAITING_PAYMENT, PaymentVoucher::STATUS_PARTIAL_PAID], true)) {
                 throw new HttpException(422, 'Phiếu không ở trạng thái có thể xác nhận thanh toán.');
             }
@@ -763,7 +766,7 @@ class PaymentVoucherService
                 Customer::query()->lockForUpdate()->findOrFail($customerId);
             }
             $voucher = PaymentVoucher::query()->lockForUpdate()->findOrFail($voucherId);
-            \App\Models\GhnStagingDispatch::assertDirectPaymentAvailable($voucher->id);
+            GhnStagingDispatch::assertDirectPaymentAvailable($voucher->id);
             $existing = PaymentTransaction::query()
                 ->where('bank_transaction_code', $bankTransactionCode)
                 ->where('status', PaymentTransaction::STATUS_CONFIRMED)
@@ -856,7 +859,7 @@ class PaymentVoucherService
         $this->ensurePermission('payment_vouchers.update');
 
         $managedChinaFee = PaymentVoucherItem::query()->where('payment_voucher_id', $voucherId)
-            ->where('item_type', \App\Services\Orders\ChinaPurchaseShipping::ITEM_TYPE)->exists();
+            ->where('item_type', ChinaPurchaseShipping::ITEM_TYPE)->exists();
 
         return DB::transaction(function () use ($voucherId, $reason, $managedChinaFee) {
             if ($managedChinaFee) {
@@ -893,7 +896,7 @@ class PaymentVoucherService
             if ($voucher->voucher_type !== 'deposit' && app(VipCodPolicy::class)->installed()) {
                 $case = $voucher->collectionAuthorization()->lockForUpdate()->first();
                 if ($case?->vip_cod_snapshot && ! $case->vip_cod_released_at) {
-                    \App\Models\GhnStagingDispatch::assertDirectPaymentAvailable($voucher->id);
+                    GhnStagingDispatch::assertDirectPaymentAvailable($voucher->id);
                     abort_if($case->shipping_task_id || $case->handed_over_at, 409, 'Cần xử lý vận đơn COD trước khi hủy phiếu.');
                     $case->forceFill(['status' => 'revoked', 'revoked_at' => now(), 'vip_cod_released_at' => now(),
                         'decision_reason' => $reason])->save();
@@ -909,7 +912,7 @@ class PaymentVoucherService
             ]);
             $this->deliveryRequestService->cancelForVoucher($voucher);
             if ($managedChinaFee) {
-                app(\App\Services\Orders\ChinaPurchaseShipping::class)->releaseCancelledVoucher($voucher);
+                app(ChinaPurchaseShipping::class)->releaseCancelledVoucher($voucher);
             }
 
             VnPackage::query()->where('payment_voucher_id', $voucher->id)->update([
@@ -1221,7 +1224,7 @@ class PaymentVoucherService
         $deliveryFeeTotal = $domesticShippingFee;
         $additionalChargeTotal = array_sum(array_column($packageRows, 'additional_charge_amount'))
             + $this->voucherLevelSurchargeTotal($surcharges);
-        $chinaShipping = app(\App\Services\Orders\ChinaPurchaseShipping::class)->forVoucher($orders->pluck('id')->all(), $lockChinaFees);
+        $chinaShipping = app(ChinaPurchaseShipping::class)->forVoucher($orders->pluck('id')->all(), $lockChinaFees);
         $grossTotal = $productTotal + $shippingTotal + $deliveryFeeTotal + $additionalChargeTotal + $chinaShipping['china_domestic_shipping_total'];
         $paidDeposits = (float) $orders->sum(fn (Order $order) => max(0, (float) $order->deposit_paid_amount_vnd));
         $depositApplied = min($paidDeposits, $grossTotal);
@@ -1281,14 +1284,14 @@ class PaymentVoucherService
     private function persistVoucherItems(PaymentVoucher $voucher, array $preview): void
     {
         foreach ($preview['china_domestic_shipping_items'] as $fee) {
-            $reserved = \App\Models\TaobaoPurchaseOrder::query()->whereKey($fee['purchase_id'])
+            $reserved = TaobaoPurchaseOrder::query()->whereKey($fee['purchase_id'])
                 ->whereNull('china_shipping_voucher_id')->update(['china_shipping_voucher_id' => $voucher->id]);
             if ($reserved !== 1) {
                 throw new HttpException(409, 'Phí ship Trung Quốc đã được ghi nhận trên một phiếu khác.');
             }
             PaymentVoucherItem::query()->create([
                 'payment_voucher_id' => $voucher->id,
-                'item_type' => \App\Services\Orders\ChinaPurchaseShipping::ITEM_TYPE,
+                'item_type' => ChinaPurchaseShipping::ITEM_TYPE,
                 'description' => 'Phí vận chuyển nội địa Trung Quốc - '.$fee['purchase_code'],
                 'quantity' => 1,
                 'unit_price' => $fee['amount_vnd'],

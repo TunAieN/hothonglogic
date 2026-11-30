@@ -2,8 +2,8 @@
 
 namespace App\Services\Shipping;
 
-use App\Models\DeliveryRequest;
 use App\Models\DeliveryAddress;
+use App\Models\DeliveryRequest;
 use App\Models\PaymentVoucher;
 use App\Models\VnPackage;
 use App\Models\VnWarehouse;
@@ -72,7 +72,9 @@ class ShippingTaskGhnPreviewService
         } else {
             $packages->loadMissing('cnPackage.order.submittedByCustomerAccount');
             $blocker = GhnStagingRecipientPolicy::blockingReason($packages);
-            if ($blocker !== null) $blockingReasons[] = $blocker;
+            if ($blocker !== null) {
+                $blockingReasons[] = $blocker;
+            }
         }
         if ($allocation && ! $this->dispatchEligibility->isCod($allocation)) {
             $blockingReasons[] = 'Phiếu công nợ trả sau chưa đủ điều kiện gửi bằng luồng vận đơn GHN này.';

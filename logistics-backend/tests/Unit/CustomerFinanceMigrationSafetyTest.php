@@ -68,7 +68,7 @@ class CustomerFinanceMigrationSafetyTest extends TestCase
         $this->assertStringContainsString("->where('customer_id', \$this->customerId(\$request))", $controller);
         $this->assertStringContainsString("->where('expires_at', '<=', now())", $service);
         $this->assertStringContainsString('->lockForUpdate()', $service);
-        $this->assertStringContainsString("sepay:expire-intents --limit=500", $kernel);
+        $this->assertStringContainsString('sepay:expire-intents --limit=500', $kernel);
         $this->assertStringContainsString("if (config('sepay.webhook_enabled'))", $kernel);
     }
 }

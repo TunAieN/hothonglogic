@@ -13,16 +13,16 @@ use App\Models\PaymentVoucher;
 use App\Models\Role;
 use App\Models\User;
 use App\Models\VipTier;
-use App\Services\Payments\VipCodPolicy;
 use App\Services\Payments\CustomerFinanceService;
 use App\Services\Payments\PaymentCollectionService;
+use App\Services\Payments\VipCodPolicy;
 use App\Services\Shipping\GhnClient;
 use App\Services\Shipping\GhnCodQaReconciliation;
 use App\Services\Shipping\GhnStagingDispatchService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Client\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
@@ -162,6 +162,7 @@ final class GhnCodQaReconciliationTest extends TestCase
             parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
             $dispatch = ($query['order_code'] ?? null) === $first->order_code ? $first : $second;
             $this->assertSame($dispatch->order_code, $query['order_code'] ?? null);
+
             return Http::response(['code' => 200, 'data' => [
                 'order_code' => $dispatch->order_code, 'client_order_code' => $dispatch->client_order_code,
                 'shop_id' => 242498, 'payment_type_id' => 1, 'cod_amount' => $dispatch->cod_vnd, 'status' => 'delivered',
@@ -276,6 +277,7 @@ final class GhnCodQaReconciliationTest extends TestCase
         $case = PaymentCollectionAuthorization::query()->forceCreate(['payment_voucher_id' => $voucher->id, 'customer_id' => $customer->id,
             'method' => 'cod', 'status' => 'approved', 'requested_vnd' => $amount, 'approved_vnd' => $amount,
             'vip_cod_snapshot' => $snapshot]);
+
         return $this->attachDispatch($voucher, $case, $operator, $warehouse, $suffix, $amount);
     }
 

@@ -38,6 +38,7 @@ final class GhnStagingRecipientPolicy
                 return 'Địa chỉ đã chốt thiếu mã tỉnh, quận hoặc phường cho GHN.';
             }
         }
+
         return null;
     }
 }

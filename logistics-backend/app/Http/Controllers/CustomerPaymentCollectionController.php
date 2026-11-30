@@ -2,9 +2,9 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\PaymentVoucher;
-use App\Models\GhnStagingDispatch;
 use App\Models\DeliveryRequest;
+use App\Models\GhnStagingDispatch;
+use App\Models\PaymentVoucher;
 use App\Services\Payments\PaymentCollectionService;
 use App\Services\Shipping\DispatchEligibilityService;
 use Illuminate\Http\JsonResponse;
@@ -24,6 +24,7 @@ final class CustomerPaymentCollectionController extends Controller
         $view['dispatch_readiness'] = app(DispatchEligibilityService::class)->voucherReadiness($row, $authorization);
         $view['ghn_staging'] = GhnStagingDispatch::customerSummary($row->id);
         $view['direct_payment_held'] = GhnStagingDispatch::paymentHeld($row->id);
+
         return response()->json($view)
             ->header('Cache-Control', 'no-store');
     }

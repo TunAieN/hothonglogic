@@ -12,6 +12,7 @@ use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Laravel\Sanctum\Sanctum;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\HttpKernel\Exception\HttpException;
@@ -71,11 +72,13 @@ final class GhnStagingSandboxTest extends TestCase
                     $this->assertSame(1, $request['payment_type_id']);
                     $this->assertSame($ref, $request['client_order_code']);
                     $sent++;
+
                     return Http::response(['code' => 200, 'data' => ['order_code' => 'STGADMIN1', 'total_fee' => 72000]]);
                 }
                 if ($path === 'detail-by-client-code' && $sent === 0) {
                     return Http::response(['code' => 400, 'message' => 'Đơn hàng không tồn tại'], 400);
                 }
+
                 return $this->respond($request, 'STGADMIN1', $ref, 0);
             });
             config(['services.ghn.staging_probe_create_enabled' => true, 'services.ghn.staging_probe_fixture' => $fixture]);
@@ -121,7 +124,7 @@ final class GhnStagingSandboxTest extends TestCase
         $service = app(GhnStagingSandbox::class);
         $fixture = tempnam(sys_get_temp_dir(), 'ghn-sandbox-');
         $ref = 'VT-STG-PROBE-ADMIN-'.strtoupper(bin2hex(random_bytes(5)));
-        $key = (string) \Illuminate\Support\Str::uuid();
+        $key = (string) Str::uuid();
         $generated = 'VT-STG-PROBE-'.strtoupper(substr(hash('sha256', $ref.'|'.$key), 0, 24));
         $file = storage_path('app/ghn-staging-probe/'.hash('sha256', '242498|'.$generated));
         $latest = storage_path('app/ghn-staging-probe/'.hash('sha256', '242498|'.$ref).'.latest');
@@ -140,18 +143,20 @@ final class GhnStagingSandboxTest extends TestCase
                     $this->assertSame(120000, $request['cod_amount']);
                     $this->assertSame($generated, $request['client_order_code']);
                     $sent++;
+
                     return Http::response(['code' => 200, 'data' => ['order_code' => 'SANDBOXCOD', 'total_fee' => 77000]]);
                 }
                 if ($path === 'detail-by-client-code' && $sent === 0) {
                     return Http::response(['code' => 400, 'message' => 'Đơn hàng không tồn tại'], 400);
                 }
+
                 return $this->respond($request, 'SANDBOXCOD', $generated, 120000);
             });
             $input = $base + ['request_key' => $key, 'content' => 'Fixture package', 'insurance_value' => 0, 'cod_amount' => 120000, 'payment_type_id' => 1];
             try {
                 $service->validateCreate(array_replace($input, ['cod_amount' => 120001]));
                 $this->fail('Expected COD validation.');
-            } catch (\Illuminate\Validation\ValidationException $error) {
+            } catch (ValidationException $error) {
                 $this->assertArrayHasKey('cod_amount', $error->errors());
             }
             try {
@@ -224,6 +229,7 @@ final class GhnStagingSandboxTest extends TestCase
                     $this->assertStringStartsWith(GhnClient::STAGING_URL.'/', $request->url());
                     $this->assertSame(0, $request['cod_amount']);
                     $this->assertSame($generated, $request['client_order_code']);
+
                     return match ($outcome) {
                         'timeout' => throw new ConnectionException('Simulated timeout'),
                         'rejected' => Http::response(['code' => 400], 400),
@@ -234,6 +240,7 @@ final class GhnStagingSandboxTest extends TestCase
                 if ($path === 'detail-by-client-code' && ($posts === 0 || $outcome !== 'success')) {
                     return Http::response(['code' => 400, 'message' => 'Đơn hàng không tồn tại'], 400);
                 }
+
                 return $this->respond($request, 'SANDBOXZERO', $generated, 0);
             });
 
@@ -285,6 +292,7 @@ final class GhnStagingSandboxTest extends TestCase
             'soc' => ['order_code' => $code, 'detail' => ['main_service' => 78000, 'coupon' => -1000]],
             default => throw new \RuntimeException('Unexpected endpoint'),
         };
+
         return Http::response(['code' => 200, 'data' => $data]);
     }
 }

@@ -2,17 +2,19 @@
 
 namespace App\Services\Shipping;
 
-use App\Support\BusinessWriteGuard;
 use App\Services\Auth\PermissionService;
-use Illuminate\Support\Facades\Auth;
+use App\Services\Payments\VipCodPolicy;
+use App\Support\BusinessWriteGuard;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Http;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class GhnClient
 {
     public const STAGING_URL = 'https://dev-online-gateway.ghn.vn/shiip/public-api';
+
     public const MAX_COD_VND = 50_000_000;
 
     public function provinces(): array
@@ -97,6 +99,7 @@ class GhnClient
             || trim((string) ($shop['address'] ?? '')) === '' || trim((string) ($shop['phone'] ?? '')) === '') {
             throw new HttpException(422, 'Địa chỉ lấy hàng của Shop GHN Staging thiếu dữ liệu hoặc không khớp cấu hình.');
         }
+
         return $shop;
     }
 
@@ -124,6 +127,7 @@ class GhnClient
     public function stagingOrder(string $code, bool $byClientCode = false): array
     {
         GhnStagingEnvironment::authorize(requireCreate: false);
+
         return $byClientCode
             ? $this->request('get', '/v2/shipping-order/detail-by-client-code', ['client_order_code' => $code])
             : $this->request('get', '/v2/shipping-order/detail', ['order_code' => $code]);
@@ -137,8 +141,9 @@ class GhnClient
             && preg_match('/^VT-STG-TASK-[A-F0-9]{24}$/D', (string) ($payload['client_order_code'] ?? '')),
             403, 'Cổng tạo vận đơn GHN Staging của nhiệm vụ chưa được phép.');
         $cod = $payload['cod_amount'] ?? null;
-        abort_unless(is_int($cod) && $cod >= 0 && $cod <= app(\App\Services\Payments\VipCodPolicy::class)->carrierLimit(),
+        abort_unless(is_int($cod) && $cod >= 0 && $cod <= app(VipCodPolicy::class)->carrierLimit(),
             422, 'COD vượt trần cấu hình của GHN Staging hoặc không hợp lệ.');
+
         return $this->request('post', '/v2/shipping-order/create', $payload);
     }
 
@@ -162,6 +167,7 @@ class GhnClient
         abort_unless(preg_match('/^[A-Za-z0-9-]{1,50}$/D', $code), 422, 'Mã GHN không hợp lệ.');
         $token = (string) ($this->request('post', '/v2/a5/gen-token', ['order_codes' => [$code]])['token'] ?? '');
         abort_unless(preg_match('/^[A-Za-z0-9_-]{1,128}$/D', $token), 502, 'GHN chưa cấp mã in vận đơn.');
+
         return 'https://dev-online-gateway.ghn.vn/a5/public-api/printA5?token='.rawurlencode($token);
     }
 
@@ -192,12 +198,14 @@ class GhnClient
             if ($total < 0) {
                 throw new HttpException(502, 'Tổng các thành phần cước SOC không hợp lệ.');
             }
+
             return ['total' => $total, 'basis' => 'components'];
         }
         $total = filter_var($detail['total'], FILTER_VALIDATE_INT);
         if ($total === false || $total < 0) {
             throw new HttpException(502, 'GHN Staging chưa trả tổng cước SOC hợp lệ.');
         }
+
         return ['total' => $total, 'basis' => 'reported_total'];
     }
 

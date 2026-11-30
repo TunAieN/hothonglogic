@@ -110,6 +110,7 @@ final class DispatchEligibilityService
             || ! Schema::hasColumn('delivery_requests', 'checkout_selection')) {
             return [];
         }
+
         return PaymentCollectionAuthorization::query()->where('method', 'cod')->where('status', 'approved')
             ->whereNull('shipping_task_id')->whereNull('handed_over_at')->where('approval_expires_at', '>', now())
             ->whereNotNull('vip_cod_snapshot')->whereNull('vip_cod_released_at')
@@ -122,9 +123,12 @@ final class DispatchEligibilityService
             ->with('voucher.deliveryRequest')->get()
             ->filter(function (PaymentCollectionAuthorization $case) {
                 $voucher = $case->voucher;
-                if (! $voucher) return false;
+                if (! $voucher) {
+                    return false;
+                }
                 try {
                     $this->assertCodAmount($case, $voucher, requireCarrier: false, lock: false);
+
                     return $this->collection->assertPackagesEligible($voucher, lock: false)
                         ->every(fn (VnPackage $package) => $package->payment_status !== 'paid' && $package->delivery_status === 'waiting_payment');
                 } catch (HttpException) {
@@ -176,6 +180,7 @@ final class DispatchEligibilityService
     {
         if ($case->status === 'requested') {
             $reasons = $this->collection->codBlockReasons($voucher, $case);
+
             return $this->collection->canRecheckCheckout($voucher, $case)
                 ? ($reasons !== [] ? implode(' ', $reasons) : null) : $case->decision_reason;
         }
@@ -187,6 +192,7 @@ final class DispatchEligibilityService
                 return $error->getMessage();
             }
         }
+
         return $case->decision_reason;
     }
 
@@ -208,7 +214,10 @@ final class DispatchEligibilityService
         $paid = $voucher->status === PaymentVoucher::STATUS_PAID && $voucher->remaining_amount <= 0;
         if (! $paid) {
             if ($case?->status !== 'approved') {
-                if ($case && $this->collection->codBlockReason($voucher, $case)) return 'cod_blocked';
+                if ($case && $this->collection->codBlockReason($voucher, $case)) {
+                    return 'cod_blocked';
+                }
+
                 return $case?->status === 'requested' ? 'waiting_approval' : 'waiting_payment';
             }
             if (! $case->approval_expires_at?->isFuture()) {
@@ -228,9 +237,10 @@ final class DispatchEligibilityService
         $packages = VnPackage::query()->where('payment_voucher_id', $voucher->id);
         $total = (clone $packages)->count();
         $this->constrain($packages, settledVoucherRequired: true);
-        if (!$paid && $request?->status !== DeliveryRequest::STATUS_AWAITING_PAYMENT) {
+        if (! $paid && $request?->status !== DeliveryRequest::STATUS_AWAITING_PAYMENT) {
             return 'packages_or_request';
         }
+
         return $total > 0 && $packages->count() === $total ? 'ready' : 'packages_or_request';
     }
 
@@ -255,6 +265,7 @@ final class DispatchEligibilityService
             abort_unless($case->vip_cod_snapshot && ! $case->vip_cod_released_at, 422, 'Phiếu cần được duyệt lại theo chính sách COD theo hạng.');
             $this->vipCod->authorize($voucher, $remaining, lock: $lock ?? DB::transactionLevel() > 0, requireCarrier: $requireCarrier);
         }
+
         return $remaining;
     }
 
@@ -303,8 +314,7 @@ final class DispatchEligibilityService
             }
             $packageIds = $task->exportSlip?->items->pluck('vn_package_id') ?? collect();
             $packages = VnPackage::query()->whereIn('id', $packageIds)->lockForUpdate()->get();
-            if ($packages->isEmpty() || $packages->count() !== $packageIds->count() || $packages->contains(fn ($package) =>
-                ! $package->received_at || $package->inspection_status !== VnPackage::STATUS_INSPECTED
+            if ($packages->isEmpty() || $packages->count() !== $packageIds->count() || $packages->contains(fn ($package) => ! $package->received_at || $package->inspection_status !== VnPackage::STATUS_INSPECTED
                 || ! in_array($package->error_resolution_status, [null, 'resolved'], true)
                 || (int) $package->payment_voucher_id !== (int) $voucher->id)) {
                 throw new HttpException(422, 'Không thể bàn giao kiện đang có ngoại lệ kho.');

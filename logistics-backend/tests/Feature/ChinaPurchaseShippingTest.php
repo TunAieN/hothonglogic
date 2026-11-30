@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Exceptions\TaobaoPurchaseValidationException;
+use App\Models\ChinaPurchaseEvidence;
 use App\Models\CustomerAccount;
 use App\Models\Order;
 use App\Models\PaymentVoucher;
@@ -11,7 +13,6 @@ use App\Models\User;
 use App\Services\Orders\ChinaPurchaseShipping;
 use App\Services\Orders\TaobaoPurchaseOrderService;
 use App\Services\Payments\PaymentVoucherService;
-use App\Exceptions\TaobaoPurchaseValidationException;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -415,7 +416,7 @@ final class ChinaPurchaseShippingTest extends TestCase
         $disk->put($legacy->original_path, $disk->get($row->original_path));
         $legacy->update(['published_path' => $legacy->original_path, 'published_at' => now(), 'reviewed_by' => 7]);
         $this->getJson($legacyUrl)->assertNotFound();
-        $legacyCopy = \App\Models\ChinaPurchaseEvidence::DEMO_COPY_DIRECTORY.'historical-customer.webp';
+        $legacyCopy = ChinaPurchaseEvidence::DEMO_COPY_DIRECTORY.'historical-customer.webp';
         $disk->put($legacyCopy, $contents);
         $legacy->update(['published_path' => $legacyCopy]);
         $this->get($legacyUrl)->assertOk()->assertHeader('Content-Type', 'image/webp');
@@ -451,6 +452,7 @@ final class ChinaPurchaseShippingTest extends TestCase
     {
         $account = new CustomerAccount(['customer_id' => $customerId, 'password' => 'test-hash']);
         $account->id = $customerId;
+
         return $this->actingAs($account, 'customer')->withSession(['customer_password_fingerprint' => hash('sha256', $account->password)]);
     }
 }

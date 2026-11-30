@@ -1,10 +1,11 @@
 <?php
 
-use App\Http\Controllers\CustomerAuthController;
+use App\Http\Controllers\ChinaPurchaseEvidenceController;
 use App\Http\Controllers\CustomerAddressController;
+use App\Http\Controllers\CustomerAuthController;
 use App\Http\Controllers\CustomerFinanceController;
-use App\Http\Controllers\CustomerPaymentCollectionController;
 use App\Http\Controllers\CustomerLogisticsController;
+use App\Http\Controllers\CustomerPaymentCollectionController;
 use App\Http\Controllers\CustomerProductLookupController;
 use App\Http\Controllers\CustomerProductMetadataController;
 use App\Http\Controllers\CustomerPurchaseController;
@@ -47,7 +48,7 @@ Route::prefix('customer-portal')->middleware(['auth:customer', 'customer.session
     Route::get('orders/{order}/shipments', [CustomerLogisticsController::class, 'orderShipments'])->whereNumber('order');
     Route::get('orders/{order}', [CustomerPurchaseController::class, 'showOrder'])->whereNumber('order');
     Route::get('orders/{order}/history', [CustomerPurchaseController::class, 'orderHistory'])->whereNumber('order');
-    Route::get('orders/{order}/purchase-evidence/{evidence}', [\App\Http\Controllers\ChinaPurchaseEvidenceController::class, 'customerImage'])->whereNumber(['order', 'evidence']);
+    Route::get('orders/{order}/purchase-evidence/{evidence}', [ChinaPurchaseEvidenceController::class, 'customerImage'])->whereNumber(['order', 'evidence']);
     Route::get('addresses', [CustomerAddressController::class, 'index']);
     Route::get('address-locations/provinces', [CustomerAddressController::class, 'provinces']);
     Route::get('address-locations/districts', [CustomerAddressController::class, 'districts']);

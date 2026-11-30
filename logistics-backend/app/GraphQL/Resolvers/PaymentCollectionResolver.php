@@ -2,9 +2,9 @@
 
 namespace App\GraphQL\Resolvers;
 
-use App\Models\PaymentCollectionAuthorization;
-use App\Models\Customer;
 use App\Models\AuditLog;
+use App\Models\Customer;
+use App\Models\PaymentCollectionAuthorization;
 use App\Models\PaymentVoucher;
 use App\Services\Auth\PermissionService;
 use App\Services\Payments\PaymentCollectionService;
@@ -54,6 +54,7 @@ final class PaymentCollectionResolver
         $customer = Customer::query()->findOrFail($args['customer_id']);
         $installed = $this->service->installed();
         $checkout = $this->service->checkoutCodAvailability((int) $customer->id);
+
         return [
             'installed' => $installed,
             'cod_available' => $this->service->carrierAvailable()
@@ -87,6 +88,7 @@ final class PaymentCollectionResolver
             'limit_vnd' => 'nullable|required_with:until|integer|min:1|max:'.$this->vipCod->carrierLimit(),
             'until' => 'nullable|required_with:limit_vnd|date|after:now',
         ])->validate();
+
         return DB::transaction(function () use ($data) {
             Customer::query()->lockForUpdate()->findOrFail($data['customer_id']);
             $query = DB::table('customer_collection_policies')->where('customer_id', $data['customer_id']);
@@ -99,6 +101,7 @@ final class PaymentCollectionResolver
                 'action' => 'vip_cod_exception_updated', 'before_data' => array_intersect_key((array) $old, $new),
                 'after_data' => $new + ['reason' => $data['reason']], 'created_at' => now(),
             ]);
+
             return true;
         }, 3);
     }
@@ -161,6 +164,7 @@ final class PaymentCollectionResolver
         if ($view['cod_block_reasons'] !== []) {
             return $view;
         }
+
         return $this->decide(null, $args + ['action' => 'approve', 'reason' => 'Kiểm tra lại điều kiện COD của phiếu']);
     }
 

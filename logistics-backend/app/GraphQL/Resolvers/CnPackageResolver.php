@@ -15,8 +15,8 @@ use App\Models\User;
 use App\Services\Auth\PermissionService;
 use App\Services\Warehouses\China\CnPackageTrackingInputPolicy;
 use App\Support\BusinessWriteGuard;
-use Illuminate\Database\QueryException;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -272,6 +272,7 @@ class CnPackageResolver
         }
 
         $pattern = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $search).'%';
+
         return Order::query()
             ->select(['id', 'order_code', 'customer_id'])
             ->with(['customer:id,name', 'orderTrackings:id,order_id,tracking_number', 'taobaoPurchaseOrders:id,order_id,external_order_code,shop_name'])

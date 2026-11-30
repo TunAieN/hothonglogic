@@ -2,11 +2,12 @@
 
 namespace App\GraphQL\Resolvers;
 
+use App\Models\ShippingTask;
+use App\Services\Auth\PermissionService;
+use App\Services\Shipping\GhnCodPilot;
 use App\Services\Shipping\GhnStagingDispatchService;
 use App\Services\Shipping\GhnStagingSandbox;
-use App\Services\Shipping\GhnCodPilot;
 use App\Services\Shipping\GhnTaskStagingLabel;
-use App\Models\ShippingTask;
 use GraphQL\Error\UserError;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Validator;
@@ -27,7 +28,8 @@ final class GhnStagingResolver
     {
         abort_unless(in_array($args['action'], ['sync', 'print'], true), 422,
             'Mở luồng quản lý vận đơn GHN để bổ sung mã cho nhiệm vụ.');
-        app(\App\Services\Auth\PermissionService::class)->authorize(Auth::guard('api')->user(), 'shipping_tasks.update');
+        app(PermissionService::class)->authorize(Auth::guard('api')->user(), 'shipping_tasks.update');
+
         return $this->run(fn () => $this->taskLabel->manage(
             ShippingTask::query()->findOrFail($args['task_id']), $args['action'], $args['confirmed'], (int) Auth::guard('api')->id(),
             companyPaysDifference: (bool) ($args['company_pays_difference'] ?? false),
@@ -73,8 +75,10 @@ final class GhnStagingResolver
     {
         $this->sandboxRun('validate_create', function () use ($args) {
             $this->sandbox->validateCreate($args['input']);
+
             return [];
         });
+
         return true;
     }
 
@@ -93,6 +97,7 @@ final class GhnStagingResolver
                 throw $error;
             }
             $this->sandbox->audit($action, 'success', $actor, $result['order_code'] ?? null);
+
             return $result;
         });
     }
@@ -120,6 +125,7 @@ final class GhnStagingResolver
     public function receiveReturn(mixed $root, array $args): array
     {
         $data = Validator::make($args, ['evidence' => 'required|string|max:500'])->validate();
+
         return $this->run(fn () => $this->service->receiveReturned((int) $args['task_id'], $data['evidence']));
     }
 

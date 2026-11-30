@@ -17,7 +17,7 @@ $status = collect(DB::select('SHOW STATUS WHERE Variable_name IN (?, ?)', ['Ssl_
 echo json_encode([
     'user' => DB::scalar('SELECT CURRENT_USER()'),
     'database' => DB::scalar('SELECT DATABASE()'),
-    'port' => (int) DB::scalar("SELECT @@port"),
+    'port' => (int) DB::scalar('SELECT @@port'),
     'mysql' => DB::scalar('SELECT VERSION()'),
     'tls_cipher' => $status->get('Ssl_cipher'),
     'tls_version' => $status->get('Ssl_version'),

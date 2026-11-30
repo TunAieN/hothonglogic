@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Validator;
 final class GhnCodPilot
 {
     public const JOURNEY = ['received', 'purchased', 'cn_warehouse', 'in_transit_to_vn', 'vn_inspected', 'voucher_preview'];
+
     public const DELIVERY = ['picked', 'transporting', 'delivering', 'delivered'];
 
     public function __construct(
@@ -35,6 +36,7 @@ final class GhnCodPilot
         }
         $policy = $this->limits($account);
         $rate = $this->pricing->getActiveExchangeRate()?->rate;
+
         return $policy + [
             'ready' => $policy['max_cod_vnd'] > 0 && (float) $rate > 0 && $this->sandbox->pilotFixture() !== null,
             'reference_rate' => $rate,
@@ -46,6 +48,7 @@ final class GhnCodPilot
         $policy = $this->policy->assess((int) $account->customer_id);
         $sandboxLimit = $this->sandbox->codLimit(pilot: true);
         $remaining = max(0, $policy['tier_limit_vnd'] - $policy['exposure_vnd']);
+
         return [
             ...array_intersect_key($policy, array_flip(['tier', 'tier_limit_vnd', 'tier_shipment_limit_vnd', 'exposure_vnd'])),
             'available_vnd' => $remaining, 'sandbox_limit_vnd' => $sandboxLimit,
@@ -68,11 +71,13 @@ final class GhnCodPilot
             'items.*.reference_price_cny' => 'required|numeric|min:0|max:99999999.99',
         ])->validate();
         $id = strtolower($data['idempotency_key']);
+
         return $this->write($id, function (?array $record) use ($account, $data, $id) {
             $fingerprint = hash('sha256', json_encode($data, JSON_THROW_ON_ERROR));
             if ($record !== null) {
                 abort_unless($record['account_id'] === (int) $account->id && $record['request_hash'] === $fingerprint,
                     409, 'Mã yêu cầu pilot đã được dùng. Vui lòng mở hồ sơ đã lưu.');
+
                 return $record;
             }
             $this->fixture();
@@ -84,6 +89,7 @@ final class GhnCodPilot
             $due = (int) round($estimate);
             $assessment = $this->assessment($account, $due);
             abort_unless($assessment['cod_vnd'] > 0, 422, 'Hạng hoặc hạn mức Staging chưa cho phép kiểm thử COD.');
+
             return $this->event([
                 'id' => $id, 'account_id' => (int) $account->id, 'status' => 'requested',
                 'created_at' => now()->toISOString(), 'request_hash' => $fingerprint,
@@ -99,6 +105,7 @@ final class GhnCodPilot
     {
         $limits = $this->limits($account);
         $cod = min($due, $limits['max_cod_vnd']);
+
         return $limits + ['cod_vnd' => $cod, 'prepayment_vnd' => $due - $cod];
     }
 
@@ -124,6 +131,7 @@ final class GhnCodPilot
             abort_if($records === [], 404, 'Không tìm thấy hồ sơ pilot.');
         }
         usort($records, fn ($left, $right) => strcmp($right['created_at'], $left['created_at']));
+
         return $records;
     }
 
@@ -188,6 +196,7 @@ final class GhnCodPilot
                 default:
                     abort(422, 'Thao tác pilot không hợp lệ.');
             }
+
             return $this->event($record, $action, $actor, 'admin');
         });
 
@@ -198,6 +207,7 @@ final class GhnCodPilot
     {
         $fixture = $this->sandbox->pilotFixture();
         abort_unless($fixture, 503, 'Chưa có cấu hình Sandbox và người nhận thử đã được duyệt.');
+
         return $fixture;
     }
 
@@ -211,6 +221,7 @@ final class GhnCodPilot
     {
         $fixture = $this->fixture();
         abort_unless(hash_equals($record['fixture_hash'], $this->fingerprint($fixture)), 409, 'Bộ dữ liệu thử đã thay đổi sau khi chuẩn bị.');
+
         return $fixture;
     }
 
@@ -223,6 +234,7 @@ final class GhnCodPilot
     private function event(array $record, string $action, int $actor, string $role): array
     {
         $record['audit'][] = $this->step($action) + ['actor_id' => $actor, 'role' => $role];
+
         return $record;
     }
 
@@ -239,6 +251,7 @@ final class GhnCodPilot
     private function path(string $id): string
     {
         abort_unless(preg_match('/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/D', $id), 404);
+
         return $this->directory().'/'.$id.'.json';
     }
 
@@ -257,6 +270,7 @@ final class GhnCodPilot
             abort_unless(flock($lock, LOCK_EX), 503, 'Không khóa được hồ sơ pilot.');
             $record = $operation($this->read($path));
             $this->files->replace($path, json_encode($record, JSON_THROW_ON_ERROR), 0600);
+
             return $record;
         } finally {
             fclose($lock);

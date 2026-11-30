@@ -7,13 +7,10 @@ use App\Models\TaobaoPurchaseOrder;
 use App\Services\Auth\PermissionService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
 
 class CnExpectedInboundResolver
 {
-    public function __construct(private readonly PermissionService $permissions)
-    {
-    }
+    public function __construct(private readonly PermissionService $permissions) {}
 
     public function list($_, array $args): array
     {

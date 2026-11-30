@@ -32,6 +32,7 @@ final class ShippingDispatchDraft
                 return $this->result($record);
             }
         }
+
         return null;
     }
 
@@ -40,6 +41,7 @@ final class ShippingDispatchDraft
         BusinessWriteGuard::assertEnabled(__METHOD__);
         abort_unless(GhnTaskStagingLabel::available(), 403, 'GHN Staging chưa được bật.');
         $ids = $this->ids($input['order_ids']);
+
         return $this->locked(function () use ($ids, $input, $actor) {
             $existing = $this->find($ids, $actor);
             if ($existing) {
@@ -54,7 +56,9 @@ final class ShippingDispatchDraft
                         $this->save($record);
                     }
                 }
-                if ($record['state'] !== 'failed') return $this->result($record);
+                if ($record['state'] !== 'failed') {
+                    return $this->result($record);
+                }
             }
             $input = Validator::make($input, [
                 'order_ids' => 'required|array|min:1', 'order_ids.*' => 'required|integer|min:1',
@@ -86,6 +90,7 @@ final class ShippingDispatchDraft
                     $record = $this->labels->withDetail($record, $remote);
                     $record['state'] = ($record['carrier_status'] ?? null) === 'cancel' ? 'cancelled' : 'issued';
                     $this->save($record);
+
                     return $this->result($record);
                 }
                 abort_unless(hash_equals($record['fingerprint'], $fingerprint)
@@ -117,6 +122,7 @@ final class ShippingDispatchDraft
                 $record['state'] = $error->getStatusCode() === 422 ? 'failed' : 'unknown';
                 $record['error'] = $error->getMessage();
                 $this->save($record);
+
                 return $this->result($record);
             }
             $code = (string) ($created['order_code'] ?? '');
@@ -136,6 +142,7 @@ final class ShippingDispatchDraft
                 $record['error'] = 'GHN chưa trả mã hợp lệ. Chỉ tra cứu lại theo mã tham chiếu.';
             }
             $this->save($record);
+
             return $this->result($record);
         });
     }
@@ -144,15 +151,20 @@ final class ShippingDispatchDraft
     {
         return $this->locked(function () use ($id, $actor, $tasks, $plannedDate) {
             $record = $this->owned($id, $actor);
-            if ($task = $tasks->creationTask($id)) return $task;
+            if ($task = $tasks->creationTask($id)) {
+                return $task;
+            }
             $this->assertShop($record);
             abort_unless($record['state'] === 'issued' && ! empty($record['order_code']), 409, 'Hồ sơ chưa có mã GHN hợp lệ.');
             $input = $record['input'];
-            if ($plannedDate !== null) $input['scheduled_delivery_date'] = $plannedDate;
+            if ($plannedDate !== null) {
+                $input['scheduled_delivery_date'] = $plannedDate;
+            }
             $task = $tasks->create($input, $record);
             $record['task_id'] = $task->id;
             $record['state'] = 'confirmed';
             $this->save($record);
+
             return $task;
         });
     }
@@ -160,6 +172,7 @@ final class ShippingDispatchDraft
     public function cancel(string $id, int $actor, ShippingTaskService $tasks): array
     {
         BusinessWriteGuard::assertEnabled(__METHOD__);
+
         return $this->locked(function () use ($id, $actor, $tasks) {
             $record = $this->owned($id, $actor);
             $this->assertShop($record);
@@ -167,6 +180,7 @@ final class ShippingDispatchDraft
             if ($record['state'] === 'failed' && ! $this->labels->findRemote($record['client_order_code'])) {
                 $record['state'] = 'cancelled';
                 $this->save($record);
+
                 return $this->result($record);
             }
             abort_unless(in_array($record['state'], ['issued', 'cancellation_pending'], true) && ! empty($record['order_code']),
@@ -184,6 +198,7 @@ final class ShippingDispatchDraft
             $record['carrier_status'] = 'cancel';
             unset($record['error']);
             $this->save($record);
+
             return $this->result($record);
         });
     }
@@ -202,12 +217,14 @@ final class ShippingDispatchDraft
         $rows = $packages->sortBy('id')->map(function ($p) {
             $v = $p->paymentVoucher;
             $r = $v?->deliveryRequest;
+
             return [$p->only(['id', 'cn_package_id', 'vn_batch_receipt_id', 'actual_weight', 'actual_length', 'actual_width', 'actual_height']),
                 $p->cnPackage?->order_id, $v?->id, $v?->status, $v?->remaining_amount, $v?->items->where('item_type', 'domestic_shipping')->sum('amount'),
                 $r?->id, $r?->checkout_selection,
                 $r?->delivery_note, $r?->address?->getAttributes()];
         })->values()->all();
         $warehouse = $this->preview->resolveWarehouse($packages);
+
         return hash('sha256', json_encode([$rows, $warehouse->id, $warehouse->address, $cod, config('services.ghn.mode'),
             config('services.ghn.shop_id'), config('services.ghn.from_district_id'), config('services.ghn.from_ward_code')], JSON_THROW_ON_ERROR));
     }
@@ -218,6 +235,7 @@ final class ShippingDispatchDraft
         abort_unless($ids && $this->ids($packages->pluck('cnPackage.order_id')->all()) === $ids, 422, 'Đơn không còn đủ kiện để xuất.');
         $case = $this->eligibility->allocation($packages, lock: false);
         abort_if($case && ! $this->eligibility->isCod($case), 422, 'Luồng này chỉ áp dụng cho COD hoặc thanh toán trước.');
+
         return [$packages, $this->preview->resolveWarehouse($packages), (int) ($case?->approved_vnd ?? 0)];
     }
 
@@ -226,6 +244,7 @@ final class ShippingDispatchDraft
         abort_unless(Str::isUuid($id), 404);
         $record = $this->read($id);
         abort_unless(($record['actor'] ?? null) === $actor, 404);
+
         return $record;
     }
 
@@ -239,12 +258,14 @@ final class ShippingDispatchDraft
     {
         $ids = array_values(array_unique(array_filter(array_map('intval', $ids))));
         sort($ids);
+
         return $ids;
     }
 
     private function result(array $record): array
     {
         $payload = json_decode(Crypt::decryptString($record['recipient_payload']), true, flags: JSON_THROW_ON_ERROR);
+
         return $this->labels->publicFields($record) + ['id' => $record['id'], 'state' => $record['state'],
             'client_order_code' => $record['client_order_code'], 'error' => $record['error'] ?? null,
             'task_id' => $record['task_id'] ?? null, 'input' => json_encode($record['input'], JSON_THROW_ON_ERROR),
@@ -269,6 +290,7 @@ final class ShippingDispatchDraft
     private function read(string $id): array
     {
         $path = $this->directory().'/'.$id.'.json';
+
         return $this->files->exists($path) ? json_decode($this->files->get($path), true, flags: JSON_THROW_ON_ERROR) : [];
     }
 
@@ -285,6 +307,7 @@ final class ShippingDispatchDraft
         abort_if($file === false, 503, 'Chưa mở được kho hồ sơ chuẩn bị GHN.');
         try {
             abort_unless(flock($file, LOCK_EX), 503, 'Chưa khóa được hồ sơ chuẩn bị GHN.');
+
             return $action();
         } finally {
             fclose($file);

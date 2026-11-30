@@ -4,6 +4,7 @@ namespace App\Services\Payments;
 
 use App\Models\Customer;
 use App\Models\CustomerPaymentIntent;
+use App\Models\GhnStagingDispatch;
 use App\Models\PaymentVoucher;
 use App\Models\SepayWebhookEvent;
 use App\Support\BusinessWriteGuard;
@@ -57,7 +58,7 @@ class CustomerFinanceService
             $voucher = null;
             if ($voucherId) {
                 $voucher = PaymentVoucher::query()->where('customer_id', $customerId)->lockForUpdate()->findOrFail($voucherId);
-                \App\Models\GhnStagingDispatch::assertDirectPaymentAvailable($voucher->id);
+                GhnStagingDispatch::assertDirectPaymentAvailable($voucher->id);
                 $remaining = $vipCodPrepayment ? app(VipCodPolicy::class)->prepaymentAmount($voucher, lock: true) : $this->voucherRemaining($voucher);
                 if (! in_array($voucher->status, [PaymentVoucher::STATUS_WAITING_PAYMENT, PaymentVoucher::STATUS_PARTIAL_PAID], true)
                     || $remaining <= 0 || $remaining !== $amountVnd) {
@@ -82,6 +83,7 @@ class CustomerFinanceService
                     if ($voucher->voucher_type !== 'deposit') {
                         $this->notifications->voucherPaymentRequested($voucher, $reusable->reference, $vipCodPrepayment ? $amountVnd : null);
                     }
+
                     return $reusable;
                 }
                 abort_if($pending->isNotEmpty() && ($vipCodPrepayment || $pending->contains(fn ($row) => $row->metadata['vip_cod_prepayment'] ?? false)),
@@ -130,7 +132,7 @@ class CustomerFinanceService
             }
 
             $voucher = PaymentVoucher::query()->where('customer_id', $customerId)->lockForUpdate()->findOrFail($voucherId);
-            \App\Models\GhnStagingDispatch::assertDirectPaymentAvailable($voucher->id);
+            GhnStagingDispatch::assertDirectPaymentAvailable($voucher->id);
             $amount = $vipCodPrepayment ? app(VipCodPolicy::class)->prepaymentAmount($voucher, lock: true) : $this->voucherRemaining($voucher);
             abort_if($vipCodPrepayment && $amount !== $expectedVipCodPrepayment, 409, 'Khoản thanh toán bổ sung COD đã thay đổi. Vui lòng tải lại phiếu.');
             if ($amount <= 0 || ! in_array($voucher->status, [PaymentVoucher::STATUS_WAITING_PAYMENT, PaymentVoucher::STATUS_PARTIAL_PAID], true)) {

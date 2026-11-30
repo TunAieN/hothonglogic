@@ -29,6 +29,7 @@ final class GhnStagingWebhookController
             'CODTransferDate' => 'sometimes|nullable|string|max:40',
         ]);
         $service->acceptWebhook($validated);
+
         return response()->noContent();
     }
 }

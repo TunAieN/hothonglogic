@@ -18,6 +18,7 @@ class SetVipDepositPolicyActivation extends Command
     protected $description = 'Atomically enable or disable all approved VIP deposit tiers with an audit trail.';
 
     private const ENABLE_TOKEN = 'ENABLE-VIP-RISK-POLICY';
+
     private const DISABLE_TOKEN = 'DISABLE-VIP-RISK-POLICY';
 
     private const VIP_RATES = [
@@ -132,7 +133,7 @@ class SetVipDepositPolicyActivation extends Command
     {
         $connection = DB::connection();
         $identity = DB::selectOne(
-            "SELECT CURRENT_USER() AS account, DATABASE() AS db, @@port AS port, @@version AS version",
+            'SELECT CURRENT_USER() AS account, DATABASE() AS db, @@port AS port, @@version AS version',
         );
         $tls = DB::selectOne("SHOW SESSION STATUS LIKE 'Ssl_cipher'");
         $cipher = (string) ($tls->Value ?? $tls->value ?? '');

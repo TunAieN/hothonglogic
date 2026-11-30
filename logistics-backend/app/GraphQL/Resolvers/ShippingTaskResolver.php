@@ -5,8 +5,8 @@ namespace App\GraphQL\Resolvers;
 use App\Models\ShippingTask;
 use App\Services\Auth\PermissionService;
 use App\Services\Shipping\GhnTaskStagingLabel;
-use App\Services\Shipping\ShippingTaskService;
 use App\Services\Shipping\ShippingDispatchDraft;
+use App\Services\Shipping\ShippingTaskService;
 use GraphQL\Error\UserError;
 use Illuminate\Support\Facades\Auth;
 use Symfony\Component\HttpKernel\Exception\HttpException;
@@ -47,6 +47,7 @@ class ShippingTaskResolver
                 $preview['ghn_blocking_reasons'][] = 'Tài khoản thiếu quyền gửi vận đơn GHN Staging.';
                 $preview['can_create_ghn_order'] = false;
             }
+
             return $preview;
         } catch (HttpException $exception) {
             throw new UserError($exception->getMessage());
@@ -96,6 +97,7 @@ class ShippingTaskResolver
         } catch (HttpException $exception) {
             throw new UserError($exception->getMessage());
         }
+
         return $this->creationResult($task, null);
     }
 
@@ -108,6 +110,7 @@ class ShippingTaskResolver
     {
         return $this->runDraft(function () use ($args) {
             $this->permissions->authorize(Auth::user(), 'ghn_staging.simulate');
+
             return $this->drafts->issue($args['input'], (int) Auth::id());
         });
     }
@@ -116,6 +119,7 @@ class ShippingTaskResolver
     {
         return $this->runDraft(function () use ($args) {
             $task = $this->drafts->finish($args['id'], (int) Auth::id(), $this->service, $args['planned_date'] ?? null);
+
             return $this->creationResult($task, $this->labels->view($task));
         });
     }
@@ -126,6 +130,7 @@ class ShippingTaskResolver
             $this->permissions->authorize(Auth::user(), 'ghn_staging.simulate');
             abort_unless(in_array($args['action'], ['quote', 'create'], true), 422, 'Thao tác phục hồi không hợp lệ.');
             $task = ShippingTask::query()->findOrFail($args['task_id']);
+
             return $this->labels->manage($task, $args['action'], $args['confirmed'], (int) Auth::id(),
                 companyPaysDifference: (bool) ($args['company_pays_difference'] ?? false));
         });
@@ -135,6 +140,7 @@ class ShippingTaskResolver
     {
         return $this->runDraft(function () use ($args) {
             $this->permissions->authorize(Auth::user(), 'ghn_staging.simulate');
+
             return $this->drafts->cancel($args['id'], (int) Auth::id(), $this->service);
         });
     }
@@ -151,6 +157,7 @@ class ShippingTaskResolver
     public function recoveredCreation($_, array $args): ?array
     {
         $task = $this->service->creationTask($args['confirmation_key']);
+
         return $task ? $this->creationResult($task, $this->labels->view($task)) : null;
     }
 

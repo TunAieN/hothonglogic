@@ -1,7 +1,9 @@
 <?php
 
+use App\Services\Shipping\GhnClient;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 /*
 |--------------------------------------------------------------------------
@@ -20,11 +22,13 @@ Artisan::command('inspire', function () {
 
 Artisan::command('ghn:verify-staging-shop', function () {
     try {
-        $shop = app(\App\Services\Shipping\GhnClient::class)->verifyStagingShop();
+        $shop = app(GhnClient::class)->verifyStagingShop();
         $this->info('GHN Staging: Token được chấp nhận. Shop '.(int) $shop['_id'].' đang hoạt động, địa chỉ lấy hàng khớp cấu hình.');
+
         return 0;
-    } catch (\Symfony\Component\HttpKernel\Exception\HttpException $failure) {
+    } catch (HttpException $failure) {
         $this->error($failure->getMessage());
+
         return 1;
     }
 })->purpose('Verify the configured GHN Staging credentials and pickup shop');

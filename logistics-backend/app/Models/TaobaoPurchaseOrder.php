@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\Orders\ChinaPurchaseShipping;
 use Illuminate\Database\Eloquent\Model;
 
 class TaobaoPurchaseOrder extends Model
@@ -16,12 +17,28 @@ class TaobaoPurchaseOrder extends Model
         'china_shipping_rate' => 'decimal:6',
     ];
 
-    public function order() { return $this->belongsTo(Order::class); }
-    public function items() { return $this->hasMany(TaobaoPurchaseOrderItem::class); }
-    public function evidence() { return $this->hasMany(ChinaPurchaseEvidence::class); }
+    public function order()
+    {
+        return $this->belongsTo(Order::class);
+    }
+
+    public function items()
+    {
+        return $this->hasMany(TaobaoPurchaseOrderItem::class);
+    }
+
+    public function evidence()
+    {
+        return $this->hasMany(ChinaPurchaseEvidence::class);
+    }
+
     public function getChinaShippingVersionAttribute(): string
     {
-        return \App\Services\Orders\ChinaPurchaseShipping::version($this);
+        return ChinaPurchaseShipping::version($this);
     }
-    public function trackings() { return $this->belongsToMany(OrderTracking::class, 'taobao_purchase_order_trackings')->withPivot('linked_by')->withTimestamps(); }
+
+    public function trackings()
+    {
+        return $this->belongsToMany(OrderTracking::class, 'taobao_purchase_order_trackings')->withPivot('linked_by')->withTimestamps();
+    }
 }

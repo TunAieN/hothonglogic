@@ -42,10 +42,14 @@ class Customer extends Model
 
     public function getVipProgressPercentAttribute(): int
     {
-        if (! Schema::hasTable('vip_tiers')) return 0;
+        if (! Schema::hasTable('vip_tiers')) {
+            return 0;
+        }
         $current = $this->vipTier;
         $next = $this->nextVipTier();
-        if (! $current || ! $next) return $next ? 0 : 100;
+        if (! $current || ! $next) {
+            return $next ? 0 : 100;
+        }
         $band = max(1, (int) $next->minimum_spend_vnd - (int) $current->minimum_spend_vnd);
 
         return (int) min(100, max(0, round(((int) $this->vip_qualified_spend_vnd - (int) $current->minimum_spend_vnd) / $band * 100)));
@@ -53,9 +57,13 @@ class Customer extends Model
 
     private function nextVipTier(): ?VipTier
     {
-        if (! Schema::hasTable('vip_tiers')) return null;
+        if (! Schema::hasTable('vip_tiers')) {
+            return null;
+        }
         $current = $this->vipTier;
-        if (! $current) return null;
+        if (! $current) {
+            return null;
+        }
 
         return VipTier::query()->where('is_active', true)->where('priority', '>', $current->priority)->orderBy('priority')->first();
     }

@@ -15,5 +15,8 @@ class VipTier extends Model
         'deposit_policy_enabled' => 'boolean', 'is_default' => 'boolean', 'is_active' => 'boolean',
     ];
 
-    public function customers() { return $this->hasMany(Customer::class); }
+    public function customers()
+    {
+        return $this->hasMany(Customer::class);
+    }
 }

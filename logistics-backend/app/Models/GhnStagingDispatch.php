@@ -2,8 +2,8 @@
 
 namespace App\Models;
 
-use App\Services\Shipping\GhnStagingEnvironment;
 use App\Services\Shipping\GhnCodQaReconciliation;
+use App\Services\Shipping\GhnStagingEnvironment;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Schema;
 use Symfony\Component\HttpKernel\Exception\HttpException;
@@ -27,7 +27,7 @@ final class GhnStagingDispatch extends Model
 
     public static function paymentHeld(int $voucherId, bool $lock = false): bool
     {
-        return Schema::hasTable('ghn_staging_dispatches') && static::query()
+        return Schema::hasTable('ghn_staging_dispatches') && self::query()
             ->where('payment_voucher_id', $voucherId)->whereIn('state', ['sending', 'uncertain', 'created'])
             ->when($lock, fn ($query) => $query->lockForUpdate())->first(['id']) !== null;
     }
@@ -58,7 +58,8 @@ final class GhnStagingDispatch extends Model
         if (! GhnStagingEnvironment::enabled() || ! Schema::hasTable('ghn_staging_dispatches')) {
             return null;
         }
-        $row = static::query()->where('payment_voucher_id', $voucherId)->latest('id')->first();
+        $row = self::query()->where('payment_voucher_id', $voucherId)->latest('id')->first();
+
         return $row ? [
             'order_code' => $row->order_code,
             'carrier_status' => $row->carrier_status,

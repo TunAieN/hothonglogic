@@ -18,6 +18,7 @@ final class GhnStagingWarehousePickupTest extends TestCase
         $other = (new VnWarehouse(['name' => 'Other']))->forceFill(['id' => 2]);
         $package = static function (string $code, ?VnWarehouse $warehouse): VnPackage {
             $receipt = (new VnBatchReceipt)->setRelation('warehouse', $warehouse);
+
             return (new VnPackage)->forceFill(['tracking_number_snapshot' => $code, 'vn_batch_receipt_id' => 1057])
                 ->setRelation('receipt', $receipt);
         };

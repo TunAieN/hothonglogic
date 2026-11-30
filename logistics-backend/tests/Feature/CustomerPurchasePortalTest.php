@@ -334,16 +334,17 @@ class CustomerPurchasePortalTest extends TestCase
     {
         $warehouse = VnWarehouse::query()->create(['code' => 'QA-'.Str::upper(Str::random(8)), 'name' => 'Kho nhận QA', 'address' => 'Địa chỉ kiểm thử']);
         $warehouse->forceFill(['status' => 'active'])->save();
+
         return ['idempotency_key' => (string) Str::uuid(), 'note' => 'Kiểm hàng trước khi mua',
             'delivery_method' => 'pickup_at_warehouse', 'collection_method' => 'prepaid',
             'vn_warehouse_id' => $warehouse->id, 'warehouse_confirmed' => true, 'items' => [[
-            'local_item_id' => 'local-'.Str::uuid(), 'product_url' => 'https://item.taobao.com/item.htm?id=123',
-            'platform' => 'Taobao', 'title' => 'Sản phẩm kiểm thử QA', 'main_image' => 'https://img.example.test/product.jpg',
-            'sku_id' => 'sku-red-l', 'selected_attributes' => ['Màu' => 'Đỏ', 'Kích thước' => 'L'],
-            'variant_label' => 'Đỏ / L', 'color' => 'Đỏ', 'size' => 'L', 'quantity' => 2,
-            'reference_price_cny' => 12.5, 'product_note' => 'Kiểm tra đường may',
-            'seller' => 'Shop QA', 'shop_name' => 'Shop QA', 'sku_required' => true,
-        ]]];
+                'local_item_id' => 'local-'.Str::uuid(), 'product_url' => 'https://item.taobao.com/item.htm?id=123',
+                'platform' => 'Taobao', 'title' => 'Sản phẩm kiểm thử QA', 'main_image' => 'https://img.example.test/product.jpg',
+                'sku_id' => 'sku-red-l', 'selected_attributes' => ['Màu' => 'Đỏ', 'Kích thước' => 'L'],
+                'variant_label' => 'Đỏ / L', 'color' => 'Đỏ', 'size' => 'L', 'quantity' => 2,
+                'reference_price_cny' => 12.5, 'product_note' => 'Kiểm tra đường may',
+                'seller' => 'Shop QA', 'shop_name' => 'Shop QA', 'sku_required' => true,
+            ]]];
     }
 
     private function authenticate(string $suffix = 'customer'): CustomerAccount

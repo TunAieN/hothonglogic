@@ -24,7 +24,9 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
 final class GhnCodQaReconciliation
 {
     private const BATCHES = 'ghn_cod_qa_settlements';
+
     private const LINES = 'ghn_cod_qa_settlement_lines';
+
     public const PAYMENT_METHOD = 'ghn_cod_qa';
 
     public function enabled(): bool
@@ -60,6 +62,7 @@ final class GhnCodQaReconciliation
                 'id' => $case->id, 'voucher_code' => $case->voucher->voucher_code, 'approved_vnd' => $case->approved_vnd,
                 'shipping_task_id' => $case->shipping_task_id,
             ]);
+
         return ['enabled' => true, 'can_post_payments' => $this->canPostPayments(), 'batches' => $batches, 'dispatches' => $dispatches, 'held' => $held];
     }
 
@@ -73,6 +76,7 @@ final class GhnCodQaReconciliation
         if (! $this->enabled()) {
             return null;
         }
+
         return DB::table(self::LINES.' as line')->join(self::BATCHES.' as batch', 'batch.id', '=', 'line.settlement_id')
             ->where('line.dispatch_id', $dispatchId)->value('batch.status');
     }
@@ -133,6 +137,7 @@ final class GhnCodQaReconciliation
             'received_vnd' => 'required|integer|min:1|max:2000000000',
         ])->validate();
         $data['bank_reference'] = mb_strtoupper(trim($data['bank_reference']));
+
         return $this->write(function () use ($actor, $id, $data) {
             $batch = $this->batch($id, lock: true);
             abort_if(in_array($batch->status, ['reconciled', 'settled'], true), 409, 'Kỳ đối soát đã khóa.');
@@ -156,6 +161,7 @@ final class GhnCodQaReconciliation
     {
         $this->authorize($actor);
         Validator::make(['reason' => $reason], ['reason' => 'required|string|min:10|max:500'])->validate();
+
         return $this->write(function () use ($actor, $id, $reason) {
             $batch = $this->batch($id, lock: true);
             if (in_array($batch->status, ['reconciled', 'settled'], true)) {
@@ -259,6 +265,7 @@ final class GhnCodQaReconciliation
         if (! $lock) {
             $batch->lines = DB::table(self::LINES)->where('settlement_id', $id)->orderBy('id')->get();
         }
+
         return $batch;
     }
 

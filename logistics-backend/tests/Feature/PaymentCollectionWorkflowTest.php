@@ -2,10 +2,12 @@
 
 namespace Tests\Feature;
 
+use App\GraphQL\Resolvers\PaymentCollectionResolver;
 use App\Models\CnPackage;
 use App\Models\DeliveryRequest;
 use App\Models\Order;
 use App\Models\PaymentVoucher;
+use App\Models\PaymentVoucherItem;
 use App\Models\Role;
 use App\Models\ShippingTask;
 use App\Models\User;
@@ -201,7 +203,7 @@ final class PaymentCollectionWorkflowTest extends TestCase
         $this->service()->inheritCheckout($voucher, 'cod');
 
         $args = ['voucher_id' => 1];
-        $resolver = app(\App\GraphQL\Resolvers\PaymentCollectionResolver::class);
+        $resolver = app(PaymentCollectionResolver::class);
         $view = $resolver->recheckCheckoutCod(null, $args);
         $this->assertSame('cod_blocked', $view['dispatch_readiness']);
         $this->assertEqualsCanonicalizing([
@@ -314,7 +316,10 @@ final class PaymentCollectionWorkflowTest extends TestCase
                     $this->assertSame($amount, $request['cod_amount']);
                     $this->assertSame(1, $request['payment_type_id']);
                     if ($loseResponse) {
-                        if ($emptyCode) return Http::response(['code' => 200, 'data' => ['order_code' => '']]);
+                        if ($emptyCode) {
+                            return Http::response(['code' => 200, 'data' => ['order_code' => '']]);
+                        }
+
                         return Http::response(['code' => 504], 504);
                     }
                 }
@@ -323,6 +328,7 @@ final class PaymentCollectionWorkflowTest extends TestCase
                     $this->assertSame('290101', $request['to_ward_code']);
                     $this->assertArrayNotHasKey('to_phone', $request->data());
                 }
+
                 return Http::response(['code' => 200, 'data' => match ($endpoint) {
                     'all' => ['shops' => [['_id' => 242498, 'status' => 1, 'district_id' => 10, 'ward_code' => 'W10', 'address' => 'Warehouse for GHN test', 'phone' => '0980000000']]],
                     'province' => [['ProvinceID' => 235, 'ProvinceName' => 'Province']],
@@ -673,6 +679,7 @@ final class PaymentCollectionWorkflowTest extends TestCase
     {
         $packages = VnPackage::query();
         app(DispatchEligibilityService::class)->constrain($packages, settledVoucherRequired: true);
+
         return $packages->orderBy('id')->pluck('id')->all();
     }
 
@@ -688,7 +695,7 @@ final class PaymentCollectionWorkflowTest extends TestCase
             'status' => 'partial_paid',
             'paid_amount' => 10000, 'total_amount' => 70000,
         ]);
-        DB::table('payment_voucher_items')->insert(['payment_voucher_id' => $id, 'item_type' => \App\Models\PaymentVoucherItem::TYPE_DEPOSIT_APPLIED, 'amount' => -20000]);
+        DB::table('payment_voucher_items')->insert(['payment_voucher_id' => $id, 'item_type' => PaymentVoucherItem::TYPE_DEPOSIT_APPLIED, 'amount' => -20000]);
         DB::table('vn_packages')->insert([
             'id' => $id, 'payment_voucher_id' => $id, 'received_at' => now(), 'inspection_status' => 'inspected',
             'delivery_status' => 'waiting_payment', 'payment_status' => 'unpaid',

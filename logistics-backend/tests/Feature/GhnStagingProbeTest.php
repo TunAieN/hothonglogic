@@ -12,6 +12,7 @@ use Tests\TestCase;
 final class GhnStagingProbeTest extends TestCase
 {
     private const SHOP = 123456;
+
     private const OPTIONS = ['--shop' => self::SHOP, '--district' => 1617, '--ward' => '290101'];
 
     protected function setUp(): void
@@ -71,6 +72,7 @@ final class GhnStagingProbeTest extends TestCase
             ], JSON_THROW_ON_ERROR));
             Http::fake(function (Request $request) use ($reference, &$created, &$posts) {
                 $this->assertStringStartsWith(GhnClient::STAGING_URL.'/', $request->url());
+
                 return match (basename(parse_url($request->url(), PHP_URL_PATH))) {
                     'all' => $this->shop(),
                     'fee' => Http::response(['code' => 200, 'data' => ['total' => 12345]]),
@@ -80,6 +82,7 @@ final class GhnStagingProbeTest extends TestCase
                         $this->assertSame(1, $request['payment_type_id']);
                         $created = true;
                         $posts++;
+
                         return Http::response(['code' => 200, 'data' => ['order_code' => 'STGTEST1']]);
                     })(),
                     'detail' => $this->order($reference, 0),

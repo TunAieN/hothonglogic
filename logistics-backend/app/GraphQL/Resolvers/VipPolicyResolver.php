@@ -2,9 +2,9 @@
 
 namespace App\GraphQL\Resolvers;
 
+use App\Models\AuditLog;
 use App\Models\RiskDepositPolicy;
 use App\Models\VipTier;
-use App\Models\AuditLog;
 use App\Services\Auth\PermissionService;
 use App\Support\BusinessWriteGuard;
 use Illuminate\Support\Facades\Auth;
@@ -100,6 +100,7 @@ class VipPolicyResolver
             $before = $tier->only(array_keys($data));
             $tier->forceFill($data)->save();
             $this->audit('update_vip_cod_policy', $tier, $before);
+
             return $tier;
         }, 3);
     }
@@ -116,6 +117,7 @@ class VipPolicyResolver
             'surcharge_percent' => ['nullable', 'numeric', 'min:0', 'max:100'],
             'requires_manager_approval' => ['boolean'], 'is_active' => ['boolean'],
         ])->validate();
+
         return DB::transaction(function () use ($risk, $data) {
             if ($risk->code === 'special' && ! ($data['requires_manager_approval'] ?? false)) {
                 throw new HttpException(422, 'Rủi ro Đặc biệt bắt buộc phải có quản lý phê duyệt.');

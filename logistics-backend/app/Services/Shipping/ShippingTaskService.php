@@ -17,6 +17,7 @@ use App\Models\VnWarehouse;
 use App\Services\Auth\PermissionService;
 use App\Services\Delivery\DeliveryRequestService;
 use App\Services\Payments\SettledPaymentSummaryService;
+use App\Services\Payments\VipCodPolicy;
 use App\Support\BusinessWriteGuard;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
@@ -185,6 +186,7 @@ class ShippingTaskService
                 if ($prior) {
                     abort_unless(($prior->after_data['ghn_request_hash'] ?? null) === $confirmation['ghn_request_hash'],
                         409, 'Lần xác nhận này đã gắn với dữ liệu khác. Vui lòng tải lại danh sách nhiệm vụ.');
+
                     return $this->loadTask((int) $prior->entity_id);
                 }
             }
@@ -204,7 +206,7 @@ class ShippingTaskService
                 $blocker = GhnStagingRecipientPolicy::blockingReason($packages);
                 abort_if($blocker !== null, 422, $blocker ?? '');
                 abort_if($allocation && ! $isCod, 422, 'Phiếu công nợ trả sau chưa đủ điều kiện gửi qua GHN.');
-                abort_if($isCod && (int) $allocation->approved_vnd > app(\App\Services\Payments\VipCodPolicy::class)->carrierLimit(),
+                abort_if($isCod && (int) $allocation->approved_vnd > app(VipCodPolicy::class)->carrierLimit(),
                     422, 'COD đã duyệt vượt trần cấu hình của GHN Staging.');
                 $confirmation += GhnTaskStagingLabel::feeDecision(
                     $packages, (float) $validated['estimated_shipping_fee'], (bool) ($validated['company_pays_ghn_difference'] ?? false),
@@ -342,6 +344,7 @@ class ShippingTaskService
             return null;
         }
         $audit = $this->creationAudit($key)->first();
+
         return $audit ? $this->loadTask((int) $audit->entity_id) : null;
     }
 
@@ -604,9 +607,9 @@ class ShippingTaskService
                 }
             }
             $query->when($this->filled($filter, 'date_from'), fn ($q) => $q->whereHas(
-                    'paymentVoucher.invoice',
-                    fn (Builder $invoice) => $invoice->whereDate('issued_at', '>=', $filter['date_from'])
-                ))
+                'paymentVoucher.invoice',
+                fn (Builder $invoice) => $invoice->whereDate('issued_at', '>=', $filter['date_from'])
+            ))
                 ->when($this->filled($filter, 'date_to'), fn ($q) => $q->whereHas(
                     'paymentVoucher.invoice',
                     fn (Builder $invoice) => $invoice->whereDate('issued_at', '<=', $filter['date_to'])
@@ -685,6 +688,7 @@ class ShippingTaskService
                 $cod = $package->payment_status !== 'paid' && $this->dispatchEligibility->isCod($case);
                 $held = $cod && $case->status === 'approved' && $case->approval_expires_at?->isFuture()
                     && ! $case->vip_cod_released_at && ! $case->returned_at;
+
                 return [
                     ...$this->packageRow($package),
                     'dispatch_method' => $package->payment_status === 'paid' ? 'prepaid' : ($case?->method ?? 'postpaid'),

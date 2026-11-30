@@ -3,6 +3,7 @@
 namespace App\Services\Customer;
 
 use App\Models\CnPackage;
+use App\Models\GhnStagingDispatch;
 use App\Models\Order;
 use App\Models\OrderTracking;
 use App\Services\Payments\PaymentCollectionService;
@@ -137,7 +138,7 @@ class CustomerLogisticsService
                     'payment_status' => $voucher->status,
                     'remaining_vnd' => $voucher->remaining_amount,
                     'due_at' => $authorization->due_at?->toIso8601String(),
-                    'ghn_staging' => \App\Models\GhnStagingDispatch::customerSummary($voucher->id),
+                    'ghn_staging' => GhnStagingDispatch::customerSummary($voucher->id),
                 ];
             }
         }
@@ -174,6 +175,7 @@ class CustomerLogisticsService
 
         return $trackings->map(function (OrderTracking $tracking) use ($packages) {
             $ownedPackages = $packages->where('order_tracking_id', $tracking->id)->values();
+
             return $this->trackingGroupPayload($tracking, $ownedPackages);
         })->concat(
             $packages->whereNull('order_tracking_id')->map(fn (CnPackage $package) => [
@@ -226,24 +228,41 @@ class CustomerLogisticsService
 
     private function presentStatus(CnPackage $package, $batch, Collection $vnPackages): array
     {
-        if ($vnPackages->contains(fn ($entry) => $entry->delivery_status === 'delivered')) return ['key' => 'delivered', 'label' => 'Đã giao'];
-        if ($vnPackages->contains(fn ($entry) => $entry->received_at || $entry->scanned_at)) return ['key' => 'vn_received', 'label' => 'Đã đến kho Việt Nam'];
-        if ($batch?->arrived_at) return ['key' => 'arrived_vn', 'label' => 'Lô đã đến Việt Nam'];
-        if ($batch?->departed_at) return ['key' => 'in_transit', 'label' => 'Đang vận chuyển về Việt Nam'];
-        if ($package->received_at) return ['key' => 'cn_received', 'label' => 'Đã đến kho Trung Quốc'];
+        if ($vnPackages->contains(fn ($entry) => $entry->delivery_status === 'delivered')) {
+            return ['key' => 'delivered', 'label' => 'Đã giao'];
+        }
+        if ($vnPackages->contains(fn ($entry) => $entry->received_at || $entry->scanned_at)) {
+            return ['key' => 'vn_received', 'label' => 'Đã đến kho Việt Nam'];
+        }
+        if ($batch?->arrived_at) {
+            return ['key' => 'arrived_vn', 'label' => 'Lô đã đến Việt Nam'];
+        }
+        if ($batch?->departed_at) {
+            return ['key' => 'in_transit', 'label' => 'Đang vận chuyển về Việt Nam'];
+        }
+        if ($package->received_at) {
+            return ['key' => 'cn_received', 'label' => 'Đã đến kho Trung Quốc'];
+        }
+
         return ['key' => 'recorded', 'label' => 'Đã ghi nhận kiện'];
     }
 
     private function warehousePayload(CnPackage $package, $batch, $latestVn): array
     {
-        if ($latestVn && ($latestVn->received_at || $latestVn->scanned_at)) return ['stage' => 'vn', 'label' => $latestVn->receipt?->warehouse?->name ?: 'Kho Việt Nam'];
-        if ($batch?->departed_at && ! $batch?->arrived_at) return ['stage' => 'transit', 'label' => 'Trên đường Trung Quốc → Việt Nam'];
+        if ($latestVn && ($latestVn->received_at || $latestVn->scanned_at)) {
+            return ['stage' => 'vn', 'label' => $latestVn->receipt?->warehouse?->name ?: 'Kho Việt Nam'];
+        }
+        if ($batch?->departed_at && ! $batch?->arrived_at) {
+            return ['stage' => 'transit', 'label' => 'Trên đường Trung Quốc → Việt Nam'];
+        }
+
         return ['stage' => 'cn', 'label' => $package->warehouse?->name ?: 'Kho Trung Quốc'];
     }
 
     private function productsPayload(CnPackage $package): array
     {
         $items = $package->packageItems->map(fn ($link) => ['item' => $link->orderItem, 'quantity' => (int) $link->quantity]);
+
         return $items->filter(fn ($entry) => $entry['item'])->map(fn ($entry) => [
             'id' => (int) $entry['item']->id,
             'name' => Utf8ValueNormalizer::string($entry['item']->product_name, 'order_items', (int) $entry['item']->id, 'product_name'),
@@ -256,41 +275,73 @@ class CustomerLogisticsService
     private function domesticDeliveryPayload(?Order $order): ?array
     {
         $task = $order?->shippingTasks?->sortByDesc('id')->first();
-        if (! $task) return null;
+        if (! $task) {
+            return null;
+        }
         $labels = ['created' => 'Đã tạo nhiệm vụ giao hàng', 'preparing' => 'Đang chuẩn bị giao', 'in_transit' => 'Đang giao nội địa', 'completed' => 'Đã giao', 'cancelled' => 'Đã hủy giao'];
+
         return ['task_code' => $task->task_code, 'status' => $task->status, 'label' => $labels[$task->status] ?? $task->status, 'carrier' => $task->carrier_name];
     }
 
     private function timeline(CnPackage $package, $tracking, $batchLink, $batch, Collection $vnPackages): array
     {
         $events = collect();
-        if ($tracking?->created_at) $events->push(['key' => 'tracking_recorded', 'label' => 'Nhân viên ghi nhận mã vận đơn', 'occurred_at' => $tracking->created_at->toISOString(), 'location' => null, 'kind' => 'event']);
-        if ($tracking?->dispatched_at) $events->push(['key' => 'seller_dispatched', 'label' => 'Người bán phát hàng', 'occurred_at' => $tracking->dispatched_at->toISOString(), 'location' => null, 'kind' => 'event']);
-        if ($package->received_at) $events->push(['key' => 'cn_received', 'label' => 'Kho Trung Quốc nhận kiện', 'occurred_at' => $package->received_at->toISOString(), 'location' => $package->warehouse?->name, 'kind' => 'event']);
-        if ($batchLink?->created_at) $events->push(['key' => 'batch_joined', 'label' => 'Kiện được ghép lô', 'occurred_at' => $batchLink->created_at->toISOString(), 'location' => $batch?->batch_code, 'kind' => 'event']);
-        if ($batch?->departed_at) $events->push(['key' => 'batch_departed', 'label' => 'Lô hàng xuất kho Trung Quốc', 'occurred_at' => $batch->departed_at->toISOString(), 'location' => $batch->route_name, 'kind' => 'event']);
-        if ($batch?->expected_arrival_at && ! $batch?->arrived_at) $events->push(['key' => 'batch_eta', 'label' => 'Dự kiến đến Việt Nam', 'occurred_at' => $batch->expected_arrival_at->toISOString(), 'location' => $batch->destination_warehouse_name, 'kind' => 'estimate']);
-        if ($batch?->arrived_at) $events->push(['key' => 'batch_arrived', 'label' => 'Lô hàng đến Việt Nam', 'occurred_at' => $batch->arrived_at->toISOString(), 'location' => $batch->destination_warehouse_name, 'kind' => 'event']);
-        foreach ($vnPackages as $vn) {
-            if ($vn->scanned_at) $events->push(['key' => 'vn_scanned_'.$vn->id, 'label' => 'Kho Việt Nam quét kiện', 'occurred_at' => $vn->scanned_at->toISOString(), 'location' => $vn->receipt?->warehouse?->name, 'kind' => 'event']);
-            if ($vn->received_at && (! $vn->scanned_at || ! $vn->received_at->equalTo($vn->scanned_at))) $events->push(['key' => 'vn_received_'.$vn->id, 'label' => 'Kho Việt Nam nhận kiện', 'occurred_at' => $vn->received_at->toISOString(), 'location' => $vn->receipt?->warehouse?->name, 'kind' => 'event']);
+        if ($tracking?->created_at) {
+            $events->push(['key' => 'tracking_recorded', 'label' => 'Nhân viên ghi nhận mã vận đơn', 'occurred_at' => $tracking->created_at->toISOString(), 'location' => null, 'kind' => 'event']);
         }
+        if ($tracking?->dispatched_at) {
+            $events->push(['key' => 'seller_dispatched', 'label' => 'Người bán phát hàng', 'occurred_at' => $tracking->dispatched_at->toISOString(), 'location' => null, 'kind' => 'event']);
+        }
+        if ($package->received_at) {
+            $events->push(['key' => 'cn_received', 'label' => 'Kho Trung Quốc nhận kiện', 'occurred_at' => $package->received_at->toISOString(), 'location' => $package->warehouse?->name, 'kind' => 'event']);
+        }
+        if ($batchLink?->created_at) {
+            $events->push(['key' => 'batch_joined', 'label' => 'Kiện được ghép lô', 'occurred_at' => $batchLink->created_at->toISOString(), 'location' => $batch?->batch_code, 'kind' => 'event']);
+        }
+        if ($batch?->departed_at) {
+            $events->push(['key' => 'batch_departed', 'label' => 'Lô hàng xuất kho Trung Quốc', 'occurred_at' => $batch->departed_at->toISOString(), 'location' => $batch->route_name, 'kind' => 'event']);
+        }
+        if ($batch?->expected_arrival_at && ! $batch?->arrived_at) {
+            $events->push(['key' => 'batch_eta', 'label' => 'Dự kiến đến Việt Nam', 'occurred_at' => $batch->expected_arrival_at->toISOString(), 'location' => $batch->destination_warehouse_name, 'kind' => 'estimate']);
+        }
+        if ($batch?->arrived_at) {
+            $events->push(['key' => 'batch_arrived', 'label' => 'Lô hàng đến Việt Nam', 'occurred_at' => $batch->arrived_at->toISOString(), 'location' => $batch->destination_warehouse_name, 'kind' => 'event']);
+        }
+        foreach ($vnPackages as $vn) {
+            if ($vn->scanned_at) {
+                $events->push(['key' => 'vn_scanned_'.$vn->id, 'label' => 'Kho Việt Nam quét kiện', 'occurred_at' => $vn->scanned_at->toISOString(), 'location' => $vn->receipt?->warehouse?->name, 'kind' => 'event']);
+            }
+            if ($vn->received_at && (! $vn->scanned_at || ! $vn->received_at->equalTo($vn->scanned_at))) {
+                $events->push(['key' => 'vn_received_'.$vn->id, 'label' => 'Kho Việt Nam nhận kiện', 'occurred_at' => $vn->received_at->toISOString(), 'location' => $vn->receipt?->warehouse?->name, 'kind' => 'event']);
+            }
+        }
+
         return $events->sortBy('occurred_at')->values()->all();
     }
 
     private function applyWarehouseFilter(Builder $query, string $warehouse): void
     {
-        if ($warehouse === 'vn') $query->whereHas('vnPackages', fn (Builder $vn) => $vn->where(fn (Builder $time) => $time->whereNotNull('scanned_at')->orWhereNotNull('received_at')));
-        elseif ($warehouse === 'transit') $query->whereHas('batchPackages.batch', fn (Builder $batch) => $batch->whereNotNull('departed_at')->whereNull('arrived_at'))->whereDoesntHave('vnPackages', fn (Builder $vn) => $vn->whereNotNull('scanned_at'));
-        elseif ($warehouse === 'cn') $query->whereDoesntHave('batchPackages.batch', fn (Builder $batch) => $batch->whereNotNull('departed_at'))->whereDoesntHave('vnPackages', fn (Builder $vn) => $vn->where(fn (Builder $time) => $time->whereNotNull('scanned_at')->orWhereNotNull('received_at')));
+        if ($warehouse === 'vn') {
+            $query->whereHas('vnPackages', fn (Builder $vn) => $vn->where(fn (Builder $time) => $time->whereNotNull('scanned_at')->orWhereNotNull('received_at')));
+        } elseif ($warehouse === 'transit') {
+            $query->whereHas('batchPackages.batch', fn (Builder $batch) => $batch->whereNotNull('departed_at')->whereNull('arrived_at'))->whereDoesntHave('vnPackages', fn (Builder $vn) => $vn->whereNotNull('scanned_at'));
+        } elseif ($warehouse === 'cn') {
+            $query->whereDoesntHave('batchPackages.batch', fn (Builder $batch) => $batch->whereNotNull('departed_at'))->whereDoesntHave('vnPackages', fn (Builder $vn) => $vn->where(fn (Builder $time) => $time->whereNotNull('scanned_at')->orWhereNotNull('received_at')));
+        }
     }
 
     private function applyStatusFilter(Builder $query, string $status): void
     {
-        if ($status === 'delivered') $query->whereHas('vnPackages', fn (Builder $vn) => $vn->where('delivery_status', 'delivered'));
-        elseif ($status === 'vn_received') $query->whereHas('vnPackages', fn (Builder $vn) => $vn->where(fn (Builder $time) => $time->whereNotNull('scanned_at')->orWhereNotNull('received_at')))->whereDoesntHave('vnPackages', fn (Builder $vn) => $vn->where('delivery_status', 'delivered'));
-        elseif ($status === 'in_transit') $query->whereHas('batchPackages.batch', fn (Builder $batch) => $batch->whereNotNull('departed_at')->whereNull('arrived_at'))->whereDoesntHave('vnPackages', fn (Builder $vn) => $vn->where(fn (Builder $time) => $time->whereNotNull('scanned_at')->orWhereNotNull('received_at')));
-        elseif ($status === 'cn_received') $query->whereNotNull('received_at')->whereDoesntHave('batchPackages.batch', fn (Builder $batch) => $batch->whereNotNull('departed_at'))->whereDoesntHave('vnPackages', fn (Builder $vn) => $vn->where(fn (Builder $time) => $time->whereNotNull('scanned_at')->orWhereNotNull('received_at')));
-        elseif ($status === 'recorded') $query->whereNull('received_at')->whereDoesntHave('batchPackages.batch', fn (Builder $batch) => $batch->whereNotNull('departed_at'))->whereDoesntHave('vnPackages', fn (Builder $vn) => $vn->where(fn (Builder $time) => $time->whereNotNull('scanned_at')->orWhereNotNull('received_at')));
+        if ($status === 'delivered') {
+            $query->whereHas('vnPackages', fn (Builder $vn) => $vn->where('delivery_status', 'delivered'));
+        } elseif ($status === 'vn_received') {
+            $query->whereHas('vnPackages', fn (Builder $vn) => $vn->where(fn (Builder $time) => $time->whereNotNull('scanned_at')->orWhereNotNull('received_at')))->whereDoesntHave('vnPackages', fn (Builder $vn) => $vn->where('delivery_status', 'delivered'));
+        } elseif ($status === 'in_transit') {
+            $query->whereHas('batchPackages.batch', fn (Builder $batch) => $batch->whereNotNull('departed_at')->whereNull('arrived_at'))->whereDoesntHave('vnPackages', fn (Builder $vn) => $vn->where(fn (Builder $time) => $time->whereNotNull('scanned_at')->orWhereNotNull('received_at')));
+        } elseif ($status === 'cn_received') {
+            $query->whereNotNull('received_at')->whereDoesntHave('batchPackages.batch', fn (Builder $batch) => $batch->whereNotNull('departed_at'))->whereDoesntHave('vnPackages', fn (Builder $vn) => $vn->where(fn (Builder $time) => $time->whereNotNull('scanned_at')->orWhereNotNull('received_at')));
+        } elseif ($status === 'recorded') {
+            $query->whereNull('received_at')->whereDoesntHave('batchPackages.batch', fn (Builder $batch) => $batch->whereNotNull('departed_at'))->whereDoesntHave('vnPackages', fn (Builder $vn) => $vn->where(fn (Builder $time) => $time->whereNotNull('scanned_at')->orWhereNotNull('received_at')));
+        }
     }
 }

@@ -25,9 +25,9 @@ class CnExpectedInboundSafetyTest extends TestCase
         $resolver = file_get_contents(dirname(__DIR__, 2).'/app/GraphQL/Resolvers/CnExpectedInboundResolver.php');
 
         self::assertStringContainsString("->whereNotNull('received_packages.received_at')", $resolver);
-        self::assertStringContainsString("UPPER(TRIM(COALESCE(", $resolver);
+        self::assertStringContainsString('UPPER(TRIM(COALESCE(', $resolver);
         self::assertStringContainsString("whereNull('received_packages.order_tracking_id')", $resolver);
-        self::assertStringNotContainsString("received_packages.status", $resolver);
+        self::assertStringNotContainsString('received_packages.status', $resolver);
     }
 
     public function test_products_only_come_from_tracking_allocations(): void
@@ -44,6 +44,6 @@ class CnExpectedInboundSafetyTest extends TestCase
         $resolver = file_get_contents(dirname(__DIR__, 2).'/app/GraphQL/Resolvers/CnExpectedInboundResolver.php');
 
         self::assertStringContainsString("'warehouse' => null", $resolver);
-        self::assertStringNotContainsString("CnWarehouse::query()->first", $resolver);
+        self::assertStringNotContainsString('CnWarehouse::query()->first', $resolver);
     }
 }

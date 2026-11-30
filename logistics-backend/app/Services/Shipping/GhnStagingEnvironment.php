@@ -33,6 +33,7 @@ final class GhnStagingEnvironment
             DatabaseSafetyGuard::assertSafeTestDatabase($connection, $target['database'] ?? null, config('database.test_database_name'),
                 $target['host'] ?? null, $target['port'] ?? null, config('database.test_database_host'),
                 config('database.test_database_port'), $target['username'] ?? null, config('database.test_database_username'));
+
             return true;
         } catch (LogicException) {
             return false;
@@ -52,6 +53,7 @@ final class GhnStagingEnvironment
     public static function addressesMatch(?string $warehouse, ?string $shop): bool
     {
         $normalize = static fn (?string $value): string => mb_strtolower(trim(preg_replace('/\s+/u', ' ', $value ?? '') ?? ''));
+
         return $normalize($warehouse) !== '' && $normalize($warehouse) === $normalize($shop);
     }
 }

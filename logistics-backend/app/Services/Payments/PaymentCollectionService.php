@@ -22,6 +22,7 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
 final class PaymentCollectionService
 {
     private const CUSTOMER_COD_CANCELLED = 'Khách đã hủy COD trước khi xuất kho.';
+
     public const METHODS = ['cod', 'postpaid', 'deposit_cod', 'pickup'];
 
     public function __construct(private readonly PermissionService $permissions, private readonly VipCodPolicy $vipCod) {}
@@ -157,7 +158,7 @@ final class PaymentCollectionService
         } catch (HttpException $error) {
             $reason = $error->getMessage();
         }
-        $case = new PaymentCollectionAuthorization();
+        $case = new PaymentCollectionAuthorization;
         $case->forceFill([
             'payment_voucher_id' => $voucher->id, 'customer_id' => $voucher->customer_id,
             'method' => $method, 'status' => $approved ? 'approved' : 'requested',
@@ -197,6 +198,7 @@ final class PaymentCollectionService
                 if ($case->status === 'approved' && $voucher->deliveryRequest?->checkout_method === 'cod'
                     && ! $this->canRecheckCheckout($voucher, $case)) {
                     $this->assertRequestEligible($voucher, $case->method);
+
                     return $case;
                 }
                 if ($case->status !== 'requested' && ! $this->canRecheckCheckout($voucher, $case)) {
@@ -249,6 +251,7 @@ final class PaymentCollectionService
             && (! $case->vip_cod_snapshot || (int) $case->approved_vnd !== $this->remaining($voucher) || $case->approval_expires_at?->isPast())) {
             return true;
         }
+
         return $voucher->deliveryRequest?->checkout_selection && ! $case->shipping_task_id && ! $case->handed_over_at
             && $case->decision_reason !== self::CUSTOMER_COD_CANCELLED
             && (in_array($case->status, ['revoked', 'rejected'], true)
@@ -308,6 +311,7 @@ final class PaymentCollectionService
     public function confirmReceipt(int $voucherId, int $customerId): PaymentCollectionAuthorization
     {
         BusinessWriteGuard::assertEnabled(__METHOD__);
+
         return DB::transaction(function () use ($voucherId, $customerId) {
             $voucher = PaymentVoucher::query()->where('customer_id', $customerId)->lockForUpdate()->findOrFail($voucherId);
             $case = $this->lockedCase($voucher);
@@ -361,6 +365,7 @@ final class PaymentCollectionService
     public function cancelRequest(int $voucherId, int $customerId): PaymentCollectionAuthorization
     {
         BusinessWriteGuard::assertFinancialEnabled(__METHOD__);
+
         return DB::transaction(function () use ($voucherId, $customerId) {
             $voucher = PaymentVoucher::query()->where('customer_id', $customerId)->lockForUpdate()->findOrFail($voucherId);
             $case = $this->lockedCase($voucher);
@@ -404,6 +409,7 @@ final class PaymentCollectionService
         $recheck = $case && $this->canRecheckCheckout($voucher, $case);
         $blockReasons = $case ? $this->codBlockReasons($voucher, $case) : [];
         $blockReason = $blockReasons[0] ?? null;
+
         return [
             'voucher_id' => (string) $voucher->id,
             'voucher_code' => $voucher->voucher_code,
@@ -476,6 +482,7 @@ final class PaymentCollectionService
     private function hasScopedCheckoutApproval(PaymentVoucher $voucher, string $method): bool
     {
         $accounts = config('payment_collection.checkout_cod_approval_accounts', []);
+
         return $accounts !== [] && $method === 'cod' && $voucher->deliveryRequest?->checkout_method === 'cod'
             && in_array((string) $voucher->customer?->account?->id, $accounts, true);
     }
@@ -514,6 +521,7 @@ final class PaymentCollectionService
         if (! $this->vipCod->validRecipientPhone($voucher->deliveryRequest?->address?->receiver_phone)) {
             $reasons[] = 'Số điện thoại người nhận không hợp lệ.';
         }
+
         return array_values(array_unique($reasons));
     }
 
@@ -537,7 +545,7 @@ final class PaymentCollectionService
             'id' => (string) $event->id,
             'action' => str_replace('payment_collection_', '', $event->action),
             'time' => $event->created_at?->toIso8601String(),
-            ...(!$customerView ? ['actor' => match (true) {
+            ...(! $customerView ? ['actor' => match (true) {
                 ($event->after_data['source'] ?? null) === 'purchase_checkout' => 'Hệ thống',
                 isset($event->after_data['customer_actor']) => 'Khách hàng',
                 default => $event->user?->name,
@@ -553,6 +561,7 @@ final class PaymentCollectionService
         if ($method === 'postpaid') {
             $this->assertCreditAvailable((int) $voucher->customer_id, $amount, (int) $policy->credit_limit_vnd, lock: false);
         }
+
         return $this->usesVipCod($voucher, $method)
             ? $this->vipCod->authorize($voucher, $amount, $lock, $requireCapacity, requireCarrier: ! $this->usesInternalCod($voucher, $method)) : null;
     }
@@ -620,6 +629,7 @@ final class PaymentCollectionService
         try {
             $this->assertPolicy($voucher, $method, $this->remaining($voucher));
             $this->assertPackagesEligible($voucher, $lock);
+
             return true;
         } catch (HttpException) {
             return false;

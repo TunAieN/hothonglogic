@@ -10,8 +10,11 @@ final class ChinaPurchaseEvidence extends Model
     public const DEMO_COPY_DIRECTORY = 'private/china-purchase-evidence/demo/';
 
     protected $table = 'china_purchase_evidence';
+
     protected $fillable = ['original_path', 'original_filename', 'published_path', 'published_at', 'uploaded_by', 'evidence_type', 'mime_type', 'file_size', 'reviewed_by'];
+
     protected $hidden = ['original_path', 'published_path', 'uploaded_by', 'reviewed_by'];
+
     protected $casts = ['published_at' => 'datetime'];
 
     public function scopePublished(Builder $query): Builder

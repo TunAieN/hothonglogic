@@ -7,10 +7,11 @@ use App\Models\Order;
 use App\Models\PaymentCollectionAuthorization;
 use App\Models\PaymentVoucher;
 use App\Models\VipTier;
+use App\Services\Shipping\GhnClient;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
-use Illuminate\Database\Eloquent\Builder;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
 final class VipCodPolicy
@@ -30,8 +31,9 @@ final class VipCodPolicy
     public function carrierLimit(): int
     {
         if (config('services.ghn.mode') === 'test') {
-            return max(0, min(\App\Services\Shipping\GhnClient::MAX_COD_VND, (int) config('payment_collection.vip_cod_staging_limit_vnd')));
+            return max(0, min(GhnClient::MAX_COD_VND, (int) config('payment_collection.vip_cod_staging_limit_vnd')));
         }
+
         return max(0, min(50_000_000, (int) config('payment_collection.vip_cod_carrier_limit_vnd'),
             (int) config('payment_collection.cod_limit_vnd')));
     }
@@ -52,6 +54,7 @@ final class VipCodPolicy
         ];
         if (! $this->installed()) {
             $reason = 'Chưa cài đặt dữ liệu chính sách COD theo hạng.';
+
             return [...$result, 'reason' => $reason, 'reasons' => [$reason]];
         }
 
@@ -89,6 +92,7 @@ final class VipCodPolicy
             ! $forCheckout && $requireCarrier && $carrier <= 0 ? 'Chưa xác minh giới hạn COD của hãng vận chuyển.' : null,
             ...($voucher ? $this->orderBlockReasons($voucher, $lock) : []),
         ]));
+
         return [
             'tier' => $tier?->name, 'tier_id' => $tier?->id, 'limit_vnd' => $limit, 'shipment_limit_vnd' => $perShipment,
             'tier_limit_vnd' => (int) $tier?->cod_total_limit_vnd, 'tier_shipment_limit_vnd' => (int) $tier?->cod_shipment_limit_vnd,
@@ -105,7 +109,7 @@ final class VipCodPolicy
         return PaymentCollectionAuthorization::query()
             ->whereIn('method', self::METHODS)->where('status', 'approved')->whereNull('vip_cod_released_at')
             ->whereNull('returned_at')->where(fn ($query) => $query->whereNotNull('shipping_task_id')
-                ->orWhereNotNull('handed_over_at')->orWhere('approval_expires_at', '>', now()));
+            ->orWhereNotNull('handed_over_at')->orWhere('approval_expires_at', '>', now()));
     }
 
     private function orderBlockReasons(PaymentVoucher $voucher, bool $lock): array
@@ -130,6 +134,7 @@ final class VipCodPolicy
             && ! $order->depositPolicySnapshot->approved_at)) {
             $reasons[] = 'Đơn đang chờ phê duyệt rủi ro.';
         }
+
         return $reasons;
     }
 
@@ -143,6 +148,7 @@ final class VipCodPolicy
         if ($requireCapacity && $amount > $assessment['max_cod_vnd']) {
             throw new HttpException(422, 'Thanh toán trước tối thiểu '.number_format($required, 0, ',', '.').' đ để đáp ứng hạn mức COD.');
         }
+
         return $assessment + ($requireCapacity ? ['approved_vnd' => $amount] : []);
     }
 
@@ -164,6 +170,7 @@ final class VipCodPolicy
         }
         $assessment = $this->assess((int) $voucher->customer_id, $voucher, $lock,
             requireCarrier: ! $collection->usesInternalCod($voucher, $case->method));
+
         return ! $assessment['reason'] && $assessment['max_cod_vnd'] > 0 ? $assessment['required_prepayment_vnd'] : 0;
     }
 }

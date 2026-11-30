@@ -2,14 +2,21 @@
 
 namespace Tests\Feature;
 
+use App\GraphQL\Resolvers\ShippingTaskResolver;
 use App\Models\GhnStagingDispatch;
 use App\Models\Role;
+use App\Models\ShippingTask;
 use App\Models\User;
 use App\Models\VnPackage;
 use App\Services\Shipping\DispatchEligibilityService;
 use App\Services\Shipping\GhnClient;
 use App\Services\Shipping\GhnStagingDispatchService;
+use App\Services\Shipping\GhnTaskStagingLabel;
+use App\Services\Shipping\ShippingDispatchDraft;
+use App\Services\Shipping\ShippingTaskGhnPreviewService;
 use App\Services\Shipping\ShippingTaskService;
+use GraphQL\Error\UserError;
+use Illuminate\Filesystem\Filesystem;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Auth;
@@ -138,9 +145,9 @@ final class GhnStagingDispatchTest extends TestCase
         ];
         $actor->setRelation('role', new Role(['permissions' => ['shipping_tasks.create']]));
         try {
-            app(\App\GraphQL\Resolvers\ShippingTaskResolver::class)->issueDispatchDraft(null, ['input' => $input]);
+            app(ShippingTaskResolver::class)->issueDispatchDraft(null, ['input' => $input]);
             $this->fail('Expected GHN Staging permission to be enforced.');
-        } catch (\GraphQL\Error\UserError $error) {
+        } catch (UserError $error) {
             $this->assertStringContainsString('quyền', $error->getMessage());
             $this->assertDatabaseCount('shipping_tasks', 0);
         }
@@ -187,21 +194,24 @@ final class GhnStagingDispatchTest extends TestCase
                 $endpoint = basename(parse_url($request->url(), PHP_URL_PATH));
                 if ($endpoint === 'create') {
                     $reference = $request['client_order_code'];
-                    if ($scenario === 'timeout') return Http::response(['code' => 504], 504);
+                    if ($scenario === 'timeout') {
+                        return Http::response(['code' => 504], 504);
+                    }
                 }
                 if ($endpoint === 'detail-by-client-code' && ! $detailAvailable) {
                     return Http::response(['code' => 400, 'code_message' => 'ORDER_NOT_FOUND'], 400);
                 }
+
                 return match ($endpoint) {
-                'province' => Http::response(['code' => 200, 'data' => [['ProvinceID' => 235, 'ProvinceName' => 'Fixture']]]),
-                'district' => Http::response(['code' => 200, 'data' => [
-                    ['DistrictID' => 10, 'ProvinceID' => 235, 'DistrictName' => 'Pickup district'],
-                    ['DistrictID' => 12, 'ProvinceID' => 235, 'DistrictName' => 'Recipient district'],
-                ]]),
-                'ward' => Http::response(['code' => 200, 'data' => [
-                    ['DistrictID' => 10, 'WardCode' => 'W10', 'WardName' => 'Pickup ward'],
-                    ['DistrictID' => 12, 'WardCode' => 'W12', 'WardName' => 'Recipient ward'],
-                ]]),
+                    'province' => Http::response(['code' => 200, 'data' => [['ProvinceID' => 235, 'ProvinceName' => 'Fixture']]]),
+                    'district' => Http::response(['code' => 200, 'data' => [
+                        ['DistrictID' => 10, 'ProvinceID' => 235, 'DistrictName' => 'Pickup district'],
+                        ['DistrictID' => 12, 'ProvinceID' => 235, 'DistrictName' => 'Recipient district'],
+                    ]]),
+                    'ward' => Http::response(['code' => 200, 'data' => [
+                        ['DistrictID' => 10, 'WardCode' => 'W10', 'WardName' => 'Pickup ward'],
+                        ['DistrictID' => 12, 'WardCode' => 'W12', 'WardName' => 'Recipient ward'],
+                    ]]),
                     'detail', 'detail-by-client-code' => Http::response(['code' => 200, 'data' => ['order_code' => 'FAKE-GHN-1', 'client_order_code' => $reference,
                         'shop_id' => 242498, 'cod_amount' => 60000, 'payment_type_id' => 1, 'status' => 'ready_to_pick']]),
                     'cancel' => Http::response(['code' => 200, 'data' => [['order_code' => 'FAKE-GHN-1', 'result' => $canCancel]]]),
@@ -209,7 +219,7 @@ final class GhnStagingDispatchTest extends TestCase
                 };
             });
             $ship = app(ShippingTaskService::class);
-            $drafts = app(\App\Services\Shipping\ShippingDispatchDraft::class);
+            $drafts = app(ShippingDispatchDraft::class);
             $ship->ghnPreview(['order_ids' => [1], 'check_only' => true]);
             Http::assertNotSent(fn (Request $r) => str_ends_with($r->url(), '/fee') || str_ends_with($r->url(), '/create'));
             $ship->ghnPreview(['order_ids' => [1]]);
@@ -239,6 +249,7 @@ final class GhnStagingDispatchTest extends TestCase
                 $this->assertSame('cancelled', $drafts->cancel($draft['id'], 1, $ship)['state']);
                 $this->assertNull($drafts->find([1], 1));
                 $this->assertDatabaseCount('shipping_tasks', 0);
+
                 return;
             }
             DB::table('vn_packages')->update(['actual_length' => 11]);
@@ -246,7 +257,7 @@ final class GhnStagingDispatchTest extends TestCase
             DB::table('vn_packages')->update(['actual_length' => 10]);
             $task = $drafts->finish($draft['id'], 1, $ship);
             $this->assertSame($task->id, $drafts->finish($draft['id'], 1, $ship)->id);
-            $this->assertSame($draft['order_code'], app(\App\Services\Shipping\GhnTaskStagingLabel::class)->view($task)['order_code']);
+            $this->assertSame($draft['order_code'], app(GhnTaskStagingLabel::class)->view($task)['order_code']);
             $this->assertDatabaseCount('shipping_tasks', 1);
             $this->assertDatabaseCount('payment_transactions', 0);
             $this->assertSame(1, Http::recorded(fn (Request $r) => str_ends_with($r->url(), '/create'))->count());
@@ -254,7 +265,7 @@ final class GhnStagingDispatchTest extends TestCase
             Http::assertNotSent(fn (Request $r) => str_ends_with($r->url(), '/cancel'));
         } finally {
             app()->useStoragePath($originalStorage);
-            app(\Illuminate\Filesystem\Filesystem::class)->deleteDirectory($directory);
+            app(Filesystem::class)->deleteDirectory($directory);
         }
     }
 
@@ -262,7 +273,7 @@ final class GhnStagingDispatchTest extends TestCase
     {
         Http::fake(fn () => throw new \RuntimeException('Context must use internal data only.'));
         DB::table('vn_batch_receipts')->update(['vn_warehouse_id' => null]);
-        $preview = app(\App\Services\Shipping\ShippingTaskGhnPreviewService::class);
+        $preview = app(ShippingTaskGhnPreviewService::class);
         $pending = $preview->context([1]);
         $this->assertNull($pending['warehouse']);
         $this->assertStringContainsString('phiếu nhập VN #1', $pending['warehouse_error']);
@@ -285,7 +296,9 @@ final class GhnStagingDispatchTest extends TestCase
     public function test_host_redirect_invalid_token_missing_token_and_wrong_shop_are_rejected(): void
     {
         $response = Http::response(['code' => 401, 'message' => 'fixture-secret'], 401);
-        Http::fake(function () use (&$response) { return $response; });
+        Http::fake(function () use (&$response) {
+            return $response;
+        });
         $client = app(GhnClient::class);
         config(['services.ghn.test_base_url' => 'https://online-gateway.ghn.vn/shiip/public-api']);
         $this->reject(fn () => $client->verifyStagingShop(), 503);
@@ -322,6 +335,7 @@ final class GhnStagingDispatchTest extends TestCase
                 $this->assertSame(1000, $request['weight']);
                 throw new ConnectionException('timeout with secret fixture-secret');
             }
+
             return $this->ghnResponse($request);
         });
         $service = app(GhnStagingDispatchService::class);
@@ -376,6 +390,7 @@ final class GhnStagingDispatchTest extends TestCase
             if (! str_ends_with(parse_url($request->url(), PHP_URL_PATH), '/detail')) {
                 return $this->ghnResponse($request);
             }
+
             return $this->ghnResponse($request, $status, [
                 'updated_date' => now()->toISOString(),
                 'cod_amount' => $reportedAmount, 'payment_type_id' => $reportedFeePayer,
@@ -445,7 +460,9 @@ final class GhnStagingDispatchTest extends TestCase
     {
         $this->prepareTask();
         $carrierStatus = 'ready_to_pick';
-        Http::fake(function (Request $request) use (&$carrierStatus) { return $this->ghnResponse($request, $carrierStatus); });
+        Http::fake(function (Request $request) use (&$carrierStatus) {
+            return $this->ghnResponse($request, $carrierStatus);
+        });
         DB::table('customer_payment_intents')->insert([
             'payment_voucher_id' => 1, 'provider' => 'sepay', 'status' => 'pending', 'expires_at' => now()->addHour(),
         ]);
@@ -494,7 +511,7 @@ final class GhnStagingDispatchTest extends TestCase
         DB::table('exports')->insert(['id' => 1, 'shipping_task_id' => 1, 'status' => 'pending']);
         DB::transaction(function () {
             $eligible = app(DispatchEligibilityService::class);
-            $task = \App\Models\ShippingTask::query()->findOrFail(1);
+            $task = ShippingTask::query()->findOrFail(1);
             $eligible->reserve($task, $eligible->allocation(VnPackage::query()->get()));
             DB::table('export_items')->insert(['id' => 1, 'export_id' => 1, 'vn_package_id' => 1]);
         });
@@ -504,6 +521,7 @@ final class GhnStagingDispatchTest extends TestCase
     {
         $query = VnPackage::query();
         app(DispatchEligibilityService::class)->constrain($query);
+
         return $query->pluck('id')->all();
     }
 
@@ -526,6 +544,7 @@ final class GhnStagingDispatchTest extends TestCase
             ],
             default => throw new \RuntimeException('Unexpected fake endpoint.'),
         };
+
         return Http::response(['code' => 200, 'data' => array_replace($data, $overrides)]);
     }
 
