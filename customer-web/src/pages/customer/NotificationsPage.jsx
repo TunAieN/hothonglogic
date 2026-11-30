@@ -20,20 +20,17 @@ export function RealNotificationsPage({ onUnreadChange }) {
   const [filter, setFilter] = useState("all");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const load = useCallback(async ({ silent = false } = {}) => {
-    if (!silent) setLoading(true);
-    try {
-      const result = await getCustomerNotifications({ per_page: 100 });
+  const load = useCallback(({ silent = false } = {}) => getCustomerNotifications({ per_page: 100 })
+    .then((result) => {
       setRows(result.data || []);
       setMeta(result.meta || { unread: 0, total: 0 });
       onUnreadChange?.(Number(result.meta?.unread || 0));
       setError("");
-    } catch (reason) {
+    }).catch((reason) => {
       setError(reason.message || "Không thể tải thông báo.");
-    } finally {
+    }).finally(() => {
       if (!silent) setLoading(false);
-    }
-  }, [onUnreadChange]);
+    }), [onUnreadChange]);
   useEffect(() => {
     void load();
     const timer = window.setInterval(() => { if (document.visibilityState === "visible") void load({ silent: true }); }, 30000);

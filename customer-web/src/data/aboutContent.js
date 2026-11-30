@@ -3,7 +3,7 @@ export const aboutHero = {
   title: "Cầu nối vững chắc giữa nhà kinh doanh Việt Nam và nguồn hàng Trung Quốc",
   description: "VietTrung Order hướng đến việc đơn giản hóa hoạt động nhập hàng, quản lý đơn và vận chuyển Trung Quốc – Việt Nam thông qua một hệ thống tập trung, minh bạch và thuận tiện.",
   slogan: "Nhanh chóng – An toàn – Tối ưu chi phí",
-  image: null,
+  image: "/images/cargo-port.jpg",
 };
 
 export const missionVision = [
@@ -34,9 +34,9 @@ export const capabilities = [
 ];
 
 export const warehouses = [
-  { icon: "warehouse", title: "Kho Trung Quốc", description: "Tiếp nhận hàng, kiểm tra thông tin, gom kiện và quản lý trạng thái trước khi vận chuyển.", image: null },
-  { icon: "boxes", title: "Kho Việt Nam", description: "Hỗ trợ tiếp nhận, quản lý hàng và phục vụ quy trình giao nhận tại Việt Nam.", image: null },
-  { icon: "scan", title: "Quy trình kiểm soát", description: "Theo dõi và quản lý các bước tiếp nhận, phân loại, kiểm tra và xử lý kiện hàng.", image: null },
+  { icon: "warehouse", title: "Kho Trung Quốc", description: "Tiếp nhận hàng, kiểm tra thông tin, gom kiện và quản lý trạng thái trước khi vận chuyển.", image: "/images/solutions/china-warehouse.jpg" },
+  { icon: "boxes", title: "Kho Việt Nam", description: "Hỗ trợ tiếp nhận, quản lý hàng và phục vụ quy trình giao nhận tại Việt Nam.", image: "/images/warehouse-aisle.jpg" },
+  { icon: "scan", title: "Quy trình kiểm soát", description: "Theo dõi và quản lý các bước tiếp nhận, phân loại, kiểm tra và xử lý kiện hàng.", image: "/images/parcel-packing.jpg" },
 ];
 
 export const teamDepartments = [

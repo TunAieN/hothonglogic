@@ -2,10 +2,12 @@
 
 namespace App\Services\Warehouses\Vietnam;
 
+use App\Models\AuditLog;
 use App\Models\CnBatch;
 use App\Models\CnPackage;
 use App\Models\VnBatchReceipt;
 use App\Models\VnPackage;
+use App\Models\VnWarehouse;
 use App\Support\BusinessWriteGuard;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Auth;
@@ -96,6 +98,9 @@ class VietnamWarehouseReceiptService
         $receipt ??= new VnBatchReceipt([
             'cn_batch_id' => $batch->id,
         ]);
+        $warehouseId = $input['vn_warehouse_id'] ?? $receipt->vn_warehouse_id;
+        abort_unless($warehouseId && VnWarehouse::query()->whereKey($warehouseId)->where('status', 'active')->exists(),
+            422, 'Cần xác nhận kho Việt Nam thực nhận đang hoạt động trước khi lưu phiếu nhập.');
 
         $actualBatchWeight = isset($input['actual_batch_weight']) ? (float) $input['actual_batch_weight'] : null;
         $dispatchBatchWeight = (float) ($batch->actual_batch_weight ?? $batch->total_weight ?? 0);
@@ -108,7 +113,7 @@ class VietnamWarehouseReceiptService
             || $this->hasWeightMismatch($dispatchBatchWeight, $actualBatchWeight);
 
         $receipt->fill([
-            'vn_warehouse_id' => $input['vn_warehouse_id'] ?? $receipt->vn_warehouse_id,
+            'vn_warehouse_id' => $warehouseId,
             'batch_code' => $batchCode,
             'actual_container_count' => $actualContainerCount ?? $receipt->actual_container_count,
             'actual_batch_weight' => $input['actual_batch_weight'] ?? $receipt->actual_batch_weight,
@@ -134,6 +139,36 @@ class VietnamWarehouseReceiptService
         $this->syncReceiptCounters($receipt, $summary);
 
         return $receipt->fresh($this->receiptRelations());
+    }
+
+    public function correctConfirmedReceiptWarehouse(int|string $receiptId, int|string $warehouseId, string $reason, int $actorId): VnBatchReceipt
+    {
+        BusinessWriteGuard::assertEnabled(__METHOD__);
+        $reason = trim($reason);
+        abort_if($reason === '' || mb_strlen($reason) > 500, 422, 'Nhập lý do hiệu chỉnh từ 1 đến 500 ký tự.');
+
+        return DB::transaction(function () use ($receiptId, $warehouseId, $reason, $actorId) {
+            $receipt = VnBatchReceipt::query()->lockForUpdate()->find($receiptId);
+            abort_unless($receipt, 404, 'Không tìm thấy phiếu nhập Việt Nam.');
+            abort_unless($receipt->status === VnBatchReceipt::STATUS_CONFIRMED && $receipt->vn_warehouse_id === null,
+                409, 'Chỉ hiệu chỉnh phiếu đã xác nhận nhập kho còn thiếu liên kết kho thực nhận.');
+            $warehouse = VnWarehouse::query()->where('status', 'active')->lockForUpdate()->find($warehouseId);
+            abort_unless($warehouse, 422, 'Kho thực nhận không tồn tại hoặc đã ngừng hoạt động.');
+            $receipt->update(['vn_warehouse_id' => $warehouse->id]);
+            AuditLog::query()->create([
+                'user_id' => $actorId,
+                'action' => 'correct_vietnam_receipt_warehouse',
+                'entity_type' => 'VnBatchReceipt',
+                'entity_id' => $receipt->id,
+                'before_data' => ['vn_warehouse_id' => null],
+                'after_data' => ['vn_warehouse_id' => $warehouse->id, 'reason' => $reason],
+                'ip' => request()?->ip(),
+                'user_agent' => request()?->userAgent(),
+                'created_at' => now(),
+            ]);
+
+            return $receipt;
+        }, 3);
     }
 
     public function scanPackage(array $input): array
@@ -541,6 +576,8 @@ class VietnamWarehouseReceiptService
         if (in_array($receipt->status, [VnBatchReceipt::STATUS_CONFIRMED, VnBatchReceipt::STATUS_CANCELLED], true)) {
             throw new HttpException(422, 'Phieu nhap kho nay khong the xac nhan them.');
         }
+        abort_unless($receipt->warehouse?->status === 'active', 422,
+            'Phiếu nhập chưa có kho thực nhận đang hoạt động. Mở bước tiếp nhận để xác nhận kho Việt Nam.');
 
         $batch = $receipt->batch()->with($this->batchRelations())->firstOrFail();
         $expectedPackages = $batch->packages()->with($this->expectedPackageRelations())->get();

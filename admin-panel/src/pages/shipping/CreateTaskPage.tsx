@@ -1,43 +1,62 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import dayjs from "dayjs";
 import {
-  Alert, Breadcrumb, Button, Card, Col, Divider, Form, Input, Modal, Popover, Row,
-  Select, Skeleton, Steps, Table, Tag, Typography, message,
+  Alert, Button, Card, Col, DatePicker, Form, Input, Modal, Popover, Radio, Row,
+  Select, Skeleton, Table, Tag, Typography, message,
 } from "antd";
 import type { TableColumnsType } from "antd";
 import {
-  AppstoreOutlined, ArrowLeftOutlined, ArrowRightOutlined, CalendarOutlined, CarOutlined, CheckCircleFilled, CheckOutlined,
-  ColumnHeightOutlined, CopyOutlined, DollarCircleOutlined, EditOutlined, EnvironmentOutlined, FileDoneOutlined, FileTextOutlined,
-  InfoCircleOutlined, RocketOutlined, SwapOutlined, UnorderedListOutlined, UserOutlined, WalletOutlined, WarningOutlined,
+  AppstoreOutlined, ArrowLeftOutlined, ArrowRightOutlined, CarOutlined, CheckOutlined,
+  CalendarOutlined, ColumnHeightOutlined, DollarCircleOutlined, ExportOutlined, FileDoneOutlined, FileTextOutlined,
+  HomeOutlined, InboxOutlined, InfoCircleOutlined, RocketOutlined, UnorderedListOutlined, UserOutlined, WalletOutlined,
 } from "@ant-design/icons";
-import { Link, useNavigate, useSearchParams } from "react-router";
-import { createShippingTask, fetchShippingQueueOptions, fetchShippingTaskGhnPreview, fetchShippingTaskOptions, shippingErrorMessage } from "./api";
-import { formatVnd, formatWeight, ShippingStatusTag, taskStatusLabels } from "./helpers";
-import type { CreateShippingTaskInput, ShippingQueueOrder, ShippingTask, ShippingTaskGhnPreview, ShippingTaskOptions } from "./types";
+import { Link, useNavigate } from "react-router";
+import { finishShippingDispatchDraft, issueShippingDispatchDraft, fetchShippingDispatchDraft, cancelShippingDispatchDraft, fetchShippingTaskCreationResult, fetchShippingQueueOptions, fetchShippingTaskContext, fetchShippingTaskGhnPreview, fetchShippingTaskOptions, shippingErrorMessage } from "./api";
+import type { ShippingDispatchDraft } from "./api";
+import { GhnTaskLabelPanel } from "./GhnTaskLabelPanel";
+import { formatWeight } from "./helpers";
+import { ShippingTaskSuccess } from "./ShippingTaskSuccess";
+import type { CreateShippingTaskInput, ShippingQueueOrder, ShippingTaskContext, ShippingTaskGhnPreview, ShippingTaskOptions } from "./types";
 import "./shipping.css";
+import "./dispatch-wizard.css";
 
-type DeliveryForm = Pick<CreateShippingTaskInput, "delivery_staff_id" | "note" | "transport_note">;
-type Totals = { orders: number; packages: number; weight: number; value: number; settledValue: number };
+type DeliveryForm = Pick<CreateShippingTaskInput, "delivery_staff_id" | "note" | "transport_note" | "staging_cargo_description"> & { scheduledDate?: dayjs.Dayjs };
+type Totals = { orders: number; packages: number; weight: number; settledValue: number };
 
 const formatSettledVnd = (value?: number | null) => `${new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 }).format(value ?? 0)} đ`;
 const formatSignedVnd = (value: number) => `${value > 0 ? "+" : ""}${formatSettledVnd(value)}`;
+const getDispatchModalContainer = () => document.body;
 
-export const CreateShippingTaskPage = () => {
+export const ManageShippingTaskLabel = ({ taskId }: { taskId: string }) => (
+  <div className="shipping-page">
+    <Link to={`/shipping/tasks/${taskId}`}>Quay lại nhiệm vụ xuất hàng</Link>
+    <GhnTaskLabelPanel taskId={taskId} canSend management />
+  </div>
+);
+
+export const ShippingDispatchWizard = ({ requestedIds, onClose }: { requestedIds: string[]; onClose: (created: boolean) => void }) => {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
-  const requestedIds = useMemo(() => Array.from(new Set((searchParams.get("orders") || "").split(",").filter(Boolean))), [searchParams]);
   const [form] = Form.useForm<DeliveryForm>();
+  const bodyRef = useRef<HTMLDivElement>(null);
   const [step, setStep] = useState(0);
   const [orders, setOrders] = useState<ShippingQueueOrder[]>([]);
   const [options, setOptions] = useState<ShippingTaskOptions>({ deliveryStaff: [], warehouses: [], carriers: [] });
-  const [delivery, setDelivery] = useState<CreateShippingTaskInput | null>(null);
+  const [feeChoice, setFeeChoice] = useState<"company" | "customer" | null>(null);
   const [ghnPreview, setGhnPreview] = useState<ShippingTaskGhnPreview | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
+  const [context, setContext] = useState<ShippingTaskContext | null>(null);
+  const [contextLoading, setContextLoading] = useState(true);
+  const [contextError, setContextError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [dirty, setDirty] = useState(false);
-  const [createdTask, setCreatedTask] = useState<ShippingTask | null>(null);
+  const [created, setCreated] = useState<Awaited<ReturnType<typeof finishShippingDispatchDraft>> | null>(null);
+  const submission = useRef(false);
+  const [draft, setDraft] = useState<ShippingDispatchDraft | null>(null);
+  const [newPlanDate, setNewPlanDate] = useState<dayjs.Dayjs | null>(null);
+  const [checks, setChecks] = useState<ShippingTaskGhnPreview | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -54,38 +73,63 @@ export const CreateShippingTaskPage = () => {
   }, [form, requestedIds]);
 
   useEffect(() => {
-    if (!dirty || createdTask) return;
+    let active = true;
+    setContextLoading(true);
+    setContext(null);
+    setContextError(null);
+    void fetchShippingTaskContext(requestedIds)
+      .then((data) => { if (active) setContext(data); })
+      .catch((error) => { if (active) setContextError(shippingErrorMessage(error)); })
+      .finally(() => { if (active) setContextLoading(false); });
+    return () => { active = false; };
+  }, [requestedIds]);
+
+  useEffect(() => {
+    let active = true;
+    if (!requestedIds.length) return;
+    void fetchShippingDispatchDraft(requestedIds).then(async (record) => {
+      if (!active || !record) return;
+      setDraft(record);
+      const input = JSON.parse(record.input) as CreateShippingTaskInput;
+      form.setFieldsValue({ ...input, scheduledDate: dayjs(input.scheduled_delivery_date) });
+      setStep(2);
+      const result = await fetchShippingTaskCreationResult(record.id);
+      if (active && result) setCreated(result);
+    }).catch((error) => { if (active) setSubmitError(shippingErrorMessage(error)); });
+    return () => { active = false; };
+  }, [form, requestedIds]);
+
+  useEffect(() => {
+    bodyRef.current?.parentElement?.scrollTo(0, 0);
+  }, [step, created]);
+
+  useEffect(() => {
+    if (!dirty || created) return;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [createdTask, dirty]);
+  }, [created, dirty]);
 
   const totals = useMemo<Totals>(() => ({
     orders: orders.length,
     packages: orders.reduce((sum, order) => sum + order.package_count, 0),
     weight: orders.reduce((sum, order) => sum + order.total_weight, 0),
-    value: orders.reduce((sum, order) => sum + order.total_value, 0),
     settledValue: orders.reduce((sum, order) => sum + order.settled_value, 0),
   }), [orders]);
   const allOrdersEligible = requestedIds.length > 0 && requestedIds.length === orders.length;
-  const selectedStaff = delivery ? options.deliveryStaff.find((item) => item.id === delivery.delivery_staff_id) : undefined;
-
-  const orderColumns: TableColumnsType<ShippingQueueOrder> = [
-    { title: "STT", width: 58, align: "center", render: (_, __, index) => index + 1 },
-    { title: "Mã vận đơn", dataIndex: "tracking_numbers", width: 175, render: (values: string[]) => values.length ? <div className="shipping-tracking-list">{values.map((value) => <span key={value}>{value}</span>)}</div> : "—" },
-    { title: "Mã đơn hàng", dataIndex: "order_code", width: 165, render: (value, row) => <Link to={`/orders/show/${row.id}`} className="shipping-table__order-link">{value}</Link> },
-    { title: "Khách hàng", width: 180, render: (_, row) => <div><strong>{row.customer_name}</strong>{row.customer_phone && <small className="shipping-table__subtext">{row.customer_phone}</small>}</div> },
-    { title: "Số kiện", dataIndex: "package_count", align: "center", width: 90 },
-    { title: "Khối lượng (kg)", dataIndex: "total_weight", align: "right", width: 125, render: (value) => new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 }).format(value) },
-    { title: "Giá trị (VND)", dataIndex: "total_value", align: "right", width: 140, render: (value) => new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 }).format(value) },
-  ];
+  const pickupAtWarehouse = context?.payments.some((payment) => payment.delivery_method === "pickup_at_warehouse");
+  const paymentReady = !!context?.payments.length && context.payments.every((payment) =>
+    ["cod_approved", "prepaid_complete", "postpaid_approved"].includes(payment.status));
+  const feeIncrease = (ghnPreview?.fee_difference ?? 0) > 0;
+  const readyToCreate = allOrdersEligible && paymentReady && !pickupAtWarehouse && !previewLoading
+    && ghnPreview?.can_create_ghn_order === true && (!feeIncrease || feeChoice === "company");
 
   const selectedOrderColumns: TableColumnsType<ShippingQueueOrder> = [
-    { title: "Mã đơn hàng", dataIndex: "order_code", width: 155, render: (value, row) => <Link to={`/orders/show/${row.id}`} className="shipping-table__order-link">{value}</Link> },
+    { title: "Mã đơn hàng", dataIndex: "order_code", width: 140, render: (value, row) => <Link to={`/orders/show/${row.id}`} className="shipping-table__order-link">{value}</Link> },
     {
       title: "Mã vận đơn",
       dataIndex: "tracking_numbers",
-      width: 155,
+      width: 115,
       render: (values: string[]) => {
         if (!values.length) return "—";
         if (values.length === 1) return <span className="shipping-tracking-compact">{values[0]}</span>;
@@ -94,25 +138,33 @@ export const CreateShippingTaskPage = () => {
         </Popover>;
       },
     },
-    { title: "Khách hàng", width: 180, render: (_, row) => <div><strong>{row.customer_name}</strong>{row.customer_phone && <small className="shipping-table__subtext">{row.customer_phone}</small>}</div> },
-    { title: "Số kiện", dataIndex: "package_count", align: "center", width: 85 },
-    { title: "Khối lượng", dataIndex: "total_weight", align: "right", width: 115, render: (value) => formatWeight(value) },
-    { title: "Giá trị đã tất toán", dataIndex: "settled_value", align: "right", width: 155, render: (value) => formatSettledVnd(value) },
-    { title: "Trạng thái", align: "center", width: 125, render: () => <Tag color="success" bordered={false}>Đã thanh toán</Tag> },
+    { title: "Khách hàng", width: 125, render: (_, row) => <div><strong>{row.customer_name}</strong>{row.customer_phone && <small className="shipping-table__subtext">{row.customer_phone}</small>}</div> },
+    { title: "Số kiện", dataIndex: "package_count", align: "center", width: 57 },
+    { title: "Khối lượng", dataIndex: "total_weight", align: "right", width: 78, render: (value) => formatWeight(value) },
+    { title: "Giá trị đã tất toán", dataIndex: "settled_value", align: "right", width: 103, render: (value) => formatSettledVnd(value) },
+    { title: "Trạng thái", align: "center", width: 112, render: (_, row) =>
+      row.packages.some((parcel) => (parcel.cod_held_vnd ?? 0) > 0)
+        ? <Tag color="gold" bordered={false}>Đã duyệt COD</Tag>
+        : <Tag color="blue" bordered={false}>Đủ điều kiện xuất</Tag> },
   ];
 
   const leaveToList = () => {
-    if (!dirty) { navigate("/shipping/queue"); return; }
-    Modal.confirm({ title: "Rời khỏi trang tạo nhiệm vụ?", content: "Thông tin chưa lưu sẽ bị mất.", okText: "Rời khỏi trang", cancelText: "Ở lại", onOk: () => navigate("/shipping/queue") });
+    if (submission.current) return;
+    if (created || (!dirty && !draft)) { onClose(Boolean(created)); return; }
+    Modal.confirm({ title: "Đóng cửa sổ tạo nhiệm vụ?", content: draft ? "Hồ sơ GHN đã lưu và có thể mở lại từ cùng danh sách đơn." : "Thông tin chưa lưu sẽ bị mất.", okText: "Đóng", cancelText: "Ở lại", onOk: () => onClose(false) });
   };
-  const refreshGhnPreview = async (serviceId?: number) => {
-    if (!allOrdersEligible || previewLoading) return;
+  const refreshGhnPreview = async (serviceId?: number, checkOnly = false) => {
+    if (!allOrdersEligible || !paymentReady || pickupAtWarehouse || !context?.warehouse || previewLoading) return;
     setPreviewLoading(true);
+    setFeeChoice(null);
     setPreviewError(null);
     try {
-      setGhnPreview(await fetchShippingTaskGhnPreview(orders.map((order) => order.id), serviceId));
+      const result = await fetchShippingTaskGhnPreview(orders.map((order) => order.id), serviceId, checkOnly);
+      setChecks(result);
+      setGhnPreview(checkOnly ? null : result);
     } catch (error) {
       setGhnPreview(null);
+      setChecks(null);
       setPreviewError(shippingErrorMessage(error));
     } finally {
       setPreviewLoading(false);
@@ -121,265 +173,450 @@ export const CreateShippingTaskPage = () => {
   const enterDeliveryStep = () => {
     setGhnPreview(null);
     setPreviewError(null);
+    setChecks(null);
     setStep(1);
-    void refreshGhnPreview();
   };
-  const nextFromDelivery = async () => {
+  const submit = async () => {
+    if (submission.current || draft?.order_code || (draft?.state !== "unknown" && (!readyToCreate || !ghnPreview))) return;
+    submission.current = true;
+    setSubmitError(null);
+    setSubmitting(true);
     try {
-      const values = await form.validateFields();
-      if (!ghnPreview) { message.warning("Vui lòng kiểm tra thông tin GHN trước khi tiếp tục."); return; }
-      setDelivery({
+      if (draft?.state === "unknown") {
+        setDraft(await issueShippingDispatchDraft(JSON.parse(draft.input) as CreateShippingTaskInput));
+        return;
+      }
+      if (!ghnPreview) return;
+      const { scheduledDate, ...values } = await form.validateFields();
+      const plannedDate = ghnPreview.estimated_delivery_at ? dayjs(ghnPreview.estimated_delivery_at) : scheduledDate;
+      if (!plannedDate) return;
+      const input: CreateShippingTaskInput = {
         ...values,
         order_ids: orders.map((order) => order.id),
         carrier_code: "ghn",
-        scheduled_delivery_date: dayjs(ghnPreview.estimated_delivery_at).format("YYYY-MM-DD"),
+        scheduled_delivery_date: plannedDate.format("YYYY-MM-DD"),
         vn_warehouse_id: ghnPreview.warehouse.id,
         service_type: ghnPreview.service_name,
         ghn_service_id: ghnPreview.service_id,
         ghn_service_type_id: ghnPreview.service_type_id,
         delivery_method: "door_delivery",
         estimated_shipping_fee: ghnPreview.current_fee,
-        cod_amount: 0,
-      });
-      setStep(2);
+        company_pays_ghn_difference: feeChoice === "company",
+      };
+      setDraft(await issueShippingDispatchDraft(input));
+      setDirty(false);
+    } catch (error) {
+      if (form.getFieldError("delivery_staff_id").length) setStep(1);
+      else setSubmitError(shippingErrorMessage(error));
     }
-    catch { message.warning("Vui lòng hoàn tất các trường bắt buộc."); }
+    finally { submission.current = false; setSubmitting(false); }
   };
-  const submit = async () => {
-    if (!delivery || !allOrdersEligible || submitting) return;
-    setSubmitError(null);
+
+  const finish = async () => {
+    if (!draft || draft.state !== "issued" || submission.current) return;
+    submission.current = true;
     setSubmitting(true);
+    setSubmitError(null);
     try {
-      const result = await createShippingTask(delivery);
-      setCreatedTask(result.task); setDirty(false); message.success(result.message);
-    } catch (error) { const errorMessage = shippingErrorMessage(error); setSubmitError(errorMessage); message.error(errorMessage); }
-    finally { setSubmitting(false); }
+      setCreated(await finishShippingDispatchDraft(draft.id, newPlanDate?.format("YYYY-MM-DD")));
+      setDirty(false);
+      message.success("Tạo nhiệm vụ xuất hàng thành công");
+    } catch (error) { setSubmitError(shippingErrorMessage(error)); }
+    finally { submission.current = false; setSubmitting(false); }
   };
 
-  if (createdTask) return <ShippingTaskSuccess task={createdTask} navigate={navigate} />;
+  const cancel = () => {
+    if (!draft || submitting) return;
+    Modal.confirm({
+      title: draft.order_code ? "Yêu cầu GHN hủy vận đơn?" : "Hủy hồ sơ chuẩn bị GHN?",
+      content: draft.order_code ?? `Hệ thống sẽ tra cứu mã tham chiếu ${draft.client_order_code} trước khi hủy hồ sơ.`,
+      okText: "Yêu cầu hủy",
+      onOk: async () => {
+        try {
+          await cancelShippingDispatchDraft(draft.id);
+          setDraft(null);
+          setGhnPreview(null);
+          setChecks(null);
+          setSubmitError(null);
+        } catch (error) {
+          setDraft(await fetchShippingDispatchDraft(requestedIds).catch(() => draft));
+          setSubmitError(shippingErrorMessage(error));
+        }
+      },
+    });
+  };
 
-  return <div className="shipping-page shipping-create-page">
-    <Breadcrumb items={[{ title: <Link to="/shipping/queue">Xuất hàng</Link> }, { title: <Link to="/shipping/tasks">Nhiệm vụ xuất hàng</Link> }, { title: "Tạo nhiệm vụ xuất hàng" }]} />
-    <div className="shipping-page__header"><div><Typography.Title level={2} className="shipping-page__title">Tạo nhiệm vụ xuất hàng</Typography.Title><span className="shipping-page__subtitle">Kiểm tra đơn hàng và xác nhận dữ liệu vận chuyển GHN</span></div><Button icon={<ArrowLeftOutlined />} onClick={leaveToList}>Quay lại danh sách</Button></div>
-    <Steps className="shipping-create-steps" current={step} responsive items={[
-      { title: "Chọn đơn hàng", description: "Xem và kiểm tra các đơn hàng đã chọn trước khi xuất hàng" },
-      { title: "Xác nhận vận chuyển", description: "Kiểm tra kho, địa chỉ và dữ liệu GHN" },
-      { title: "Xác nhận", description: "Kiểm tra và tạo nhiệm vụ" },
-    ]} />
+  const checkCreationResult = async () => {
+    if (!draft) return;
+    try {
+      const result = await fetchShippingTaskCreationResult(draft.id);
+      if (result) setCreated(result);
+    } catch (error) { message.error(shippingErrorMessage(error)); }
+  };
 
-    {loading ? <div className="shipping-create-skeleton"><Card className="shipping-panel"><Skeleton active paragraph={{ rows: 10 }} /></Card><Card className="shipping-panel"><Skeleton active paragraph={{ rows: 7 }} /></Card></div> : <>
-      {!allOrdersEligible && <Alert type="error" showIcon message="Danh sách đơn hàng đã thay đổi" description="Một hoặc nhiều đơn không còn ở trạng thái đã thanh toán/chờ xuất. Vui lòng quay lại danh sách và chọn lại." />}
+  const preparedInput = draft ? JSON.parse(draft.input) as CreateShippingTaskInput : null;
+  const finalErrors = submitError || draft?.error;
 
-      {step === 0 && <div className="shipping-create-step-grid">
-        <Card title="Tóm tắt đơn hàng đã chọn" className="shipping-panel" styles={{ body: { padding: 16 } }}>
-          <Alert className="shipping-create-info" type="info" showIcon icon={<InfoCircleOutlined />} message={`Bạn đã chọn ${orders.length} đơn hàng đã thanh toán từ danh sách chờ xuất.`} description="Vui lòng kiểm tra lại thông tin đơn hàng trước khi tiếp tục." />
-          <Typography.Title level={5} className="shipping-create-table-title">Danh sách đơn hàng đã chọn ({orders.length})</Typography.Title>
-          <SelectedOrderTable orders={orders} columns={selectedOrderColumns} totals={totals} />
-        </Card>
-        <Card title="TỔNG QUAN ĐƠN HÀNG ĐÃ CHỌN" className="shipping-panel shipping-create-summary-card">
-          <Overview totals={totals} />
-          {allOrdersEligible ? <Alert className="shipping-create-valid" type="success" showIcon message="Tất cả đơn hàng đều đã thanh toán" description="Các đơn hàng đã chọn đều đủ điều kiện để tạo nhiệm vụ xuất hàng." /> : <Alert type="error" showIcon message="Có đơn hàng không còn hợp lệ" description="Không thể tiếp tục cho tới khi danh sách được chọn lại." />}
-          <Button type="primary" icon={<ArrowRightOutlined />} disabled={!allOrdersEligible} onClick={enterDeliveryStep}>Tiếp tục</Button>
-        </Card>
-      </div>}
+  const canEnterDelivery = allOrdersEligible && paymentReady && !pickupAtWarehouse;
+  const hasValidGhnResponse = checks?.validation_status === "valid";
+  const paymentSummary = <PaymentContext context={context} loading={contextLoading} error={contextError} />;
+  const orderTable = <SelectedOrderTable orders={orders} columns={selectedOrderColumns} totals={totals} />;
+  const previousDeliveryStep = () => {
+    setGhnPreview(null);
+    setStep(0);
+  };
 
-      {step === 1 && <div className="shipping-create-step-grid">
-        <Card title="Xác nhận vận chuyển" className="shipping-panel">
-          <Form<DeliveryForm> form={form} layout="vertical" onValuesChange={() => setDirty(true)}>
-            <section className="shipping-ghn-section">
-              <Typography.Title level={5}>1. THÔNG TIN XUẤT HÀNG</Typography.Title>
-              <Row gutter={16}>
-                <Col xs={24} md={12}><Form.Item name="delivery_staff_id" label="Nhân viên phụ trách xuất hàng" rules={[{ required: true, message: "Vui lòng chọn nhân viên phụ trách xuất hàng" }]}><Select showSearch optionFilterProp="label" placeholder="Chọn nhân viên phụ trách" options={options.deliveryStaff.map((item) => ({ value: item.id, label: `${item.name}${item.phone ? ` - ${item.phone}` : ""}` }))} /></Form.Item></Col>
-                <Col xs={24} md={12}><ReadOnlyField label="Kho xuất hàng" value={ghnPreview?.warehouse.name} subtext={ghnPreview?.warehouse.address} loading={previewLoading} /></Col>
-              </Row>
-            </section>
-
-            {previewLoading && <Skeleton active paragraph={{ rows: 10 }} />}
-            {!previewLoading && previewError && <Alert className="shipping-ghn-error" type="error" showIcon message="Không thể kiểm tra thông tin GHN" description={previewError} action={<div className="shipping-ghn-error__actions"><Button size="small" onClick={() => void refreshGhnPreview()}>Thử lại</Button>{previewError.includes("địa chỉ") && <Button size="small" onClick={() => navigate("/payment-vouchers")}>Quay lại xử lý địa chỉ</Button>}</div>} />}
-            {!previewLoading && ghnPreview && <GhnPreviewDetails preview={ghnPreview} onServiceChange={(serviceId) => void refreshGhnPreview(serviceId)} />}
-
-            <section className="shipping-ghn-section">
-              <Typography.Title level={5}>4. ĐỐI CHIẾU CƯỚC & GHI CHÚ</Typography.Title>
-              {ghnPreview && <FeeComparison preview={ghnPreview} />}
-              <Row gutter={16}>
-                <Col xs={24} md={12}><Form.Item name="note" label="Ghi chú giao hàng"><Input.TextArea showCount maxLength={250} rows={3} placeholder="Nhập ghi chú giao hàng nếu có..." /></Form.Item></Col>
-                <Col xs={24} md={12}><Form.Item name="transport_note" label="Ghi chú nội bộ"><Input.TextArea maxLength={1000} rows={3} placeholder="Lưu ý nội bộ cho quá trình xuất hàng..." /></Form.Item></Col>
-              </Row>
-            </section>
-          </Form>
-          <Button icon={<RocketOutlined />} loading={previewLoading} onClick={() => void refreshGhnPreview(ghnPreview?.service_id)}>Kiểm tra thông tin GHN</Button>
-        </Card>
-        <Card title="TÓM TẮT XUẤT HÀNG" className="shipping-panel shipping-create-summary-card">
-          <GhnExportSummary totals={totals} preview={ghnPreview} />
-          <Alert type={ghnPreview ? "success" : "warning"} showIcon message={ghnPreview ? "Dữ liệu GHN đã được kiểm tra" : "Chưa có dữ liệu GHN hợp lệ"} description={ghnPreview ? "Đây là dữ liệu preview; hệ thống chưa tạo vận đơn GHN." : "Bấm “Kiểm tra thông tin GHN” để thử lại."} />
-        </Card>
-        <WizardFooter back={() => { setGhnPreview(null); setPreviewError(null); setStep(0); }} next={() => void nextFromDelivery()} />
-      </div>}
-
-      {step === 2 && delivery && ghnPreview && <>
-        <Alert
-          className="shipping-confirm-notice"
-          type="info"
-          showIcon
-          message="Vui lòng kiểm tra lại toàn bộ thông tin bên dưới. Sau khi tạo, nhiệm vụ xuất hàng sẽ ở trạng thái “Đã tạo” và chờ xử lý."
-        />
-        <div className="shipping-create-confirm-grid">
-          <Card
-            title="Thông tin xuất hàng & GHN"
-            className="shipping-panel shipping-confirm-card"
-            extra={<Button type="link" icon={<EditOutlined />} onClick={enterDeliveryStep}>Kiểm tra lại</Button>}
-          >
-            <ConfirmLine icon={<UserOutlined />} label="Nhân viên phụ trách" value={selectedStaff ? `${selectedStaff.name}${selectedStaff.phone ? ` - ${selectedStaff.phone}` : ""}` : "—"} />
-            <ConfirmLine icon={<EnvironmentOutlined />} label="Kho xuất hàng" value={`${ghnPreview.warehouse.name}${ghnPreview.warehouse.address ? ` - ${ghnPreview.warehouse.address}` : ""}`} />
-            <ConfirmLine icon={<EnvironmentOutlined />} label="Địa chỉ giao hàng" value={ghnPreview.address.full_address || [ghnPreview.address.address_line, ghnPreview.address.ward_name, ghnPreview.address.district_name, ghnPreview.address.province_name].filter(Boolean).join(", ")} />
-            <ConfirmLine icon={<CarOutlined />} label="Đơn vị vận chuyển" value={ghnPreview.carrier_name} />
-            <ConfirmLine icon={<RocketOutlined />} label="Dịch vụ GHN" value={`${ghnPreview.service_name} (#${ghnPreview.service_id})`} />
-            <ConfirmLine icon={<CalendarOutlined />} label="Dự kiến giao" value={`${dayjs(ghnPreview.estimated_delivery_at).format("DD/MM/YYYY HH:mm")} - Theo dự kiến GHN`} />
-            <Divider className="shipping-confirm-card__divider" />
-            <ConfirmLine icon={<DollarCircleOutlined />} label="Cước GHN đã thu" value={formatSettledVnd(ghnPreview.collected_fee)} />
-            <ConfirmLine icon={<DollarCircleOutlined />} label="Cước GHN hiện tại" value={formatSettledVnd(ghnPreview.current_fee)} />
-            <ConfirmLine icon={<SwapOutlined />} label="Chênh lệch" value={formatSignedVnd(ghnPreview.fee_difference)} />
-            <ConfirmLine icon={<WalletOutlined />} label="Thu hộ (COD)" value="0 đ — Đơn hàng đã thanh toán trước" />
-            <ConfirmLine icon={<FileTextOutlined />} label="Ghi chú giao hàng" value={delivery.note || "Không có ghi chú"} />
-          </Card>
-          <Card title={`Danh sách đơn hàng (${orders.length})`} className="shipping-panel shipping-confirm-orders" styles={{ body: { padding: 0 } }}>
-            <OrderTable orders={orders} columns={orderColumns} totals={totals} />
-            <Alert
-              className="shipping-confirm-orders__warning"
-              type="warning"
-              showIcon
-              icon={<WarningOutlined />}
-              message="Lưu ý"
-              description="Sau khi tạo nhiệm vụ, các đơn hàng sẽ rời danh sách chờ xuất và sẵn sàng cho bước chuẩn bị."
-            />
-          </Card>
-          <Card title="TÓM TẮT XUẤT HÀNG" className="shipping-panel shipping-create-summary-card shipping-confirm-payment">
-            <GhnExportSummary totals={totals} preview={ghnPreview} />
-            <Alert
-              className="shipping-create-valid shipping-confirm-ready"
-              type="success"
-              showIcon
-              message="Sẵn sàng tạo nhiệm vụ"
-              description={<><span>Thông tin GHN đã được preview và hợp lệ.</span><span>Thao tác xác nhận chỉ tạo dữ liệu nội bộ.</span></>}
-            />
-          </Card>
-          {submitError && <Alert className="shipping-create-submit-error" type="error" showIcon message="Không thể tạo nhiệm vụ xuất hàng" description={submitError} action={<Button size="small" onClick={() => setSubmitError(null)}>Quay lại kiểm tra</Button>} />}
-          <div className="shipping-wizard__footer shipping-create-confirm-footer"><Button icon={<ArrowLeftOutlined />} onClick={enterDeliveryStep}>Quay lại</Button><Button className="shipping-create-submit" type="primary" icon={<CheckOutlined />} loading={submitting} disabled={submitting} onClick={() => void submit()}>Xác nhận tạo nhiệm vụ xuất hàng</Button></div>
-        </div>
-      </>}
+  const footer = created ? <div className="dispatch-wizard__actions dispatch-wizard__actions--result">
+    <Button icon={<UnorderedListOutlined />} onClick={() => navigate("/shipping/tasks")}>Quay về danh sách</Button>
+    <Button type="primary" icon={<ExportOutlined />} onClick={() => navigate(`/shipping/tasks/${created.task.id}`)}>Xem chi tiết nhiệm vụ</Button>
+  </div> : <div className="dispatch-wizard__actions">
+    {step === 0 && <>
+      <Button onClick={leaveToList}>Hủy</Button>
+      <Button type="primary" icon={<ArrowRightOutlined />} disabled={loading || !canEnterDelivery} onClick={enterDeliveryStep}>Tiếp tục</Button>
+    </>}
+    {step === 1 && <>
+      <Button icon={<ArrowLeftOutlined />} onClick={previousDeliveryStep}>Quay lại</Button>
+      <Button type="primary" icon={<ArrowRightOutlined />} onClick={() => setStep(2)}>Tiếp tục</Button>
+    </>}
+    {step === 2 && <>
+      <Button icon={<ArrowLeftOutlined />} disabled={submitting} onClick={() => setStep(1)}>Quay lại</Button>
+      {draft?.order_code
+        ? <Button type="primary" icon={<ArrowRightOutlined />} disabled={draft.state !== "issued"} onClick={() => setStep(3)}>Tiếp tục</Button>
+        : <Button type="primary" icon={<CheckOutlined />} loading={submitting}
+        disabled={!readyToCreate && draft?.state !== "unknown"} onClick={() => void submit()}>
+        {draft?.state === "unknown" ? "Đối chiếu mã đã gửi" : "Tạo mã vận đơn GHN"}
+      </Button>}
+    </>}
+    {step === 3 && draft && preparedInput && <>
+      <Button icon={<ArrowLeftOutlined />} disabled={submitting} onClick={() => { setSubmitError(null); setStep(2); }}>Quay lại</Button>
+      <Button type="primary" icon={<ArrowRightOutlined />} loading={submitting}
+        disabled={draft.state !== "issued" || (!newPlanDate && dayjs(preparedInput.scheduled_delivery_date).isBefore(dayjs(), "day"))}
+        onClick={() => void finish()}>Xác nhận tạo nhiệm vụ</Button>
     </>}
   </div>;
+
+  return <Modal
+    open
+    centered
+    className="dispatch-wizard"
+    classNames={{ wrapper: "dispatch-wizard-wrap" }}
+    width={1220}
+    getContainer={getDispatchModalContainer}
+    onCancel={leaveToList}
+    closable={!submitting}
+    keyboard={!submitting}
+    mask={{ closable: false }}
+    title={<>
+      <div className="dispatch-wizard__heading">
+        <span className="dispatch-wizard__heading-icon"><InboxOutlined /></span>
+        <div><h2>Tạo nhiệm vụ xuất hàng</h2><p>Thiết lập thông tin và xác nhận vận chuyển</p></div>
+      </div>
+      {!created && <DispatchStepper step={step} />}
+    </>}
+    footer={footer}
+  >
+    <div ref={bodyRef} className="dispatch-wizard__body-content">
+      {created ? <ShippingTaskSuccess result={created} onCheck={checkCreationResult} />
+        : loading ? <div className="dispatch-wizard__layout"><Skeleton active paragraph={{ rows: 9 }} /><Skeleton active paragraph={{ rows: 6 }} /></div> : <>
+        {!allOrdersEligible && <Alert type="error" showIcon message="Có đơn hàng chưa đủ điều kiện xuất" description="Kiểm tra tình trạng phiếu thanh toán, phê duyệt COD và các kiện đang chờ xuất." />}
+
+        {step === 0 && <>
+          <Alert type="info" showIcon message={`Bạn đã chọn ${requestedIds.length} đơn hàng từ danh sách chờ xuất.`} description="Vui lòng kiểm tra lại thông tin đơn hàng trước khi tiếp tục." />
+          <Overview totals={totals} remaining={context?.payments.length ? context.payments.reduce((sum, payment) => sum + payment.remaining_vnd, 0) : undefined} />
+          <div className="dispatch-wizard__layout">
+            <DispatchCard icon={<FileTextOutlined />} title={`Đơn hàng đủ điều kiện đã chọn (${totals.orders})`}>{orderTable}</DispatchCard>
+            <DispatchCard icon={<WalletOutlined />} title="Tóm tắt thanh toán">
+              {paymentSummary}
+              {pickupAtWarehouse && <Alert type="info" showIcon message="Khách nhận tại kho Việt Nam" description={<Link to="/vietnam-warehouse">Mở Kho hàng Việt Nam để xử lý nhận tại kho</Link>} />}
+            </DispatchCard>
+          </div>
+        </>}
+
+        {step > 0 && <div hidden={step === 3}>
+          <Form<DeliveryForm> form={form} layout="vertical" disabled={submitting || Boolean(draft?.order_code)} onValuesChange={() => setDirty(true)}>
+            <div hidden={step !== 1}>
+              <div className="dispatch-wizard__layout dispatch-wizard__layout--details">
+                <div className="dispatch-wizard__stack">
+                  <DispatchCard icon={<HomeOutlined />} title="Thông tin người phụ trách và kho xuất">
+                    <Form.Item name="delivery_staff_id" label="Nhân viên phụ trách xuất hàng" rules={[{ required: true, message: "Vui lòng chọn nhân viên phụ trách xuất hàng" }]}>
+                      <Select showSearch optionFilterProp="label" placeholder="Chọn nhân viên phụ trách" options={options.deliveryStaff.map((item) => ({ value: item.id, label: `${item.name}${item.phone ? ` - ${item.phone}` : ""}` }))} />
+                    </Form.Item>
+                    <div className="dispatch-wizard__rows">
+                      <ReadOnlyField label="Kho xuất hàng" value={context?.warehouse?.name ?? "Chưa xác định kho"} subtext={context?.warehouse?.address} loading={contextLoading} />
+                      <ReadOnlyField label="Shop GHN Staging" value={context?.shop_id ?? "Chưa cấu hình"} />
+                      <ReadOnlyField label="Xác minh điểm lấy hàng" value={draft?.order_code ? "Đã cấp mã từ điểm lấy hàng đã lưu" : hasValidGhnResponse && checks?.can_create_ghn_order ? "Đã kiểm tra với GHN" : "Chưa xác minh đầy đủ"} />
+                    </div>
+                    {context?.warehouse_error && <Alert type="error" showIcon message={context.warehouse_error}
+                      description={<Link to="/vietnam-warehouse">Kiểm tra phiếu nhập và cấu hình tại Kho hàng Việt Nam</Link>} />}
+                  </DispatchCard>
+                  <DispatchCard icon={<UserOutlined />} title="Người nhận và địa chỉ giao hàng">
+                    {context?.payments.some((payment) => payment.address) ? context.payments.map((payment) => payment.address && <div className="dispatch-wizard__recipient" key={payment.voucher_code}>
+                      <strong>{payment.address.receiver_name}</strong>
+                      <span>{payment.address.receiver_phone}</span>
+                      <span>{payment.address.full_address || payment.address.address_line}</span>
+                      <div><Tag>Tỉnh {payment.address.province_code || "—"}</Tag><Tag>Huyện {payment.address.district_code || "—"}</Tag><Tag>Xã {payment.address.ward_code || "—"}</Tag></div>
+                    </div>) : <Typography.Text type="secondary">{contextLoading ? "Đang tải địa chỉ đã chốt..." : "Chưa có địa chỉ giao hàng đã chốt."}</Typography.Text>}
+                  </DispatchCard>
+                </div>
+                <aside className="dispatch-wizard__stack">
+                  <DispatchCard icon={<FileDoneOutlined />} title="Tóm tắt đơn hàng">
+                    <GhnExportSummary totals={totals} />
+                    <PaymentContext context={context} loading={contextLoading} error={contextError} compact />
+                  </DispatchCard>
+                  <DispatchCard icon={<CheckOutlined />} title="Kiểm tra dữ liệu">
+                    <DispatchChecklist rows={[
+                      ["Kho xuất đã được xác định", !!context?.warehouse && !context.warehouse_error],
+                      ["Có thông tin người nhận đã chốt", !!context?.payments.length && context.payments.every(({ address }) => Boolean(address?.receiver_name && address.receiver_phone))],
+                      ["Địa chỉ đã qua kiểm tra GHN", Boolean(draft?.order_code || (hasValidGhnResponse && checks?.can_create_ghn_order))],
+                      ["Phiếu thanh toán đủ điều kiện", paymentReady],
+                    ]} />
+                  </DispatchCard>
+                </aside>
+              </div>
+            </div>
+
+            <div hidden={step !== 2}>
+              <div className="dispatch-wizard__layout">
+                <div className="dispatch-wizard__stack">
+                  <DispatchCard icon={<CarOutlined />} title="Thông số vận chuyển GHN">
+                    <div className="dispatch-wizard__quote-actions">
+                      <Button icon={<RocketOutlined />} disabled={!context?.warehouse || !paymentReady || submitting || !!draft?.order_code} loading={previewLoading} onClick={() => void refreshGhnPreview(undefined, true)}>Kiểm tra thông tin GHN</Button>
+                      <Button disabled={!checks || submitting || !!draft?.order_code} loading={previewLoading} onClick={() => void refreshGhnPreview(checks?.service_id)}>Báo giá GHN</Button>
+                    </div>
+                    {previewLoading && <Skeleton active paragraph={{ rows: 3 }} />}
+                    {!previewLoading && previewError && <Alert type="error" showIcon message="Không thể kiểm tra thông tin GHN" description={previewError} action={<div className="shipping-ghn-error__actions"><Button size="small" onClick={() => void refreshGhnPreview(undefined, true)}>Kiểm tra lại</Button><Link to={/kho|lấy hàng/i.test(previewError) ? "/vietnam-warehouse" : "/payment-vouchers"}>Kiểm tra cấu hình</Link></div>} />}
+                    {!previewLoading && ghnPreview ? <GhnPreviewDetails preview={ghnPreview} onServiceChange={(serviceId) => { if (!draft?.order_code) void refreshGhnPreview(serviceId); }} /> : <div className="dispatch-wizard__metrics">
+                      <ReadOnlyField label="Đơn vị vận chuyển" value="GHN" />
+                      <ReadOnlyField label="Dịch vụ GHN" value={preparedInput?.service_type ?? checks?.service_name} />
+                      <ReadOnlyField label="Số kiện" value={`${context?.package_count ?? totals.packages} kiện`} />
+                      <ReadOnlyField label="Khối lượng thực tế" value={formatWeight(context?.total_weight ?? totals.weight)} />
+                      <ReadOnlyField label="Kích thước gửi GHN" value={formatDraftDimensions(draft)} />
+                      <ReadOnlyField label="Dự kiến giao" value={formatGhnDate(draft?.expected_delivery_at)} />
+                    </div>}
+                    {!previewLoading && ghnPreview && !ghnPreview.estimated_delivery_at && <Form.Item name="scheduledDate" label="Ngày giao dự kiến nội bộ" rules={[{ required: true, message: "Chọn ngày dự kiến vì GHN chưa cung cấp lịch giao." }]}>
+                      <DatePicker format="DD/MM/YYYY" disabledDate={(date) => date.isBefore(dayjs(), "day")} />
+                    </Form.Item>}
+                    {!!context?.packages.length && <ul className="dispatch-wizard__parcels">
+                      {context.packages.map((parcel) => <li key={parcel.id}>{parcel.tracking_number ?? parcel.id} · {formatWeight(parcel.weight)} · {parcel.length} × {parcel.width} × {parcel.height} cm</li>)}
+                    </ul>}
+                  </DispatchCard>
+                  <DispatchCard icon={<DollarCircleOutlined />} title="Đối chiếu cước và COD">
+                    {ghnPreview ? <FeeComparison preview={ghnPreview} /> : draft?.order_code && preparedInput ? <div className="shipping-ghn-fee-grid">
+                      <ReadOnlyField label="Cước GHN đã báo giá" value={formatSettledVnd(preparedInput.estimated_shipping_fee)} />
+                      <ReadOnlyField label="Chênh lệch đã ghi nhận" value={draft.fee_difference_vnd == null ? undefined : formatSignedVnd(draft.fee_difference_vnd)} />
+                      <ReadOnlyField label="COD đã gửi GHN" value={draft.cod_vnd == null ? undefined : formatSettledVnd(draft.cod_vnd)} />
+                      <ReadOnlyField label="Bên chịu cước" value={preparedInput.company_pays_ghn_difference ? "Shop GHN · Doanh nghiệp chịu chênh lệch" : "Shop GHN"} />
+                    </div> : <Typography.Text type="secondary">Báo giá GHN để đối chiếu với cước trên phiếu.</Typography.Text>}
+                    {feeIncrease && <Radio.Group aria-label="Bên chịu chênh lệch cước" value={feeChoice} disabled={submitting} onChange={(event) => setFeeChoice(event.target.value)}>
+                      <Radio value="company">Doanh nghiệp chịu chênh lệch {formatSettledVnd(ghnPreview?.fee_difference)}, giữ nguyên COD</Radio>
+                      <Radio value="customer">Khách chịu chênh lệch</Radio>
+                    </Radio.Group>}
+                    {feeIncrease && !feeChoice && <Alert type="warning" showIcon message="Chọn bên chịu chênh lệch cước trước khi gửi." />}
+                    {feeIncrease && feeChoice === "customer" && <Alert type="warning" showIcon message="Cần điều chỉnh phiếu và duyệt lại khoản COD trước khi gửi GHN"
+                      action={<Link to="/payment-vouchers">Mở phiếu thanh toán</Link>} />}
+                  </DispatchCard>
+                  <DispatchCard icon={<FileTextOutlined />} title="Ghi chú và mô tả hàng hóa">
+                    <Row gutter={16}>
+                      <Col xs={24} md={12}><Form.Item name="note" label="Ghi chú giao hàng"><Input.TextArea showCount maxLength={250} rows={2} placeholder="Nhập ghi chú giao hàng nếu có..." /></Form.Item></Col>
+                      <Col xs={24} md={12}><Form.Item name="transport_note" label="Ghi chú nội bộ"><Input.TextArea maxLength={1000} rows={2} placeholder="Lưu ý nội bộ cho quá trình xuất hàng..." /></Form.Item></Col>
+                      {context?.payments.some((payment) => payment.status === "cod_approved") && <Col xs={24}><Form.Item name="staging_cargo_description" label="Mô tả hàng hóa gửi GHN" rules={[{ required: true, whitespace: true, message: "Nhập nội dung hàng hóa đã kiểm." }]}><Input maxLength={500} /></Form.Item></Col>}
+                    </Row>
+                  </DispatchCard>
+                  {draft?.order_code && <DispatchDraftSummary draft={draft} />}
+                </div>
+                <aside className="dispatch-wizard__stack">
+                  <DispatchCard icon={<InfoCircleOutlined />} title="Tóm tắt vận chuyển">
+                    <div className="dispatch-wizard__rows">
+                      <ReadOnlyField label="Shop GHN Staging" value={draft?.shop_id ?? context?.shop_id} />
+                      <ReadOnlyField label="Kho lấy hàng" value={ghnPreview?.warehouse.name ?? context?.warehouse?.name} />
+                      {draft?.order_code && <ReadOnlyField label="Mã vận đơn GHN" value={draft.order_code} subtext={draft.carrier_status} />}
+                      {draft?.state === "unknown" && <ReadOnlyField label="Mã tham chiếu chờ đối chiếu" value={draft.client_order_code} />}
+                    </div>
+                    <GhnExportSummary totals={totals} preview={ghnPreview} />
+                    {paymentSummary}
+                    {(draft?.order_code || draft?.state === "failed") && <div className="dispatch-wizard__quote-actions">
+                      <Button danger disabled={submitting} onClick={cancel}>{draft.order_code ? "Yêu cầu hủy vận đơn GHN" : "Hủy hồ sơ chuẩn bị"}</Button>
+                    </div>}
+                  </DispatchCard>
+                  {checks?.ghn_blocking_reasons.map((reason) => <Alert key={reason} type="warning" showIcon message={reason} />)}
+                  {!draft?.order_code && readyToCreate && <Alert type="info" showIcon message="Mã GHN sẽ được tạo bằng địa chỉ giao hàng đã chốt." />}
+                  {finalErrors && <Alert type="error" showIcon message="Hồ sơ GHN cần xử lý" description={finalErrors} />}
+                </aside>
+              </div>
+            </div>
+          </Form>
+        </div>}
+
+        {step === 3 && draft?.order_code && preparedInput && <div className="dispatch-wizard__layout">
+          <div className="dispatch-wizard__stack">
+            <DispatchCard icon={<FileTextOutlined />} title="Tóm tắt đơn hàng">{orderTable}</DispatchCard>
+            <DispatchCard icon={<UserOutlined />} title="Kho xuất, người phụ trách và người nhận">
+              <div className="dispatch-wizard__rows">
+                <ReadOnlyField label="Kho xuất" value={context?.warehouse?.name} subtext={draft.pickup_address ?? context?.warehouse?.address} />
+                <ReadOnlyField label="Nhân viên phụ trách" value={options.deliveryStaff.find((staff) => String(staff.id) === String(preparedInput.delivery_staff_id))?.name} />
+                <ReadOnlyField label="Người nhận đã gửi GHN" value={draft.recipient_name} />
+                <ReadOnlyField label="Số điện thoại" value={draft.recipient_phone} />
+                <ReadOnlyField label="Địa chỉ nhận" value={draft.recipient_address} subtext={[draft.recipient_district, draft.recipient_ward].filter(Boolean).join(" / ")} />
+                {preparedInput.note && <ReadOnlyField label="Ghi chú giao hàng" value={preparedInput.note} />}
+                {preparedInput.transport_note && <ReadOnlyField label="Ghi chú nội bộ" value={preparedInput.transport_note} />}
+              </div>
+            </DispatchCard>
+            <DispatchCard icon={<CarOutlined />} title="Vận chuyển GHN">
+              <div className="dispatch-wizard__metrics">
+                <ReadOnlyField label="Dịch vụ" value={preparedInput.service_type} />
+                <ReadOnlyField label="Shop GHN Staging" value={draft.shop_id} />
+                <ReadOnlyField label="Kho lấy hàng" value={context?.warehouse?.name} />
+                <ReadOnlyField label="Cước báo giá" value={formatSettledVnd(preparedInput.estimated_shipping_fee)} />
+                <ReadOnlyField label="COD gửi GHN" value={draft.cod_vnd == null ? undefined : formatSettledVnd(draft.cod_vnd)} />
+                <ReadOnlyField label="Dự kiến giao" value={formatGhnDate(draft.expected_delivery_at)} />
+              </div>
+              <div className="dispatch-wizard__rows">
+                <ReadOnlyField label="Bên chịu cước" value={preparedInput.company_pays_ghn_difference ? "Shop GHN · Doanh nghiệp chịu chênh lệch" : "Shop GHN"} />
+              </div>
+            </DispatchCard>
+            <DispatchDraftSummary draft={draft} />
+          </div>
+          <aside className="dispatch-wizard__stack">
+            <DispatchCard icon={<WalletOutlined />} title="Tình trạng trước khi lưu nhiệm vụ">
+              <div className="dispatch-wizard__rows">
+                <ReadOnlyField label="Nhiệm vụ xuất hàng" value="Chưa lưu nhiệm vụ" />
+                <ReadOnlyField label="Mã GHN đã cấp" value={draft.order_code} />
+                <ReadOnlyField label="Trạng thái GHN" value={draft.carrier_status ?? "Chưa có phản hồi trạng thái"} />
+              </div>
+              {paymentSummary}
+            </DispatchCard>
+            {dayjs(preparedInput.scheduled_delivery_date).isBefore(dayjs(), "day") && <DispatchCard icon={<CalendarOutlined />} title="Ngày giao nội bộ đã qua">
+              <DatePicker value={newPlanDate} onChange={setNewPlanDate} disabledDate={(value) => value.isBefore(dayjs(), "day")}
+                placeholder="Chọn ngày giao nội bộ mới" format="DD/MM/YYYY" />
+            </DispatchCard>}
+            {submitError && <Alert type="error" showIcon message={submitError} />}
+            <DispatchCard icon={<CheckOutlined />} title="Kiểm tra trước khi lưu">
+              <DispatchChecklist rows={[
+                ["Đơn hàng đã chọn", requestedIds.length > 0],
+                ["Thông tin vận chuyển đã lưu trong hồ sơ GHN", Boolean(draft.order_code)],
+                ["Vận đơn GHN có thể dùng để lưu nhiệm vụ", draft.state === "issued"],
+              ]} />
+            </DispatchCard>
+            <Alert showIcon type="info" message="Xác nhận để lưu nhiệm vụ xuất hàng cùng thông tin GHN đã cấp." />
+          </aside>
+        </div>}
+      </>}
+    </div>
+  </Modal>;
 };
 
-const OrderTable = ({ orders, columns, totals, compact }: { orders: ShippingQueueOrder[]; columns: TableColumnsType<ShippingQueueOrder>; totals: Totals; compact?: boolean }) => <Table<ShippingQueueOrder> rowKey="id" className="shipping-create-orders" columns={columns} dataSource={orders} pagination={false} scroll={{ x: compact ? 780 : 980 }} locale={{ emptyText: "Không có đơn hợp lệ để tạo nhiệm vụ." }} summary={() => <Table.Summary.Row className="shipping-create-orders__total"><Table.Summary.Cell index={0} colSpan={compact ? 3 : 4}>Tổng cộng</Table.Summary.Cell><Table.Summary.Cell index={compact ? 3 : 4} align="center">{totals.packages}</Table.Summary.Cell><Table.Summary.Cell index={compact ? 4 : 5} align="right">{formatWeight(totals.weight)}</Table.Summary.Cell><Table.Summary.Cell index={compact ? 5 : 6} align="right">{formatVnd(totals.value)}</Table.Summary.Cell></Table.Summary.Row>} />;
+const dispatchSteps = ["Chọn đơn hàng", "Thông tin xuất hàng", "Vận chuyển GHN & cước", "Xác nhận"];
 
-const SelectedOrderTable = ({ orders, columns, totals }: { orders: ShippingQueueOrder[]; columns: TableColumnsType<ShippingQueueOrder>; totals: Totals }) => <Table<ShippingQueueOrder> rowKey="id" className="shipping-create-orders" columns={columns} dataSource={orders} pagination={false} scroll={{ x: 970 }} locale={{ emptyText: "Không có đơn hợp lệ để tạo nhiệm vụ." }} summary={() => <Table.Summary.Row className="shipping-create-orders__total"><Table.Summary.Cell index={0} colSpan={3}>Tổng cộng</Table.Summary.Cell><Table.Summary.Cell index={3} align="center">{totals.packages}</Table.Summary.Cell><Table.Summary.Cell index={4} align="right">{formatWeight(totals.weight)}</Table.Summary.Cell><Table.Summary.Cell index={5} align="right">{formatSettledVnd(totals.settledValue)}</Table.Summary.Cell><Table.Summary.Cell index={6} /></Table.Summary.Row>} />;
+const DispatchStepper = ({ step }: { step: number }) => (
+  <ol className="dispatch-wizard__steps" aria-label="Các bước tạo nhiệm vụ xuất hàng">
+    {dispatchSteps.map((title, index) => <li key={title} aria-current={index === step ? "step" : undefined} data-complete={index < step}>
+      <div><span aria-hidden="true">{index < step ? <CheckOutlined /> : index + 1}</span><strong>{title}</strong></div>
+    </li>)}
+  </ol>
+);
 
-const Overview = ({ totals }: { totals: Totals }) => <div className="shipping-create-overview">{[
+const DispatchCard = ({ title, icon, children }: { title: string; icon: ReactNode; children: ReactNode }) => (
+  <Card size="small" className="dispatch-wizard__card" title={<div className="dispatch-wizard__card-title">{icon}<h3>{title}</h3></div>}>{children}</Card>
+);
+
+const DispatchChecklist = ({ rows }: { rows: [string, boolean][] }) => (
+  <ul className="dispatch-wizard__checklist">
+    {rows.map(([label, verified]) => <li key={label} data-verified={verified}>
+      <span aria-hidden="true">{verified ? <CheckOutlined /> : <InfoCircleOutlined />}</span>
+      <span>{label}</span><small>{verified ? "Đã kiểm tra" : "Chưa xác nhận"}</small>
+    </li>)}
+  </ul>
+);
+
+const formatGhnDate = (value?: string | null) => value ? dayjs(value).format("DD/MM/YYYY HH:mm") : "GHN chưa cung cấp";
+const formatDraftDimensions = (draft: ShippingDispatchDraft | null) =>
+  draft?.length != null && draft.width != null && draft.height != null ? `${draft.length} × ${draft.width} × ${draft.height} cm` : undefined;
+
+function DispatchDraftSummary({ draft }: { draft: ShippingDispatchDraft }) {
+  return <DispatchCard icon={<CarOutlined />} title="Vận đơn GHN đã cấp"><div className="dispatch-wizard__metrics">
+    <ReadOnlyField label="Mã vận đơn GHN" value={draft.order_code} />
+    <ReadOnlyField label="Mã tham chiếu" value={draft.client_order_code} />
+    <ReadOnlyField label="Trạng thái" value={draft.state === "cancellation_pending" ? "Chờ GHN xác nhận hủy" : draft.carrier_status ?? "Đã cấp mã"} />
+    <ReadOnlyField label="Thời điểm cấp mã" value={draft.created_at ? dayjs(draft.created_at).format("DD/MM/YYYY HH:mm") : undefined} />
+    <ReadOnlyField label="Cước tạo vận đơn" value={draft.create_fee_vnd == null ? undefined : formatSettledVnd(draft.create_fee_vnd)} />
+    <ReadOnlyField label="Cước tra cứu SOC" value={draft.soc_fee_vnd == null ? "GHN chưa cung cấp" : formatSettledVnd(draft.soc_fee_vnd)} />
+    <ReadOnlyField label="Chênh lệch báo giá so với cước đã chốt" value={draft.fee_difference_vnd == null ? undefined : formatSettledVnd(draft.fee_difference_vnd)} />
+    <ReadOnlyField label="COD gửi GHN" value={draft.cod_vnd == null ? undefined : formatSettledVnd(draft.cod_vnd)} />
+    <ReadOnlyField label="Thông số gửi GHN" value={[draft.weight != null ? `${draft.weight} g` : undefined, formatDraftDimensions(draft)].filter(Boolean).join(" · ")} />
+    <ReadOnlyField label="Khối lượng tính cước" value={draft.chargeable_weight_g == null ? "GHN chưa cung cấp" : draft.chargeable_weight_g + " g"} />
+    <ReadOnlyField label="Dự kiến giao" value={formatGhnDate(draft.expected_delivery_at)} />
+  </div></DispatchCard>;
+}
+
+const SelectedOrderTable = ({ orders, columns, totals }: { orders: ShippingQueueOrder[]; columns: TableColumnsType<ShippingQueueOrder>; totals: Totals }) => <Table<ShippingQueueOrder> rowKey="id" className="shipping-create-orders" columns={columns} dataSource={orders} size="small" pagination={false} scroll={{ x: 730 }} locale={{ emptyText: "Không có đơn hợp lệ để tạo nhiệm vụ." }} summary={() => <Table.Summary.Row className="shipping-create-orders__total"><Table.Summary.Cell index={0} colSpan={3}>Tổng cộng</Table.Summary.Cell><Table.Summary.Cell index={3} align="center">{totals.packages}</Table.Summary.Cell><Table.Summary.Cell index={4} align="right">{formatWeight(totals.weight)}</Table.Summary.Cell><Table.Summary.Cell index={5} align="right">{formatSettledVnd(totals.settledValue)}</Table.Summary.Cell><Table.Summary.Cell index={6} /></Table.Summary.Row>} />;
+
+const Overview = ({ totals, remaining }: { totals: Totals; remaining?: number }) => <div className="shipping-create-overview">{[
   { label: "Số đơn hàng", value: totals.orders, icon: <FileTextOutlined />, tone: "blue" },
   { label: "Tổng số kiện", value: `${totals.packages} kiện`, icon: <AppstoreOutlined />, tone: "green" },
   { label: "Tổng khối lượng", value: formatWeight(totals.weight), icon: <ColumnHeightOutlined />, tone: "purple" },
-  { label: "Tổng giá trị đã tất toán", value: formatSettledVnd(totals.settledValue), icon: <DollarCircleOutlined />, tone: "orange" },
-  { label: "Trạng thái thanh toán", value: "Đã thanh toán", icon: <CheckCircleFilled />, tone: "green" },
+  { label: "Còn phải thu", value: remaining == null ? "—" : formatSettledVnd(remaining), icon: <DollarCircleOutlined />, tone: "orange" },
 ].map((item) => <div className={`shipping-create-overview__item shipping-create-overview__item--${item.tone}`} key={item.label}><span>{item.icon}</span><div><small>{item.label}</small><strong>{item.value}</strong></div></div>)}</div>;
 
 const ReadOnlyField = ({ label, value, subtext, loading }: { label: string; value?: string | null; subtext?: string | null; loading?: boolean }) => <div className="shipping-readonly-field"><small>{label}</small><strong>{loading ? "Đang xác định..." : value || "—"}</strong>{subtext && <span>{subtext}</span>}</div>;
 
-const GhnPreviewDetails = ({ preview, onServiceChange }: { preview: ShippingTaskGhnPreview; onServiceChange: (serviceId: number) => void }) => <>
-  <section className="shipping-ghn-section">
-    <Typography.Title level={5}>2. ĐỊA CHỈ GIAO HÀNG</Typography.Title>
-    <div className="shipping-ghn-address">
-      <strong>{preview.address.receiver_name}</strong>
-      <span>{preview.address.receiver_phone}</span>
-      <p>{preview.address.address_line}<br />{[preview.address.ward_name, preview.address.district_name, preview.address.province_name].filter(Boolean).join(", ")}</p>
-      <div><Tag>GHN District ID: {preview.address.district_code}</Tag><Tag>GHN Ward Code: {preview.address.ward_code}</Tag></div>
-    </div>
-  </section>
-  <section className="shipping-ghn-section">
-    <Typography.Title level={5}>3. VẬN CHUYỂN GHN</Typography.Title>
-    <div className="shipping-ghn-info-grid">
-      <ReadOnlyField label="Đơn vị vận chuyển" value={preview.carrier_name} />
-      {preview.services.length > 1 ? <div className="shipping-readonly-field"><small>Dịch vụ GHN</small><Select value={preview.service_id} options={preview.services.map((service) => ({ value: service.service_id, label: service.service_name }))} onChange={onServiceChange} /></div> : <ReadOnlyField label="Dịch vụ GHN" value={preview.service_name} subtext={`Service ID: ${preview.service_id}`} />}
-      <ReadOnlyField label="Số kiện" value={`${preview.package_count} kiện`} />
-      <ReadOnlyField label="Khối lượng thực tế" value={formatWeight(preview.total_weight)} />
-      <ReadOnlyField label="Kích thước tính cước" value={`${preview.length} × ${preview.width} × ${preview.height} cm`} />
-      <ReadOnlyField label="Thời gian giao dự kiến" value={dayjs(preview.estimated_delivery_at).format("DD/MM/YYYY HH:mm")} subtext="Theo dự kiến của GHN" />
-    </div>
-  </section>
-</>;
+const GhnPreviewDetails = ({ preview, onServiceChange }: { preview: ShippingTaskGhnPreview; onServiceChange: (serviceId: number) => void }) => (
+  <div className="dispatch-wizard__metrics">
+    <ReadOnlyField label="Đơn vị vận chuyển" value={preview.carrier_name} />
+    {preview.services.length > 1 ? <div className="shipping-readonly-field">
+      <small>Dịch vụ GHN</small>
+      <Select aria-label="Dịch vụ GHN" value={preview.service_id} options={preview.services.map((service) => ({ value: service.service_id, label: service.service_name }))} onChange={onServiceChange} />
+    </div> : <ReadOnlyField label="Dịch vụ GHN" value={preview.service_name} subtext={`Service ID: ${preview.service_id}`} />}
+    <ReadOnlyField label="Số kiện" value={`${preview.package_count} kiện`} />
+    <ReadOnlyField label="Khối lượng thực tế" value={formatWeight(preview.total_weight)} />
+    <ReadOnlyField label="Kích thước tính cước" value={`${preview.length} × ${preview.width} × ${preview.height} cm`} />
+    <ReadOnlyField label="Thời gian giao dự kiến" value={formatGhnDate(preview.estimated_delivery_at)} />
+  </div>
+);
 
 const FeeComparison = ({ preview }: { preview: ShippingTaskGhnPreview }) => <>
   <div className="shipping-ghn-fee-grid">
-    <ReadOnlyField label="Cước GHN đã thu khách" value={formatSettledVnd(preview.collected_fee)} />
+    <ReadOnlyField label="Cước nội địa trên phiếu" value={formatSettledVnd(preview.collected_fee)} />
     <ReadOnlyField label="Cước GHN hiện tại" value={formatSettledVnd(preview.current_fee)} />
     <ReadOnlyField label="Chênh lệch" value={formatSignedVnd(preview.fee_difference)} />
-    <ReadOnlyField label="Thu hộ COD" value="0 đ" subtext="Đơn hàng đã thanh toán trước" />
+    <ReadOnlyField label="Thu hộ COD" value={formatSettledVnd(preview.cod_amount)} subtext={preview.cod_amount ? "Theo số tiền duyệt trên phiếu" : undefined} />
+    <ReadOnlyField label="Bên thanh toán cước hãng" value="Shop GHN" />
   </div>
-  <Alert className="shipping-ghn-fee-status" type={preview.fee_status === "increased" ? "warning" : preview.fee_status === "decreased" ? "info" : "success"} showIcon message={preview.fee_status === "matched" ? "Cước vận chuyển khớp" : preview.fee_status === "increased" ? `Cước GHN tăng ${formatSignedVnd(preview.fee_difference)}` : `Cước GHN giảm ${formatSignedVnd(preview.fee_difference)}`} description="Phiếu thanh toán đã tất toán không bị thay đổi." />
+  <Alert className="shipping-ghn-fee-status" type={preview.fee_status === "increased" ? "warning" : preview.fee_status === "decreased" ? "info" : "success"} showIcon message={preview.fee_status === "matched" ? "Cước vận chuyển khớp" : preview.fee_status === "increased" ? `Cước GHN tăng ${formatSignedVnd(preview.fee_difference)}` : `Cước GHN giảm ${formatSignedVnd(preview.fee_difference)}`} description="Cước hãng được theo dõi riêng với số tiền trên phiếu và COD đã duyệt." />
 </>;
 
-const GhnExportSummary = ({ totals, preview }: { totals: Totals; preview: ShippingTaskGhnPreview | null }) => <div className="shipping-create-financial">
+const GhnExportSummary = ({ totals, preview }: { totals: Totals; preview?: ShippingTaskGhnPreview | null }) => <div className="shipping-create-financial">
   <div><span>Số đơn hàng</span><strong>{totals.orders}</strong></div>
   <div><span>Tổng kiện</span><strong>{preview?.package_count ?? totals.packages}</strong></div>
   <div><span>Tổng khối lượng</span><strong>{formatWeight(preview?.total_weight ?? totals.weight)}</strong></div>
   <div><span>Giá trị đã tất toán</span><strong>{formatSettledVnd(preview?.settled_value ?? totals.settledValue)}</strong></div>
-  <div><span>Cước GHN đã thu</span><strong>{preview ? formatSettledVnd(preview.collected_fee) : "—"}</strong></div>
-  <div><span>Cước GHN hiện tại</span><strong>{preview ? formatSettledVnd(preview.current_fee) : "—"}</strong></div>
-  <div><span>Chênh lệch</span><strong>{preview ? formatSignedVnd(preview.fee_difference) : "—"}</strong></div>
-  <div><span>COD</span><strong>0 đ</strong></div>
-  <div><span>Trạng thái thanh toán</span><strong>Đã thanh toán</strong></div>
-  <div><span>Trạng thái GHN</span><strong>{preview ? `Đã kiểm tra / ${preview.mode === "preview" ? "Preview" : preview.mode}` : "Chưa kiểm tra"}</strong></div>
+  {preview && <>
+    <div><span>Cước GHN đã thu</span><strong>{formatSettledVnd(preview.collected_fee)}</strong></div>
+    <div><span>Cước GHN hiện tại</span><strong>{formatSettledVnd(preview.current_fee)}</strong></div>
+    <div><span>Chênh lệch</span><strong>{formatSignedVnd(preview.fee_difference)}</strong></div>
+    <div><span>Trạng thái GHN</span><strong>{`Đã kiểm tra / ${preview.mode === "preview" ? "Preview" : preview.mode}`}</strong></div>
+  </>}
 </div>;
-const ConfirmLine = ({ icon, label, value }: { icon: React.ReactNode; label: string; value: React.ReactNode }) => <div className="shipping-confirm-line"><span className="shipping-confirm-line__icon">{icon}</span><span className="shipping-confirm-line__label">{label}</span><strong>{value}</strong></div>;
-const WizardFooter = ({ back, next }: { back: () => void; next: () => void }) => <div className="shipping-wizard__footer shipping-create-step-footer"><Button icon={<ArrowLeftOutlined />} onClick={back}>Quay lại</Button><Button type="primary" icon={<ArrowRightOutlined />} onClick={next}>Tiếp tục</Button></div>;
-
-const ShippingTaskSuccess = ({ task, navigate }: { task: ShippingTask; navigate: ReturnType<typeof useNavigate> }) => {
-  const copyCode = async (value: string) => {
-    try { await navigator.clipboard.writeText(value); message.success("Đã sao chép mã"); }
-    catch { message.warning("Không thể sao chép mã tự động"); }
-  };
-  const stats = [
-    { label: "Số đơn hàng", value: task.order_count, icon: <FileTextOutlined />, tone: "blue" },
-    { label: "Tổng kiện", value: task.total_packages, icon: <AppstoreOutlined />, tone: "green" },
-    { label: "Tổng khối lượng", value: formatWeight(task.total_weight), icon: <ColumnHeightOutlined />, tone: "purple" },
-    { label: "Tổng giá trị đơn hàng", value: formatVnd(task.total_value), icon: <DollarCircleOutlined />, tone: "orange" },
-    { label: "Phí vận chuyển (dự kiến)", value: formatVnd(task.estimated_shipping_fee), icon: <CarOutlined />, tone: "cyan" },
-    { label: "Thu hộ (COD)", value: formatVnd(task.cod_amount), icon: <WalletOutlined />, tone: "yellow" },
-  ];
-
-  return <div className="shipping-page shipping-create-page shipping-success-page">
-    <Card className="shipping-success-card" bordered={false}>
-      <div className="shipping-success-hero">
-        <div className="shipping-success-hero__icon"><CheckOutlined /></div>
-        <Typography.Title level={2}>Tạo nhiệm vụ xuất hàng thành công!</Typography.Title>
-        <Typography.Paragraph>Nhiệm vụ xuất hàng đã được tạo và chuyển sang trạng thái “{taskStatusLabels[task.status] ?? task.status}”.</Typography.Paragraph>
-        <Tag color="blue">GHN Preview — Chưa tạo vận đơn GHN</Tag>
-      </div>
-
-      <div className="shipping-success-codes">
-        <div className="shipping-success-code shipping-success-code--task">
-          <span className="shipping-success-code__icon"><FileDoneOutlined /></span>
-          <Link to={`/shipping/tasks/${task.id}`}><small>Mã nhiệm vụ</small><strong>{task.task_code}</strong></Link>
-          <Button type="text" size="small" className="shipping-success-code__copy" icon={<CopyOutlined />} title="Sao chép mã nhiệm vụ" aria-label="Sao chép mã nhiệm vụ" onClick={() => void copyCode(task.task_code)} />
-        </div>
-        {task.export_slip_id && task.export_code ? <div className="shipping-success-code shipping-success-code--slip">
-          <span className="shipping-success-code__icon"><FileTextOutlined /></span>
-          <Link to={`/shipping/slips/${task.export_slip_id}`}><small>Phiếu xuất hàng</small><strong>{task.export_code}</strong></Link>
-          <Button type="text" size="small" className="shipping-success-code__copy" icon={<CopyOutlined />} title="Sao chép mã phiếu xuất" aria-label="Sao chép mã phiếu xuất" onClick={() => void copyCode(task.export_code!)} />
-        </div> : <div className="shipping-success-code shipping-success-code--empty"><span className="shipping-success-code__icon"><FileTextOutlined /></span><span><small>Phiếu xuất hàng</small><strong>Chưa tạo phiếu</strong></span></div>}
-      </div>
-
-      <Divider />
-      <Typography.Title level={4} className="shipping-success-overview-title">Thông tin tổng quan</Typography.Title>
-      <div className="shipping-success-stats">{stats.map((item) => <div className={`shipping-success-stat shipping-success-stat--${item.tone}`} key={item.label}><span>{item.icon}</span><div><small>{item.label}</small><strong>{item.value}</strong></div></div>)}</div>
-
-      <Alert className="shipping-success-ready" type="success" showIcon icon={<CheckCircleFilled />} message={<div className="shipping-success-ready__content"><strong>Sẵn sàng xử lý</strong><span>Nhiệm vụ đã được tạo thành công. Bạn có thể kiểm tra chi tiết và tiến hành xử lý.</span></div>} action={<ShippingStatusTag status={task.status} />} />
-
-      <div className="shipping-success-actions">
-        <Button type="primary" size="large" icon={<FileDoneOutlined />} onClick={() => navigate(`/shipping/tasks/${task.id}`)}>Xem nhiệm vụ</Button>
-        {task.export_slip_id && <Button size="large" icon={<FileTextOutlined />} onClick={() => navigate(`/shipping/slips/${task.export_slip_id}`)}>Xem phiếu xuất</Button>}
-        <Button size="large" icon={<UnorderedListOutlined />} onClick={() => navigate("/shipping/tasks")}>Quay lại danh sách</Button>
-      </div>
-    </Card>
-  </div>;
+const paymentLabels: Record<string, string> = {
+  prepaid_complete: "Thanh toán đã hoàn tất",
+  cod_pending: "COD chờ duyệt",
+  cod_approved: "COD đã duyệt · Chờ thu tiền",
+  postpaid_approved: "Trả sau đã duyệt",
+  invalid: "Cần kiểm tra dữ liệu thanh toán",
 };
+
+function PaymentContext({ context, loading, error, compact }: { context: ShippingTaskContext | null; loading: boolean; error: string | null; compact?: boolean }) {
+  if (loading) return <Skeleton active paragraph={{ rows: 2 }} aria-label="Đang tải dữ liệu thanh toán" />;
+  if (error) return <Alert type="error" showIcon message="Không tải được thông tin thanh toán" description={error} />;
+  if (!context?.payments.length) return <Alert type="warning" showIcon message="Chưa xác minh được phiếu thanh toán" />;
+  return <>{context.payments.map((payment) => <div className="shipping-create-financial" key={payment.voucher_code}>
+    <div><span>Phiếu thanh toán</span><strong>{payment.voucher_code}</strong></div>
+    <div><span>Trạng thái thanh toán</span><strong>{paymentLabels[payment.status] ?? "Chưa xác minh"}</strong></div>
+    <div><span>Phương thức thu</span><strong>{payment.method === "cod" ? "COD khi giao tận nơi" : payment.method === "prepaid" ? "Thanh toán trước" : payment.method === "postpaid" ? "Trả sau" : "Chưa xác minh"}</strong></div>
+    <div><span>Còn phải thu</span><strong>{formatSettledVnd(payment.remaining_vnd)}</strong></div>
+    {!compact && <div><span>Đã thanh toán</span><strong>{formatSettledVnd(payment.paid_vnd)}</strong></div>}
+    <div><span>COD đã duyệt</span><strong>{payment.approved_cod_vnd == null ? "Chưa xác nhận" : formatSettledVnd(payment.approved_cod_vnd)}</strong></div>
+    {!compact && payment.held_cod_vnd != null && <div><span>Hạn mức COD đang giữ</span><strong>{formatSettledVnd(payment.held_cod_vnd)}</strong></div>}
+    {!compact && <div><span>Cước nội địa trên phiếu</span><strong>{formatSettledVnd(payment.domestic_fee_vnd)}</strong></div>}
+    {payment.reason && <Alert type="warning" showIcon message={payment.reason} />}
+  </div>)}</>;
+}

@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ManagementFilterPanel } from "../../shared/components/ManagementFilterPanel";
+import { countAppliedFilters } from "../../shared/components/filter-count";
 import type { Key } from "react";
 import { useDelete, useGetIdentity, useInvalidate, useList, useUpdate } from "@refinedev/core";
 import {
@@ -847,7 +849,9 @@ export const ChinaWarehousePage = () => {
           <StatCard label="Đã vào lô" value={stats.batched} unit="kiện" icon={<PlusCircleOutlined />} tone="purple" />
         </StatsGrid>
       )}
-      <Card title="Bộ lọc tìm kiếm" styles={{ body: filterCardBodyStyle }}>
+      <ManagementFilterPanel cardProps={{ styles: { body: filterCardBodyStyle } }}
+        activeFilterCount={countAppliedFilters(filters.warehouseName, filters.trackingCode,
+          filters.receiverName, filters.status, filters.receivedFrom ?? filters.receivedTo)}>
         <Form<ChinaWarehouseFilters> form={filterForm} layout="vertical" onFinish={handleSearch}>
           <Row gutter={[16, 0]}>
             <Col xs={24} md={12} xl={8}>
@@ -902,7 +906,7 @@ export const ChinaWarehousePage = () => {
             </Button>
           </Space>
         </Form>
-      </Card>
+      </ManagementFilterPanel>
 
       <Card styles={{ body: toolbarCardBodyStyle }}>
         <Row gutter={[12, 12]} justify="space-between" align="middle">

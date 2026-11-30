@@ -8,9 +8,9 @@ import type { BatchViewModel } from "./types";
 import { useBatchWorkspace } from "./useBatchWorkspace";
 import "./batch-workspace.css";
 
-export function BatchDetailModal({ summary, canDispatch, onCancel, onDispatch }: {
+export function BatchDetailModal({ summary, canPrepareDispatch, onCancel, onDispatch }: {
   summary: BatchViewModel;
-  canDispatch: boolean;
+  canPrepareDispatch: boolean;
   onCancel: () => void;
   onDispatch: (batch: BatchViewModel) => void;
 }) {
@@ -20,15 +20,19 @@ export function BatchDetailModal({ summary, canDispatch, onCancel, onDispatch }:
     title={<BatchHeading title="Chi tiết lô hàng" code={batch?.batchCode ?? summary.batchCode} />}
     footer={<div className="cn-workspace-footer">
       <Button onClick={onCancel}>Đóng</Button>
-      {canDispatch && batch?.status === "pending" && <Button type="primary" icon={<SendOutlined />} onClick={() => onDispatch(batch)}>
-        Mở luồng xuất kho
+      {canPrepareDispatch && batch?.status === "pending" && <Button type="primary" icon={<SendOutlined />} onClick={() => onDispatch(batch)}>
+        {review?.progress ? "Tiếp tục luồng xuất kho" : "Mở luồng xuất kho"}
       </Button>}
     </div>}>
     {loading && <div className="cn-workspace-loading"><Spin /></div>}
-    {error && <Alert type="error" showIcon message="Không thể tải chi tiết lô."
+    {error && <Alert type="error" showIcon message="Không thể tải chi tiết lô." description={error}
       action={<Button onClick={reload} size="small">Tải lại</Button>} />}
     {batch && review && <div className="cn-workspace-stack">
       <BatchFacts batch={batch} detail />
+      {review.progress && <Alert showIcon type={review.progress.needs_review ? "warning" : "info"}
+        message={review.progress.needs_review ? "Dữ liệu lô đã thay đổi. Cần rà soát lại tiến độ."
+          : batch.status === "pending" ? `Đã lưu tiến độ xuất kho · ${review.progress.completed_through}/4 bước hoàn thành`
+            : "Tiến độ chuẩn bị đã được khóa."} />}
       <section className="cn-workspace-panel cn-workspace-stack">
         <Typography.Title level={4}>Danh sách kiện trong lô</Typography.Title>
         <BatchPackagesTable packages={batch.packages} review={review} onView={setPackageDetail} detail />
@@ -37,7 +41,7 @@ export function BatchDetailModal({ summary, canDispatch, onCancel, onDispatch }:
         warnings={review.packages.find((row) => row.id === packageDetail.id)?.warnings ?? []} />}
       {batch.status === "pending" && <>
         <BatchReviewAlerts review={review} />
-        {!review.destination_ready && <Alert type="warning" showIcon message="Cần chọn kho nhận Việt Nam đang hoạt động khi mở luồng xuất kho." />}
+        {!review.destination_ready && !review.progress?.fields.destination_warehouse_id && <Alert type="warning" showIcon message="Cần chọn kho nhận Việt Nam đang hoạt động khi mở luồng xuất kho." />}
         <Alert type="info" showIcon message="Lô hàng cần được kiểm tra điều kiện trước khi xác nhận xuất Kho Trung Quốc." />
       </>}
       {(batch.handedOverAt || batch.note || batch.dispatchNote) && <Descriptions bordered size="small" column={{ xs: 1, sm: 2 }}>

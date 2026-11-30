@@ -195,9 +195,9 @@ export const subscribeDrafts = (customerId, listener) => {
 
 const snapshotSignature = (items, requestNote) => JSON.stringify({ note: text(requestNote, 2000), items: items.map((item) => [item.local_item_id, item.updated_at, item.quantity]) });
 
-export const getOrCreateSubmission = (customerId, items, requestNote) => {
+export const getOrCreateSubmission = (customerId, items, requestNote, checkout) => {
   const key = customerKey(customerId, SUBMISSION_PREFIX);
-  const signature = snapshotSignature(items, requestNote);
+  const signature = JSON.stringify([snapshotSignature(items, requestNote), checkout ?? null]);
   try {
     const existing = JSON.parse(localStorage.getItem(key) || "null");
     if (existing?.signature === signature && existing?.idempotency_key) return existing;

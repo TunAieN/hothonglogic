@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { ManagementFilterPanel } from "../../shared/components/ManagementFilterPanel";
+import { countAppliedFilters } from "../../shared/components/filter-count";
 import type { Key } from "react";
 import { useDelete, useGetIdentity, useList, useUpdate } from "@refinedev/core";
 import {
@@ -217,6 +219,7 @@ export const CnBatchesPage = () => {
   const { data: identity } = useGetIdentity<User>();
   const canDispatch = hasPermission(identity, "cn_batches.dispatch");
   const canUpdateBatch = hasPermission(identity, "cn_batches.update");
+  const canPrepareDispatch = canDispatch || canUpdateBatch;
   const [filterForm] = Form.useForm<BatchFilters>();
   const [editForm] = Form.useForm<BatchEditFormValues>();
   const watchedEditingPackages = Form.useWatch("packages", editForm);
@@ -454,8 +457,8 @@ export const CnBatchesPage = () => {
     } catch (error) {
       const response = (error as { response?: { status?: number; errors?: { message?: string; extensions?: { code?: string } }[] } })?.response;
       const detail = response?.errors?.[0];
-      if (detail?.extensions?.code === "CN_PACKAGE_INVALID_INPUT" || detail?.extensions?.code === "CN_BATCH_FORBIDDEN") {
-        throw new Error(detail.message || "Dữ liệu lô chưa đủ điều kiện xuất.");
+      if (["CN_PACKAGE_INVALID_INPUT", "CN_BATCH_FORBIDDEN", "CN_BATCH_PROGRESS_CONFLICT"].includes(detail?.extensions?.code ?? "")) {
+        throw new Error(detail?.message || "Dữ liệu lô chưa đủ điều kiện xuất.");
       }
       if (response?.status === 403 || detail?.message === "Bạn không có quyền thực hiện thao tác này.") {
         throw new Error("Bạn không có quyền xuất lô.");
@@ -556,7 +559,7 @@ export const CnBatchesPage = () => {
               <Button type="text" aria-label="Xem chi tiết lô" icon={<EyeOutlined />} onClick={() => setDetailBatch(record)} />
             </Tooltip>
 
-            {canDispatch && record.status === "pending" ? (
+            {canPrepareDispatch && record.status === "pending" ? (
               <Tooltip title="Kiểm tra và xuất kho Trung Quốc">
                 <Button type="text" aria-label="Xuất kho Trung Quốc" icon={<SendOutlined />} onClick={() => setDispatchingBatch(record)} />
               </Tooltip>
@@ -627,7 +630,8 @@ export const CnBatchesPage = () => {
           <StatCard label="Hoàn tất" value={stats.completed} unit="lô" icon={<CheckCircleOutlined />} tone="green" />
         </StatsGrid>
       )}
-      <Card title="Bộ lọc tìm kiếm">
+      <ManagementFilterPanel activeFilterCount={countAppliedFilters(filters.batchCode, filters.receivingWarehouseName,
+        filters.status, filters.shippingType, filters.departedFrom ?? filters.departedTo)}>
         <Form<BatchFilters> form={filterForm} layout="vertical" onFinish={handleSearch}>
           <Row gutter={[16, 0]}>
             <Col xs={24} md={12} xl={8}>
@@ -670,7 +674,7 @@ export const CnBatchesPage = () => {
             </Button>
           </Space>
         </Form>
-      </Card>
+      </ManagementFilterPanel>
 
       <Card styles={{ body: { padding: "16px 20px" } }}>
         <Row gutter={[12, 12]} justify="space-between" align="middle">
@@ -736,7 +740,7 @@ export const CnBatchesPage = () => {
         )}
       </Card>
 
-      {detailBatch && <BatchDetailModal key={detailBatch.id} summary={detailBatch} canDispatch={canDispatch}
+      {detailBatch && <BatchDetailModal key={detailBatch.id} summary={detailBatch} canPrepareDispatch={canPrepareDispatch}
         onCancel={() => setDetailBatch(null)} onDispatch={(batch) => {
           setDetailBatch(null);
           setDispatchingBatch(batch);
@@ -1021,8 +1025,8 @@ export const CnBatchesPage = () => {
         </Space>
       </Modal>
 
-      {dispatchingBatch && canDispatch && <DispatchBatchModal key={dispatchingBatch.id}
-        batch={dispatchingBatch} loading={submittingDispatch} onCancel={() => setDispatchingBatch(null)}
+      {dispatchingBatch && canPrepareDispatch && <DispatchBatchModal key={dispatchingBatch.id}
+        batch={dispatchingBatch} loading={submittingDispatch} canDispatch={canDispatch} onCancel={() => setDispatchingBatch(null)}
         onSubmit={handleDispatchBatch} />}
     </Space>
   );

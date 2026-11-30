@@ -42,6 +42,8 @@ async function request(path, options = {}) {
 
 const json = (method, body = {}) => ({ method, body: JSON.stringify(body) });
 export const submitCustomerPurchaseRequest = (input) => request("purchase-requests", json("POST", input));
+export const getPurchaseCheckoutOptions = () => request("purchase-checkout/options");
+export const updatePurchaseCheckout = (orderId, input) => request(`orders/${orderId}/checkout`, json("PUT", input));
 export const getCustomerAddresses = () => request("addresses");
 export const createCustomerAddress = (input) => request("addresses", json("POST", input));
 export const updateCustomerAddress = (id, input) => request(`addresses/${encodeURIComponent(id)}`, json("PUT", input));
@@ -57,6 +59,8 @@ export const getCustomerWarehousePackage = (id) => request(`warehouse-packages/$
 export const searchCustomerTracking = (code, options = {}) => request(`tracking?${new URLSearchParams({ code })}`, options);
 export const getCustomerOrderShipments = (id) => request(`orders/${encodeURIComponent(id)}/shipments`);
 export const getCustomerOrder = (id) => request(`orders/${encodeURIComponent(id)}`);
+export const customerPurchaseEvidenceUrl = (orderId, evidenceId) =>
+  `${apiBase}/customer-portal/orders/${encodeURIComponent(orderId)}/purchase-evidence/${encodeURIComponent(evidenceId)}`;
 export const getProductLookupRequests = () => request("product-lookups");
 export const getProductLookupRequest = (id) => request(`product-lookups/${encodeURIComponent(id)}`);
 export const createProductLookupRequest = (url) => request("product-lookups", json("POST", { url }));
@@ -72,5 +76,12 @@ export const getCustomerPaymentIntent = (reference, options = {}) => request(`fi
 export const createVoucherSepayIntent = (voucherId, input) => request(`finance/payment-vouchers/${encodeURIComponent(voucherId)}/sepay-intents`, json("POST", input));
 export const payVoucherFromWallet = (voucherId, input) => request(`finance/payment-vouchers/${encodeURIComponent(voucherId)}/wallet-payments`, json("POST", input));
 export const payVouchersFromWallet = (input) => request("finance/payment-vouchers/wallet-checkout", json("POST", input));
+export const getVoucherCollection = (id) => request(`finance/payment-vouchers/${encodeURIComponent(id)}/collection`);
+export const updateVoucherCollection = (id, action, method, deliveryMethod) => {
+  const path = `finance/payment-vouchers/${encodeURIComponent(id)}/collection`;
+  if (action === "cancel") return request(path, json("DELETE", {}));
+  if (action === "receipt") return request(`${path}/receipt`, json("POST", {}));
+  return request(path, json("POST", { method, ...(deliveryMethod ? { delivery_method: deliveryMethod } : {}) }));
+};
 export const getCustomerPricing = () => request("pricing");
 export const estimateCustomerPricing = (input) => request("pricing/estimate", json("POST", input));

@@ -51,7 +51,7 @@
 }
 
 .controls button svg { width: 16px; }
-.controls button:hover:not(:disabled) { border-color: rgba(244, 81, 36, .38); color: var(--color-primary); background: var(--color-primary-light); transform: translateY(-1px); }
+.controls button:hover:not(:disabled) { border-color: rgba(11, 59, 117, .38); color: var(--color-primary); background: var(--color-primary-light); transform: translateY(-1px); }
 .controls button:disabled { cursor: not-allowed; opacity: .32; }
 
 .rail { position: relative; }
@@ -100,7 +100,7 @@
 }
 
 .item:hover {
-  border-color: rgba(244, 81, 36, .3);
+  border-color: rgba(11, 59, 117, .3);
   background: var(--color-primary-light);
   box-shadow: 0 8px 20px rgba(31, 38, 46, .05);
   transform: translateY(-1px);

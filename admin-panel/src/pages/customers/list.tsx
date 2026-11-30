@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ManagementFilterPanel } from "../../shared/components/ManagementFilterPanel";
+import { countAppliedTableFilters } from "../../shared/components/filter-count";
 import { DeleteButton, List, ShowButton, useTable } from "@refinedev/antd";
 import { Button, Card, Col, DatePicker, Form, Input, Row, Select, Space, Table, Tag, Typography } from "antd";
 import type { ColumnsType, TableProps } from "antd/es/table";
@@ -90,7 +92,7 @@ export const CustomerList = () => {
     const [filterForm] = Form.useForm<CustomerFilterValues>();
     const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
     const [editingCustomerId, setEditingCustomerId] = useState<string | null>(null);
-    const { tableProps, tableQuery, setFilters, setCurrentPage } = useTable<ICustomer>({
+    const { tableProps, tableQuery, filters: appliedFilters, setFilters, setCurrentPage } = useTable<ICustomer>({
         resource: "customers",
         syncWithLocation: true,
     });
@@ -332,7 +334,7 @@ export const CustomerList = () => {
                     </StatsGrid>
                 )}
 
-                <Card size="small">
+                <ManagementFilterPanel cardProps={{ size: "small" }} activeFilterCount={countAppliedTableFilters(appliedFilters, ["created_from", "created_to"])}>
                     <Form<CustomerFilterValues>
                         form={filterForm}
                         layout="vertical"
@@ -427,7 +429,7 @@ export const CustomerList = () => {
                             </Space>
                         </Form.Item>
                     </Form>
-                </Card>
+                </ManagementFilterPanel>
 
                 <Card>
                     {isInitialLoading ? (

@@ -15,7 +15,14 @@ const PACKAGE_FIELDS = `
   delivery_status
   received_at
   receipt { warehouse { id name address } }
-  cn_package { order { id order_code total_amount product_total_vnd deposit_percent deposit_amount_vnd deposit_paid_amount_vnd deposit_remaining_amount_vnd customer { id code name phone address province district ward } } }
+  cn_package { order {
+    id order_code total_amount product_total_vnd deposit_percent deposit_amount_vnd deposit_paid_amount_vnd deposit_remaining_amount_vnd
+    customer { id code name phone address province district ward }
+    deliveryRequest {
+      checkout_method checkout_version delivery_method delivery_note checkout_warehouse { id name address }
+      address { receiver_name receiver_phone country_code country_name province_code province_name district_code district_name ward_code ward_name address_line full_address }
+    }
+  } }
 `;
 
 const PAYMENT_ACCOUNT_FIELDS = `
@@ -83,7 +90,7 @@ const VOUCHER_FIELDS = `
   }
   items { id item_type description quantity unit_price amount reference_type reference_id created_at }
   deliveryRequest {
-    id delivery_method preferred_carrier delivery_note status shipping_task_id
+    id delivery_method preferred_carrier delivery_note status shipping_task_id checkout_method checkout_warehouse { id name address }
     address { id receiver_name receiver_phone province_code province_name district_code district_name ward_code ward_name address_line full_address }
     shipments { id carrier_code service_code carrier_order_id tracking_number shipping_fee cod_amount weight length width height status label_url }
   }
@@ -120,6 +127,11 @@ export const fetchEligiblePaymentPackages = async () => {
   const res = await requestGraphql<{ eligiblePaymentPackages: { data: EligiblePaymentPackage[] } }, { page: number; first: number }>(query, { page: 1, first: 200 });
   return res.eligiblePaymentPackages.data;
 };
+
+export const notifyPickupWarehouseChange = (packageIds: string[]) => requestGraphql<{ notifyPickupWarehouseChange: boolean }, { packageIds: string[] }>(
+  "mutation NotifyPickupWarehouseChange($packageIds: [ID!]!) { notifyPickupWarehouseChange(package_ids: $packageIds) }",
+  { packageIds },
+);
 
 export const fetchDefaultPaymentAccount = async () => {
   const query = `
@@ -203,6 +215,9 @@ export const previewPaymentVoucher = async (packageIds: string[], surcharges: Vo
         product_total
         weight_shipping_total
         delivery_fee_total
+        china_domestic_shipping_total
+        china_domestic_shipping_pending
+        china_domestic_shipping_items { purchase_id purchase_code amount_cny refund_cny exchange_rate amount_vnd }
         additional_charge_total
         gross_total
         deposit_applied
@@ -223,6 +238,7 @@ export const previewPaymentVoucher = async (packageIds: string[], surcharges: Vo
 
 export const createPaymentVoucher = async (input: {
   package_ids: string[];
+  checkout_revisions?: string[];
   request_uuid: string;
   vn_warehouse_id?: string;
   delivery_method: "pickup_at_warehouse" | "delivery";
@@ -258,19 +274,23 @@ export const createPaymentVoucher = async (input: {
   return res.createPaymentVoucher;
 };
 
-export const fetchPaymentVouchers = async (status?: string) => {
+export const fetchPaymentVouchers = async (status?: string, customerId?: string) => {
   const query = `
     query PaymentVouchers($page: Int!, $first: Int!, $filter: PaymentVoucherFilterInput) {
       paymentVouchers(page: $page, first: $first, filter: $filter) {
-        data { id voucher_code voucher_type status total_amount paid_amount remaining_amount created_at customer { id name phone } creator { id name } }
+        data {
+          id voucher_code voucher_type status total_amount paid_amount remaining_amount created_at
+          customer { id name phone } creator { id name }
+          ${customerId ? "transactions { id transaction_code amount payment_method bank_transaction_code received_at status }" : ""}
+        }
         paginatorInfo { total }
       }
     }
   `;
-  const res = await requestGraphql<{ paymentVouchers: { data: PaymentVoucher[] } }, { page: number; first: number; filter?: { status: string } }>(query, {
+  const res = await requestGraphql<{ paymentVouchers: { data: PaymentVoucher[] } }, { page: number; first: number; filter?: { status?: string; customer_id?: string } }>(query, {
     page: 1,
     first: 100,
-    ...(status ? { filter: { status } } : {}),
+    ...((status || customerId) ? { filter: { status, customer_id: customerId } } : {}),
   });
   return res.paymentVouchers.data;
 };

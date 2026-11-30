@@ -1,0 +1,84 @@
+.vn-item-inspection-modal {
+  --inspection-navy: #102b50;
+  --inspection-blue: #1755ad;
+  --inspection-border: #dfe8f4;
+}
+
+.vn-item-inspection-modal .ant-modal-container,
+.vn-item-inspection-modal .ant-modal-content {
+  display: flex;
+  flex-direction: column;
+  max-height: 87vh;
+  max-height: 87dvh;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 15px;
+  box-shadow: 0 20px 48px rgb(15 35 65 / 22%);
+}
+
+.vn-item-inspection-modal .ant-modal-header,
+.vn-item-inspection-modal .ant-modal-footer {
+  flex: none;
+  margin: 0;
+  padding: 14px 18px;
+}
+
+.vn-item-inspection-modal .ant-modal-header {
+  padding: 17px 52px 17px 23px;
+  background: var(--inspection-navy);
+}
+
+.vn-item-inspection-modal .ant-modal-close { color: #fff; }
+.vn-item-inspection-modal .ant-modal-close:hover { background: rgb(255 255 255 / 15%); color: #fff; }
+.vn-item-inspection-heading { display: flex; align-items: center; gap: 14px; color: #fff; }
+.vn-item-inspection-heading__icon { flex: none; padding-inline-end: 14px; border-inline-end: 1px solid rgb(255 255 255 / 55%); font-size: 29px; }
+.vn-item-inspection-heading__title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: clamp(17px, 2.25vw, 23px); }
+
+.vn-item-inspection-modal .ant-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 16px 18px;
+  overflow: hidden auto;
+}
+
+.vn-item-inspection-modal :is(.ant-modal-body, .ant-table-content) {
+  scrollbar-width: thin;
+  scrollbar-color: #aec1dd transparent;
+}
+.vn-item-inspection-modal :is(.ant-modal-body, .ant-table-content)::-webkit-scrollbar { width: 4px; height: 4px; }
+.vn-item-inspection-modal :is(.ant-modal-body, .ant-table-content)::-webkit-scrollbar-thumb { border-radius: 5px; background: #aec1dd; }
+
+.vn-item-inspection-guide.ant-alert {
+  margin-bottom: 16px;
+  padding: 14px 16px;
+  border-color: #bed8fa;
+  border-radius: 10px;
+  background: #eaf2ff;
+}
+.vn-item-inspection-guide .ant-alert-title { color: var(--inspection-navy); font-weight: 700; }
+.vn-item-inspection-guide .ant-alert-description { color: #304966; }
+.vn-item-inspection-table .ant-table { border: 1px solid var(--inspection-border); border-radius: 10px; overflow: hidden; }
+.vn-item-inspection-table .ant-table-thead > tr > th { background: #edf3fb; color: var(--inspection-navy); white-space: nowrap; }
+.vn-item-inspection-table .ant-table-cell { vertical-align: middle; }
+.vn-item-inspection-table .ant-table-tbody > tr:last-child > td { border-bottom: 0; }
+.vn-item-inspection-table .ant-form-item { margin: 0; }
+.vn-item-inspection-table :is(.ant-select, .ant-input-number, .ant-input) { width: 100%; }
+.vn-item-inspection-product { display: grid; grid-template-columns: 37px minmax(0, 1fr); align-items: center; gap: 10px; }
+.vn-item-inspection-product__placeholder { display: grid; place-items: center; width: 37px; height: 37px; border-radius: 8px; background: #edf2f7; color: #718399; font-size: 18px; }
+.vn-item-inspection-product__name { display: -webkit-box; min-width: 0; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.vn-item-inspection-variant { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vn-item-inspection-table [tabindex="0"]:focus-visible { outline: 2px solid var(--inspection-blue); outline-offset: 2px; border-radius: 3px; }
+
+.vn-item-inspection-modal .ant-modal-footer { border-top: 1px solid var(--inspection-border); background: #fff; }
+.vn-item-inspection-actions { justify-content: flex-end; max-width: 100%; }
+.vn-item-inspection-actions .ant-btn { height: auto; min-height: 36px; white-space: normal; }
+.vn-item-inspection-actions .ant-btn-primary:not(:disabled) { background: var(--inspection-blue); }
+.vn-item-inspection-actions .ant-btn-primary:not(:disabled):hover { background: var(--inspection-navy); }
+
+@media (max-width: 600px) {
+  .vn-item-inspection-modal .ant-modal-header { padding: 12px 37px 12px 10px; }
+  .vn-item-inspection-modal .ant-modal-body, .vn-item-inspection-modal .ant-modal-footer { padding: 10px; }
+  .vn-item-inspection-heading { gap: 8px; }
+  .vn-item-inspection-heading__icon { font-size: 22px; padding-inline-end: 8px; }
+  .vn-item-inspection-guide.ant-alert { padding: 10px; }
+}

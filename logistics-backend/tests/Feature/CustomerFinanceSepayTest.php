@@ -110,6 +110,13 @@ class CustomerFinanceSepayTest extends TestCase
         $this->postJson('/customer-portal/finance/payment-vouchers/wallet-checkout', $payload)
             ->assertOk()->assertJsonCount(2, 'intents');
         $this->assertSame(3, CustomerBalanceLedger::query()->where('customer_id', $this->account->customer_id)->count());
+        foreach ($vouchers as $voucher) {
+            $transaction = $voucher->transactions()->sole();
+            $this->assertDatabaseHas('audit_logs', [
+                'entity_type' => 'PaymentTransaction', 'entity_id' => $transaction->id,
+                'action' => 'confirm_customer_payment_transaction', 'user_id' => null,
+            ]);
+        }
     }
 
     public function test_valid_signed_incoming_webhook_credits_once_and_duplicate_is_idempotent(): void

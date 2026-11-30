@@ -74,6 +74,7 @@ class CnBatch extends Model
         'arrived_at' => 'datetime',
         'handed_over_at' => 'datetime',
         'dispatch_snapshot' => 'array',
+        'dispatch_progress' => 'array',
     ];
 
     public function warehouse()

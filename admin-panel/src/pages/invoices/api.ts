@@ -209,13 +209,13 @@ export const mapBackendInvoice = (invoice: BackendInvoice): Invoice => {
       amount: Number(transaction.amount ?? 0),
       transaction_code: transaction.bank_transaction_code ?? transaction.transaction_code,
       status: transaction.status === "confirmed" ? "success" : transaction.status === "cancelled" ? "failed" : "pending",
-      confirmed_by: transaction.confirmed_by ?? null,
+      confirmed_by: invoice.confirmer?.id === transaction.confirmed_by ? invoice.confirmer?.name ?? null : transaction.confirmed_by ?? null,
     })),
     activities: [
       {
         id: `${invoice.id}-created`,
         title: "Hóa đơn được tạo",
-        actor: invoice.issuer?.name ?? "Hệ thống",
+        actor: invoice.creator?.name ?? invoice.issuer?.name ?? "Hệ thống",
         occurred_at: invoice.created_at ?? issuedAt,
         tone: "blue",
       },

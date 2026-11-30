@@ -1,21 +1,86 @@
-import { Layers3, PackageCheck, ShieldCheck, ShoppingCart, Truck, Zap } from "lucide-react";
-import ImageSlot from "../ui/ImageSlot.jsx";
+import { ArrowLeft, Bell, ClipboardList, Layers3, PackageCheck, ShieldCheck, Truck } from "lucide-react";
 import styles from "./LoginPage.module.css";
 
-const serviceBenefits = [
-  { icon: ShoppingCart, title: "Đặt hàng thuận tiện", description: "Hỗ trợ yêu cầu nhập hàng từ nhiều nguồn." },
-  { icon: Layers3, title: "Quản lý đơn minh bạch", description: "Theo dõi trạng thái và quá trình xử lý đơn hàng." },
-  { icon: Truck, title: "Quản lý vận chuyển", description: "Theo dõi hành trình hàng hóa Trung Quốc – Việt Nam." },
-  { icon: ShieldCheck, title: "Hỗ trợ khách hàng", description: "Tiếp nhận yêu cầu trong quá trình sử dụng." },
-];
+const warehousePhoto = {
+  src: "/images/solutions/china-warehouse.jpg",
+  alt: "Ảnh minh họa lối đi giữa các kệ hàng trong kho",
+};
 
-const trustItems = [
-  { icon: ShieldCheck, title: "An toàn & bảo mật", description: "Chỉ xử lý qua kết nối chính thức" },
-  { icon: Zap, title: "Quản lý thuận tiện", description: "Thông tin tập trung trên cùng hệ thống" },
-  { icon: Layers3, title: "Minh bạch thông tin", description: "Đối chiếu theo dữ liệu từng đơn" },
-  { icon: PackageCheck, title: "Hỗ trợ khách hàng", description: "Tiếp nhận yêu cầu khi cần thiết" },
-];
+const login = {
+  badge: "Chào mừng trở lại",
+  title: "Tiếp nối hành trình nhập hàng của bạn",
+  description: "Truy cập tài khoản để quản lý đơn hàng, theo dõi vận chuyển và sử dụng các tiện ích hiện có.",
+  benefits: [
+    [PackageCheck, "Quản lý thông tin đơn hàng tập trung"],
+    [Truck, "Theo dõi hành trình vận chuyển"],
+    [Bell, "Tiếp nhận thông báo trạng thái đơn hàng"],
+  ],
+  photo: warehousePhoto,
+};
 
-export default function AuthLayout({ children }) {
-  return <main className={styles.page}><section className={styles.authSection}><div className={`container ${styles.authCard}`}><div className={styles.intro}><span className={styles.eyebrow}><PackageCheck size={17}/> Nền tảng nhập hàng Trung Quốc</span><h1>Nhập hàng Trung Quốc <span>đơn giản và hiệu quả</span></h1><p>Đặt hàng, quản lý đơn, vận chuyển và thanh toán tập trung trên cùng một hệ thống.</p><div className={styles.benefitList}>{serviceBenefits.map(({ icon: Icon, title, description }) => <div className={styles.benefit} key={title}><span><Icon/></span><div><strong>{title}</strong><small>{description}</small></div></div>)}</div><div className={styles.visual}><ImageSlot label="Ảnh minh họa nhập hàng và logistics"/></div></div>{children}</div></section><section className={styles.trustSection} aria-label="Lợi ích của VietTrung Order"><div className={`container ${styles.trustGrid}`}>{trustItems.map(({ icon: Icon, title, description }) => <div key={title}><Icon/><span><strong>{title}</strong><small>{description}</small></span></div>)}</div></section></main>;
+const panels = {
+  login,
+  register: {
+    badge: "Bắt đầu cùng VietTrung Order",
+    title: "Từ nguồn hàng đến cơ hội kinh doanh",
+    description: "Tạo tài khoản và chuẩn bị những thông tin cần thiết cho yêu cầu nhập hàng đầu tiên.",
+    benefits: [
+      [ClipboardList, "Bắt đầu tạo yêu cầu mua hàng"],
+      [Layers3, "Quản lý thông tin trên cùng hệ thống"],
+      [PackageCheck, "Theo dõi và đối chiếu quá trình xử lý"],
+    ],
+    photo: { src: "/images/cargo-port.jpg", alt: "Ảnh minh họa cảng hàng hóa với cần cẩu và container" },
+  },
+  recovery: {
+    ...login,
+    badge: "Hỗ trợ tài khoản",
+    title: "Lấy lại quyền truy cập, tiếp tục hành trình",
+    description: "Sử dụng email đã đăng ký để nhận hướng dẫn khôi phục tài khoản của bạn.",
+    benefits: [],
+  },
+  reset: {
+    ...login,
+    badge: "Bảo vệ tài khoản",
+    title: "Một mật khẩu mới cho khởi đầu an tâm",
+    description: "Chọn mật khẩu riêng cho tài khoản và lưu ở nơi an toàn để sử dụng trong lần đăng nhập tiếp theo.",
+    benefits: [],
+  },
+};
+
+function AuthHeader() {
+  return (
+    <header className={styles.brandHeader}>
+      <a className={styles.brand} href="/" aria-label="VietTrung Order – Trang chủ">
+        <span className={styles.mark} aria-hidden="true">V</span>
+        <span><strong>VietTrung Order</strong><small>ĐẶT HÀNG &amp; VẬN CHUYỂN</small></span>
+      </a>
+      <a className={styles.homeLink} href="/"><ArrowLeft size={18} aria-hidden="true" /> Quay lại trang chủ</a>
+    </header>
+  );
+}
+
+export default function AuthLayout({ children, mode = "login" }) {
+  const { badge, title, description, benefits, photo } = panels[mode];
+  return (
+    <div className={mode === "register" ? `${styles.page} ${styles.registerPage}` : styles.page}>
+      <div className={styles.shell}>
+        <AuthHeader />
+        <main className={styles.authCard} aria-labelledby="auth-title">
+          <div className={styles.formArea}>{children}</div>
+          <aside className={styles.intro} aria-labelledby="auth-brand-title">
+            <div className={styles.introCopy}>
+              <span className={styles.eyebrow}>{badge}</span>
+              <h2 id="auth-brand-title">{title}</h2>
+              <p>{description}</p>
+              {benefits.length > 0 && <ul className={styles.benefits}>
+                {benefits.map(([Icon, label]) => <li key={label}><Icon size={21} aria-hidden="true" />{label}</li>)}
+              </ul>}
+              <small className={styles.security}><ShieldCheck size={17} aria-hidden="true" /> Giữ thông tin đăng nhập cho riêng bạn. Không chia sẻ mật khẩu hoặc mã đặt lại với người khác.</small>
+            </div>
+            <img className={styles.visual} src={photo.src} alt={photo.alt} decoding="async" />
+          </aside>
+        </main>
+      </div>
+    </div>
+  );
 }

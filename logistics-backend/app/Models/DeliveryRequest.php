@@ -25,6 +25,23 @@ class DeliveryRequest extends Model
 
     protected $fillable = ['customer_id', 'payment_voucher_id', 'order_id', 'shipping_task_id', 'delivery_method', 'preferred_carrier', 'delivery_note', 'status', 'created_by'];
 
+    protected $casts = ['checkout_selection' => 'array'];
+
+    public function getCheckoutMethodAttribute(): ?string
+    {
+        return $this->checkout_selection['collection_method'] ?? null;
+    }
+
+    public function getCheckoutWarehouseAttribute(): ?array
+    {
+        return $this->checkout_selection['warehouse'] ?? null;
+    }
+
+    public function getCheckoutVersionAttribute(): ?int
+    {
+        return $this->checkout_selection['version'] ?? null;
+    }
+
     public function customer()
     {
         return $this->belongsTo(Customer::class);

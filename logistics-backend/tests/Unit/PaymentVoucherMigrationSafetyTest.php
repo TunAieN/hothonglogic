@@ -135,7 +135,8 @@ class PaymentVoucherMigrationSafetyTest extends TestCase
     {
         $root = dirname(__DIR__, 2);
         $shipping = file_get_contents($root.'/app/Services/Shipping/ShippingTaskService.php')
-            .file_get_contents($root.'/app/Services/Shipping/ShippingTaskGhnPreviewService.php');
+            .file_get_contents($root.'/app/Services/Shipping/ShippingTaskGhnPreviewService.php')
+            .file_get_contents($root.'/app/Services/Shipping/DispatchEligibilityService.php');
 
         $this->assertStringNotContainsString("where('remaining_amount'", $shipping);
         $this->assertStringContainsString("whereColumn('paid_amount', '>=', 'total_amount')", $shipping);

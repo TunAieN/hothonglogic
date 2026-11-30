@@ -3,6 +3,8 @@
 namespace App\GraphQL\Resolvers;
 
 use App\Services\Shipping\GhnService;
+use GraphQL\Error\UserError;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class GhnResolver
 {
@@ -10,21 +12,38 @@ class GhnResolver
 
     public function provinces(): array
     {
-        return $this->service->provinces();
+        return $this->resolve($this->service->provinces(...));
     }
 
     public function districts($_, array $args): array
     {
-        return $this->service->districts((int) $args['province_id']);
+        return $this->resolve(fn () => $this->service->districts((int) $args['province_id']));
     }
 
     public function wards($_, array $args): array
     {
-        return $this->service->wards((int) $args['district_id']);
+        return $this->resolve(fn () => $this->service->wards((int) $args['district_id']));
     }
 
     public function quote($_, array $args): array
     {
-        return $this->service->quote($args['input'] ?? []);
+        return $this->resolve(fn () => $this->service->quote($args['input'] ?? []));
+    }
+
+    private function resolve(callable $operation): array
+    {
+        try {
+            return $operation();
+        } catch (HttpException $error) {
+            $message = match ($error->getStatusCode()) {
+                403, 503 => 'Kết nối GHN chưa được cấu hình hoặc chưa được cấp quyền. Vui lòng liên hệ quản trị.',
+                504 => 'Không thể kết nối GHN. Vui lòng thử lại.',
+                502 => 'GHN chưa trả dữ liệu hợp lệ. Vui lòng thử lại.',
+                422 => str_starts_with($error->getMessage(), 'GHN:')
+                    ? 'GHN từ chối dữ liệu. Vui lòng kiểm tra địa chỉ và thử lại.' : $error->getMessage(),
+                default => 'Không thể thực hiện yêu cầu GHN. Vui lòng thử lại.',
+            };
+            throw new UserError($message);
+        }
     }
 }

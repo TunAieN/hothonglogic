@@ -1,18 +1,22 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Link, useNavigate } from "react-router";
+import dayjs from "dayjs";
+import { Link, useLocation, useNavigate } from "react-router";
 import { formatCny, formatVnd, resolveLegacyCnyTotal, toNumber } from "../../shared/utils/currency";
-import { Show } from "@refinedev/antd";
 import { useGetIdentity, useShow } from "@refinedev/core";
 import {
     Avatar,
     Breadcrumb,
     Button,
     Card,
+    Collapse,
+    DatePicker,
     Dropdown,
     Empty,
+    Grid,
     Input,
     Modal,
     Select,
+    Skeleton,
     message,
     Space,
     Table,
@@ -24,7 +28,7 @@ import type { ColumnsType } from "antd/es/table";
 import {
     CalendarOutlined,
     ClockCircleOutlined,
-    DollarOutlined,
+    CrownOutlined,
     EditOutlined,
     EnvironmentOutlined,
     FileTextOutlined,
@@ -34,6 +38,8 @@ import {
     MoreOutlined,
     PhoneOutlined,
     RiseOutlined,
+    SafetyCertificateOutlined,
+    SearchOutlined,
     ShoppingOutlined,
     StarFilled,
     TeamOutlined,
@@ -42,8 +48,13 @@ import {
 } from "@ant-design/icons";
 import type { Customer as ICustomer, CustomerStatus, OrderSummary } from "../../shared/types";
 import { CustomerFormModal } from "./components/CustomerFormModal";
+import { CustomerPaymentPolicy } from "./components/CustomerPaymentPolicy";
 import { client, syncGraphqlAuthToken } from "../../providers/graphqlClient";
 import { hasPermission } from "../../shared/auth/permissions";
+import { DetailMetric } from "../../components/admin-detail/DetailMetric";
+import { CustomerVoucherHistory } from "./components/CustomerVoucherHistory";
+import { fetchCustomerAddresses, fetchPaymentVouchers, getPaymentErrorMessage } from "../payment-vouchers/api";
+import type { CustomerAddress, PaymentVoucher } from "../payment-vouchers/types";
 import type { User } from "../../shared/types";
 import "./customer-show.css";
 
@@ -60,6 +71,7 @@ interface PurchaseHistoryItem {
     totalCny: number;
     isExchangeRateLocked: boolean;
     paidAmount: number;
+    paidAt?: string | null;
     debtAmount: number;
     depositAmount: number;
     depositStatus?: string | null;
@@ -75,14 +87,6 @@ interface CustomerSummary {
     successfulOrders: number;
     complaintOrders: number;
     lastPurchaseDate?: string;
-}
-
-interface MetricCardProps {
-    label: string;
-    value: string;
-    helper: string;
-    icon: ReactNode;
-    tone: "blue" | "green" | "purple";
 }
 
 interface InfoRowProps {
@@ -207,6 +211,7 @@ const mapOrders = (orders?: OrderSummary[]): PurchaseHistoryItem[] => {
         totalCny: resolveLegacyCnyTotal(order),
         isExchangeRateLocked: Boolean(order.exchange_rate_locked_at),
         paidAmount: getOrderPaidAmount(order),
+        paidAt: order.deposit_paid_at,
         debtAmount: getOrderDebtAmount(order),
         depositAmount: toNumber(order.deposit_amount_vnd),
         depositStatus: order.deposit_status,
@@ -268,19 +273,6 @@ const getStatusTag = (status?: string | null) => {
     return <Tag color={meta?.color ?? "default"}>{meta?.label ?? safeText(status, "Khác")}</Tag>;
 };
 
-const MetricCard = ({ label, value, helper, icon, tone }: MetricCardProps) => (
-    <Card className={`customer-metric-card customer-metric-card--${tone}`}>
-        <div className="customer-metric-card__content">
-            <span className="customer-metric-card__icon">{icon}</span>
-            <div>
-                <Text className="customer-muted">{label}</Text>
-                <div className="customer-metric-card__value">{value}</div>
-                <Text className="customer-muted customer-small-text">{helper}</Text>
-            </div>
-        </div>
-    </Card>
-);
-
 const InfoRow = ({ icon, label, value }: InfoRowProps) => (
     <div className="customer-info-row">
         {icon ? <span className="customer-info-row__icon">{icon}</span> : null}
@@ -304,7 +296,7 @@ const EmptyData = ({ description }: { description: string }) => (
     <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={description} />
 );
 
-const CustomerProfileCard = ({ customer }: { customer: ICustomer }) => {
+const CustomerProfileCard = ({ customer, lifetimeValue, defaultAddress }: { customer: ICustomer; lifetimeValue: string; defaultAddress?: CustomerAddress }) => {
     const statusMeta = customerStatusMeta[customer.status] ?? { color: "default", label: safeText(customer.status) };
     const fullAddress = formatFullAddress(customer);
     const location = formatCustomerLocation(customer);
@@ -316,7 +308,7 @@ const CustomerProfileCard = ({ customer }: { customer: ICustomer }) => {
                     alt={customer.name}
                     className="customer-profile-card__avatar"
                     icon={<UserOutlined />}
-                    size={92}
+                    size={74}
                     src={customer.avatar}
                 />
                 <Title level={4} className="customer-profile-card__name">
@@ -339,61 +331,78 @@ const CustomerProfileCard = ({ customer }: { customer: ICustomer }) => {
                     label="Số điện thoại"
                     value={customer.phone ? <a href={`tel:${customer.phone}`}>{customer.phone}</a> : EMPTY_VALUE}
                 />
-                <InfoRow icon={<HomeOutlined />} label="Địa chỉ" value={safeText(fullAddress)} />
-                <InfoRow icon={<EnvironmentOutlined />} label="Tỉnh/thành, quận/huyện, phường/xã" value={safeText(location)} />
+                <InfoRow icon={<HomeOutlined />} label={fullAddress ? "Địa chỉ hồ sơ" : "Địa chỉ giao mặc định"} value={safeText(fullAddress || defaultAddress?.full_address)} />
+                {location && <InfoRow icon={<EnvironmentOutlined />} label="Tỉnh/thành, quận/huyện, phường/xã" value={location} />}
                 <InfoRow icon={<CalendarOutlined />} label="Tham gia" value={formatDate(customer.created_at)} />
                 <InfoRow icon={<StarFilled />} label="Nguồn khách hàng" value={EMPTY_VALUE} />
                 <InfoRow icon={<TeamOutlined />} label="Nhân viên phụ trách" value={UNASSIGNED_LABEL} />
             </div>
+            <div className="customer-profile-value"><WalletOutlined /><div>Giá trị trọn đời (LTV)<strong>{lifetimeValue}</strong></div></div>
         </Card>
     );
 };
 
-const CustomerValueCard = ({ summary }: { summary: CustomerSummary }) => (
-    <Card className="customer-value-card">
-        <div className="customer-card-title customer-card-title--blue">
-            <WalletOutlined />
-            <span>Giá trị trọn đời (LTV)</span>
-        </div>
-        <div className="customer-value-card__amount">{formatVnd(summary.totalSpent)}</div>
-        <Text className="customer-muted">Tổng chi tiêu tích lũy</Text>
-        <div className="customer-divider" />
+const CustomerDebtCard = ({ summary, onOpen }: { summary: CustomerSummary; onOpen: () => void }) => (
+    <Card className="customer-side-card" title={<><WalletOutlined />Công nợ</>}>
         <SimpleRow
-            label="Công nợ hiện tại"
+            label="Cọc còn phải thu"
             value={formatVnd(summary.totalDebt)}
             accent={summary.totalDebt > 0 ? "danger" : "success"}
         />
-        <Text className="customer-muted customer-small-text">
-            {summary.totalDebt > 0 ? "Còn công nợ cần theo dõi" : "Không có công nợ"}
-        </Text>
+        <Button type="link" onClick={onOpen}>{summary.totalDebt > 0 ? "Xem công nợ cần theo dõi" : "Xem chi tiết công nợ"}</Button>
     </Card>
 );
 
-const OrderHistoryCard = ({ orders }: { orders: PurchaseHistoryItem[] }) => {
+const OrderHistoryCard = ({ customerId, orders, activeTab, onTabChange, canReadVouchers, canReadPolicy }: {
+    customerId: string; orders: PurchaseHistoryItem[]; activeTab: string; onTabChange: (tab: string) => void; canReadVouchers: boolean; canReadPolicy: boolean;
+}) => {
     const navigate = useNavigate();
+    const [search, setSearch] = useState("");
+    const [status, setStatus] = useState<string>();
+    const [dates, setDates] = useState<[dayjs.Dayjs | null, dayjs.Dayjs | null] | null>(null);
+    const [page, setPage] = useState(1);
+    const [vouchers, setVouchers] = useState<PaymentVoucher[]>();
+    const [voucherError, setVoucherError] = useState<string>();
+    const shouldLoadVouchers = canReadVouchers && (activeTab === "payments" || activeTab === "debt") && !vouchers && !voucherError;
+    useEffect(() => {
+        if (!shouldLoadVouchers) return;
+        let active = true;
+        void fetchPaymentVouchers(undefined, customerId)
+            .then((result) => { if (active) setVouchers(result); })
+            .catch((error) => { if (active) setVoucherError(getPaymentErrorMessage(error)); });
+        return () => { active = false; };
+    }, [customerId, shouldLoadVouchers]);
     const debtRows = orders.filter((order) => order.debtAmount > 0 || order.depositAmount > 0 || order.paidAmount > 0);
     const complaintRows = orders.filter((order) => order.status === "complaint");
+    const deposits = orders.filter((order) => order.paidAmount > 0);
+    const statuses = [...new Set(orders.map((order) => order.status))];
+    const filteredOrders = orders.filter((order) =>
+        order.orderCode.toLowerCase().includes(search.trim().toLowerCase()) &&
+        (!status || order.status === status) &&
+        (!dates?.[0] || !dayjs(order.orderDate).isBefore(dates[0], "day")) &&
+        (!dates?.[1] || !dayjs(order.orderDate).isAfter(dates[1], "day")));
 
     const columns: ColumnsType<PurchaseHistoryItem> = [
+        { title: "#", width: 35, render: (_, __, index) => (page - 1) * 5 + index + 1 },
         {
             title: "Mã đơn hàng",
             dataIndex: "orderCode",
             key: "orderCode",
-            width: 180,
+            width: 174,
             render: (value: string, order) => <Link to={`/orders/show/${order.id}`}>{value}</Link>,
         },
         {
             title: "Ngày đặt",
             dataIndex: "orderDate",
             key: "orderDate",
-            width: 140,
+            width: 120,
             render: (value: string) => <Text>{formatDateTime(value)}</Text>,
         },
         {
             title: "Trạng thái",
             dataIndex: "status",
             key: "status",
-            width: 150,
+            width: 114,
             render: (value: string) => getStatusTag(value),
         },
         {
@@ -401,7 +410,7 @@ const OrderHistoryCard = ({ orders }: { orders: PurchaseHistoryItem[] }) => {
             dataIndex: "totalAmount",
             key: "totalAmount",
             align: "right",
-            width: 170,
+            width: 118,
             render: (_value: number, order) => order.isExchangeRateLocked ? (
                 <Space direction="vertical" size={0} align="end">
                     <Text strong>{formatVnd(order.totalAmount)}</Text>
@@ -415,26 +424,10 @@ const OrderHistoryCard = ({ orders }: { orders: PurchaseHistoryItem[] }) => {
             ),
         },
         {
-            title: "Đã thanh toán",
-            dataIndex: "paidAmount",
-            key: "paidAmount",
-            align: "right",
-            width: 150,
-            render: (value: number) => <Text type={value > 0 ? "success" : "secondary"}>{formatVnd(value)}</Text>,
-        },
-        {
-            title: "Công nợ",
-            dataIndex: "debtAmount",
-            key: "debtAmount",
-            align: "right",
-            width: 140,
-            render: (value: number) => <Text type={value > 0 ? "danger" : "secondary"}>{formatVnd(value)}</Text>,
-        },
-        {
             title: "Thao tác",
             key: "actions",
             align: "center",
-            width: 92,
+            width: 70,
             render: (_, order) => (
                 <Dropdown
                     trigger={["click"]}
@@ -459,22 +452,30 @@ const OrderHistoryCard = ({ orders }: { orders: PurchaseHistoryItem[] }) => {
     ];
 
     return (
-        <Card className="customer-history-card">
+        <Card id="customer-history" className="customer-history-card">
             <Tabs
                 className="customer-tabs"
+                activeKey={activeTab}
+                onChange={onTabChange}
                 items={[
                     {
                         key: "orders",
-                        label: "Lịch sử mua hàng",
+                        label: <><ShoppingOutlined /> Lịch sử mua hàng</>,
                         children: (
                             <>
+                                <div className="customer-order-filters">
+                                    <Input aria-label="Tìm mã đơn hàng" prefix={<SearchOutlined />} placeholder="Tìm mã đơn hàng…" allowClear value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} />
+                                    <Select aria-label="Lọc trạng thái đơn" placeholder="Tất cả trạng thái" allowClear value={status} options={statuses.map((value) => ({ value, label: orderStatusMeta[value]?.label ?? value }))} onChange={(value) => { setStatus(value); setPage(1); }} />
+                                    <DatePicker.RangePicker format="DD/MM/YYYY" value={dates} placeholder={["Từ ngày", "Đến ngày"]} onChange={(value) => { setDates(value); setPage(1); }} />
+                                </div>
                                 <Table<PurchaseHistoryItem>
+                                    size="small"
                                     columns={columns}
-                                    dataSource={orders}
-                                    pagination={false}
+                                    dataSource={filteredOrders}
+                                    pagination={{ current: page, pageSize: 5, size: "small", onChange: setPage, showSizeChanger: false, showTotal: (total, range) => `${range[0]}–${range[1]} / ${total} đơn` }}
                                     rowKey="id"
                                     locale={{ emptyText: <EmptyData description="Khách hàng chưa có đơn hàng" /> }}
-                                    scroll={{ x: 980 }}
+                                    scroll={{ x: 630 }}
                                 />
                                 <div className="customer-table-footer">
                                     <Button type="link" onClick={() => navigate("/orders")}>Xem tất cả đơn hàng</Button>
@@ -484,28 +485,49 @@ const OrderHistoryCard = ({ orders }: { orders: PurchaseHistoryItem[] }) => {
                     },
                     {
                         key: "payments",
-                        label: "Giao dịch & Thanh toán",
-                        children: <EmptyData description="Backend chưa cung cấp dữ liệu giao dịch thanh toán cho khách hàng này" />,
+                        label: <><WalletOutlined /> Giao dịch & Thanh toán</>,
+                        children: canReadVouchers ? <CustomerVoucherHistory vouchers={vouchers} error={voucherError} /> : deposits.length ? <Table<PurchaseHistoryItem> size="small" rowKey="id" scroll={{ x: 510 }} dataSource={deposits}
+                            pagination={{ pageSize: 5, hideOnSinglePage: true }} columns={[
+                                debtColumns[0],
+                                { title: "Ngày thanh toán cọc", dataIndex: "paidAt", render: (value?: string) => formatDateTime(value) },
+                                { title: "Đã thanh toán cọc", dataIndex: "paidAmount", align: "right", render: (value: number) => formatVnd(value) },
+                                debtColumns[5],
+                            ]} /> : <EmptyData description="Chưa có dữ liệu thanh toán cọc" />,
                     },
                     {
                         key: "debt",
-                        label: "Công nợ",
-                        children: debtRows.length ? (
+                        label: <><FileTextOutlined /> Công nợ</>,
+                        children: <>
+                            {canReadPolicy && <a className="customer-policy-link" href="#payment-policy">Xem hạn mức trả sau và chính sách COD</a>}
+                            {debtRows.length ? (
                             <Table<PurchaseHistoryItem>
+                                size="small"
                                 columns={debtColumns}
                                 dataSource={debtRows}
                                 pagination={false}
                                 rowKey="id"
                                 scroll={{ x: 780 }}
                             />
-                        ) : <EmptyData description="Không có công nợ từ dữ liệu hiện có" />,
+                            ) : <EmptyData description="Không có khoản cọc phải theo dõi" />}
+                            {canReadVouchers && !!vouchers?.some((voucher) => voucher.voucher_type !== "deposit" && voucher.remaining_amount > 0 && voucher.status !== "cancelled") && <>
+                                <Title level={5}>Phiếu còn phải thu</Title>
+                                <Table<PaymentVoucher> size="small" rowKey="id" scroll={{ x: 480 }} pagination={{ pageSize: 5, hideOnSinglePage: true }}
+                                    dataSource={vouchers.filter((voucher) => voucher.voucher_type !== "deposit" && voucher.remaining_amount > 0 && voucher.status !== "cancelled")}
+                                    columns={[
+                                        { title: "Mã phiếu", render: (_, voucher) => <Link to={`/payment-vouchers/${voucher.id}`}>{voucher.voucher_code}</Link> },
+                                        { title: "Ngày lập", dataIndex: "created_at", render: (value: string) => formatDate(value) },
+                                        { title: "Còn phải thu", dataIndex: "remaining_amount", align: "right", render: (value: number) => formatVnd(value) },
+                                    ]} />
+                            </>}
+                        </>,
                     },
                     {
                         key: "complaints",
-                        label: "Khiếu nại",
+                        label: `Khiếu nại (${complaintRows.length})`,
                         children: complaintRows.length ? (
                             <Table<PurchaseHistoryItem>
-                                columns={columns.slice(0, 4)}
+                                size="small"
+                                columns={columns.slice(1, 4)}
                                 dataSource={complaintRows}
                                 pagination={false}
                                 rowKey="id"
@@ -519,46 +541,55 @@ const OrderHistoryCard = ({ orders }: { orders: PurchaseHistoryItem[] }) => {
     );
 };
 
-const DeliveryCoverageCard = ({ customer, summary }: { customer: ICustomer; summary: CustomerSummary }) => (
-    <Card className="customer-section-card" title={<span className="customer-card-title"><EnvironmentOutlined />Phạm vi giao hàng</span>}>
-        <div className="customer-coverage-box">
-            <SimpleRow label="Địa chỉ chính" value={safeText(formatFullAddress(customer))} />
-            <SimpleRow label="Khu vực giao thường xuyên" value={safeText(formatCustomerLocation(customer))} />
-            <SimpleRow label="Số lần giao thành công" value={summary.successfulOrders} accent="success" />
-            <SimpleRow label="Lần giao gần nhất" value={formatDate(summary.lastPurchaseDate)} />
-        </div>
+const DeliveryCoverageCard = ({ defaultAddress }: { defaultAddress?: CustomerAddress }) => (
+    <Card className="customer-section-card customer-delivery-card" title={<><EnvironmentOutlined />Phạm vi giao hàng</>}>
+        <dl className="customer-coverage-fields">
+            <div><dt>Địa chỉ giao mặc định</dt><dd>{safeText(defaultAddress?.full_address)}</dd></div>
+            <div><dt>Khu vực giao thường xuyên</dt><dd>{EMPTY_VALUE}</dd></div>
+            <div><dt>Số lần giao thành công</dt><dd>{EMPTY_VALUE}</dd></div>
+            <div><dt>Lần giao gần nhất</dt><dd>{EMPTY_VALUE}</dd></div>
+        </dl>
     </Card>
 );
 
-const ActivityCard = ({ orders }: { orders: PurchaseHistoryItem[] }) => {
-    const recentOrders = [...orders]
-        .sort((a, b) => new Date(b.orderDate).getTime() - new Date(a.orderDate).getTime())
-        .slice(0, 5);
+const ActivityCard = ({ orders, vipHistory, onViewOrders }: {
+    orders: PurchaseHistoryItem[]; vipHistory: ICustomer["vipHistories"]; onViewOrders: () => void;
+}) => {
+    const [expanded, setExpanded] = useState(false);
+    const recent = [
+        ...orders.map((order) => ({ key: `order-${order.id}`, date: order.orderDate, icon: <ShoppingOutlined />,
+            type: "Đơn hàng", reference: order.orderCode, to: `/orders/show/${order.id}`, title: order.orderCode })),
+        ...(vipHistory ?? []).map((entry) => ({ key: `vip-${entry.id}`, date: entry.created_at, icon: <CrownOutlined />,
+            type: "Điều chỉnh VIP", reference: entry.toTier?.name ?? EMPTY_VALUE, to: null, title: entry.reason })),
+    ].sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
 
     return (
-        <Card className="customer-section-card" title={<span className="customer-card-title"><ClockCircleOutlined />Hoạt động gần đây</span>}>
-            {recentOrders.length ? (
-                <div className="customer-timeline">
-                    {recentOrders.map((order) => (
-                        <div className="customer-timeline__item" key={order.id}>
-                            <span className="customer-timeline__dot"><ShoppingOutlined /></span>
-                            <div>
-                                <Link to={`/orders/show/${order.id}`}>Đơn hàng {order.orderCode}</Link>
-                                <div className="customer-muted customer-small-text">{formatDateTime(order.orderDate)}</div>
+        <Card className="customer-section-card customer-activity-card" title={<><ClockCircleOutlined />Hoạt động gần đây</>}
+            extra={recent.length > 4 && <Button type="link" size="small" aria-expanded={expanded} aria-controls="customer-activity-list"
+                onClick={() => setExpanded((previous) => !previous)}>{expanded ? "Thu gọn" : "Xem tất cả"}</Button>}>
+            {recent.length ? (
+                <ul className="customer-activity-list" id="customer-activity-list">
+                    {(expanded ? recent : recent.slice(0, 4)).map((item) => (
+                        <li key={item.key}>
+                            <span className="customer-timeline__dot" aria-hidden="true">{item.icon}</span>
+                            <div className="customer-activity-list__body">
+                                <span className="customer-activity-list__type">{item.type}</span>
+                                {item.to ? <Link className="customer-activity-list__reference" title={item.title} to={item.to}>{item.reference}</Link>
+                                    : <span className="customer-activity-list__reference" title={item.title}>{item.reference}</span>}
+                                <div className="customer-muted customer-small-text">{formatDateTime(item.date)}</div>
                             </div>
-                        </div>
+                        </li>
                     ))}
-                </div>
+                </ul>
             ) : <EmptyData description="Chưa có hoạt động từ dữ liệu hiện có" />}
+            {orders.length > 0 && <Button type="link" onClick={onViewOrders}>Xem lịch sử mua hàng</Button>}
         </Card>
     );
 };
 
-const AdditionalInfoCard = () => (
-    <Card className="customer-section-card" title={<span className="customer-card-title"><FileTextOutlined />Thông tin bổ sung</span>}>
-        <Tabs
-            className="customer-tabs customer-tabs--compact"
-            items={[
+const AdditionalInfoCard = ({ addresses }: { addresses: CustomerAddress[] }) => {
+    const { sm } = Grid.useBreakpoint();
+    const items = [
                 {
                     key: "personal",
                     label: "Thông tin cá nhân",
@@ -571,19 +602,23 @@ const AdditionalInfoCard = () => (
                         </div>
                     ),
                 },
-                { key: "addresses", label: "Địa chỉ khác", children: <EmptyData description="Chưa có dữ liệu địa chỉ khác" /> },
+                { key: "addresses", label: "Địa chỉ khác", children: addresses.length ? addresses.map((address) =>
+                    <SimpleRow key={address.id} label={address.label || address.receiver_name} value={address.full_address} />
+                ) : <EmptyData description="Chưa có dữ liệu địa chỉ khác" /> },
                 { key: "banks", label: "Tài khoản ngân hàng", children: <EmptyData description="Chưa có dữ liệu tài khoản ngân hàng" /> },
                 { key: "files", label: "Tài liệu đính kèm", children: <EmptyData description="Chưa có tài liệu đính kèm" /> },
-            ]}
-        />
-    </Card>
-);
+    ];
+    return <Card className="customer-section-card customer-additional-card" title={<><FileTextOutlined />Thông tin bổ sung</>}>
+        {sm ? <Tabs className="customer-tabs customer-tabs--compact" tabBarGutter={16} size="small" items={items} />
+            : <Collapse accordion size="small" defaultActiveKey="personal" items={items} />}
+    </Card>;
+};
 
-const CustomerInfoCard = ({ customer, summary }: { customer: ICustomer; summary: CustomerSummary }) => {
+const CustomerInfoCard = ({ customer }: { customer: ICustomer }) => {
     const statusMeta = customerStatusMeta[customer.status] ?? { color: "default", label: safeText(customer.status) };
 
     return (
-        <Card className="customer-side-card" title={<span className="customer-card-title"><IdcardOutlined />Thông tin khách hàng</span>}>
+        <Card className="customer-side-card" title={<><CrownOutlined />Thông tin VIP</>}>
             <SimpleRow label="Hạng VIP" value={customer.vipTier?.name || customer.vip_group ? <Tag color="purple">{customer.vipTier?.name ?? customer.vip_group}</Tag> : EMPTY_VALUE} />
             <SimpleRow label="Chi tiêu VIP hợp lệ" value={formatVnd(Number(customer.vip_qualified_spend_vnd ?? 0))} />
             <SimpleRow label="Tiến độ hạng tiếp theo" value={customer.next_vip_tier_name ? `${customer.vip_progress_percent ?? 0}% đến ${customer.next_vip_tier_name}` : "Hạng cao nhất"} />
@@ -593,42 +628,53 @@ const CustomerInfoCard = ({ customer, summary }: { customer: ICustomer; summary:
             <SimpleRow label="Số dư tài khoản" value={EMPTY_VALUE} />
             <SimpleRow label="Điểm tích lũy" value={EMPTY_VALUE} />
             <SimpleRow label="Trạng thái" value={<Tag color={statusMeta.color}>{statusMeta.label}</Tag>} />
-            <div className="customer-divider" />
-            <SimpleRow label="Công nợ hiện tại" value={formatVnd(summary.totalDebt)} accent={summary.totalDebt > 0 ? "danger" : "success"} />
             {customer.vipHistories?.slice(0, 3).map((entry) => <SimpleRow key={entry.id} label={entry.change_type === "manual" ? "Điều chỉnh thủ công" : "Tự động nâng hạng"} value={`${entry.toTier?.name ?? "—"}: ${entry.reason}`} />)}
         </Card>
     );
 };
 
-const InternalNoteCard = ({ note }: { note?: string | null }) => (
-    <Card className="customer-side-card" title={<span className="customer-card-title customer-card-title--orange"><StarFilled />Ghi chú nội bộ</span>}>
-        <div className="customer-note-box">{safeText(note, "Chưa có ghi chú")}</div>
+const InternalNoteCard = ({ note, onEdit }: { note?: string | null; onEdit?: () => void }) => (
+    <Card className="customer-side-card customer-internal-note" title={<><StarFilled />Ghi chú nội bộ</>}
+        extra={onEdit && <Button size="small" type="link" icon={<EditOutlined />} onClick={onEdit}>Chỉnh sửa</Button>}>
+        {note?.trim() ? <div className="customer-note-box">{note}</div> : <EmptyData description="Chưa có ghi chú" />}
     </Card>
 );
 
-const PreferencesCard = () => (
-    <Card className="customer-side-card" title={<span className="customer-card-title customer-card-title--purple"><ShoppingOutlined />Sở thích mua hàng</span>}>
-        <EmptyData description="Backend chưa cung cấp dữ liệu sở thích mua hàng" />
-    </Card>
-);
-
-const QuickStatsCard = ({ summary }: { summary: CustomerSummary }) => (
-    <Card className="customer-side-card" title={<span className="customer-card-title customer-card-title--purple"><RiseOutlined />Thống kê nhanh</span>}>
-        <SimpleRow label="Số đơn hàng" value={summary.totalOrders} />
-        <SimpleRow label="Tổng chi tiêu" value={formatVnd(summary.totalSpent)} />
-        <SimpleRow label="Đơn hàng trung bình" value={formatVnd(summary.averageOrderValue)} />
-        <SimpleRow label="Sản phẩm đã mua" value={EMPTY_VALUE} />
+const QuickStatsCard = ({ orders, summary }: { orders: PurchaseHistoryItem[]; summary: CustomerSummary }) => {
+    const groups = [
+        { label: "Đang xử lý / vận chuyển", color: "#1769f5", statuses: ["deposited", "purchasing", "awaiting_tracking", "waiting_cn_warehouse", "receiving", "shipped"] },
+        { label: "Chờ xử lý", color: "#e39b07", statuses: ["draft", "pending", "awaiting_deposit"] },
+        { label: "Hoàn thành", color: "#14a85a", statuses: ["completed", "delivered"] },
+        { label: "Đã hủy", color: "#e53e55", statuses: ["cancelled"] },
+    ].map((group) => ({ ...group, count: orders.filter((order) => group.statuses.includes(order.status)).length }));
+    const other = orders.length - groups.reduce((sum, group) => sum + group.count, 0);
+    const segments = other ? [...groups, { label: "Khác", count: other, color: "#8496b3" }] : groups;
+    let offset = 0;
+    const stops = segments.filter((item) => item.count > 0).map((item) => {
+        const start = offset;
+        offset += item.count;
+        return `${item.color} ${start / orders.length * 100}% ${offset / orders.length * 100}%`;
+    });
+    return <Card className="customer-side-card" title={<><RiseOutlined />Thống kê nhanh</>}>
+        {orders.length && orders.length === summary.totalOrders ? <div className="customer-order-chart">
+            <div className="customer-order-donut" aria-hidden="true" style={{ background: `conic-gradient(${stops.join(", ")})` }}><div><strong>{orders.length}</strong><small>Đơn hàng</small></div></div>
+            <ul>{segments.map((item) => <li key={item.label}><span style={{ backgroundColor: item.color }} /><span>{item.label}</span><strong>{item.count} ({Math.round(item.count / orders.length * 100)}%)</strong></li>)}</ul>
+        </div> : <EmptyData description="Chưa đủ dữ liệu đơn hàng để thống kê" />}
+        <SimpleRow label="Đơn hàng trung bình" value={orders.length > 0 && orders.every((order) => order.isExchangeRateLocked) ? formatVnd(summary.averageOrderValue) : EMPTY_VALUE} />
         <SimpleRow label="Lần mua cuối" value={formatDate(summary.lastPurchaseDate)} />
-        <SimpleRow label="Tỷ lệ đơn thành công" value={summary.totalOrders > 0 ? `${Math.round((summary.successfulOrders / summary.totalOrders) * 100)}%` : EMPTY_VALUE} />
-        <SimpleRow label="Số khiếu nại" value={summary.complaintOrders} />
-    </Card>
-);
+    </Card>;
+};
 
 export const CustomerShow = () => {
+    const location = useLocation();
+    const [activeTab, setActiveTab] = useState("orders");
     const [editingCustomerId, setEditingCustomerId] = useState<string | null>(null);
     const { query } = useShow<ICustomer>({ resource: "customers" });
     const { data: identity } = useGetIdentity<User>();
     const canManageVip = hasPermission(identity, "customer_vip.manage");
+    const canReadVouchers = hasPermission(identity, "payment_vouchers.read");
+    const canReadPolicy = hasPermission(identity, "payment_collection.manage_credit");
+    const [addressBook, setAddressBook] = useState<{ customerId: string; addresses: CustomerAddress[] }>();
     const [vipModalOpen, setVipModalOpen] = useState(false);
     const [vipTiers, setVipTiers] = useState<Array<{ id: string; name: string }>>([]);
     const [selectedVipTier, setSelectedVipTier] = useState<string>();
@@ -637,8 +683,28 @@ export const CustomerShow = () => {
     const [messageApi, contextHolder] = message.useMessage();
     const { data, isLoading, isError } = query;
     const customer = data?.data;
+    const customerId = customer?.id;
+    useEffect(() => {
+        if (!customerId || !canReadVouchers) return;
+        let active = true;
+        void fetchCustomerAddresses(customerId).then((addresses) => {
+            if (active) setAddressBook({ customerId, addresses });
+        }).catch(() => { if (active) setAddressBook({ customerId, addresses: [] }); });
+        return () => { active = false; };
+    }, [customerId, canReadVouchers]);
+    const addresses = canReadVouchers && addressBook?.customerId === customerId ? addressBook?.addresses ?? [] : [];
+    const defaultAddress = addresses.find((address) => address.is_default);
     const orders = useMemo(() => mapOrders(customer?.orders), [customer?.orders]);
     const summary = useMemo(() => buildSummary(customer), [customer]);
+    const lifetimeValue = orders.length === summary.totalOrders && orders.every((order) => order.isExchangeRateLocked)
+        ? formatVnd(summary.totalSpent) : "Chưa có dữ liệu";
+    const lockedOrders = orders.filter((order) => order.isExchangeRateLocked).length;
+    const successRate = orders.length > 0 && orders.length === summary.totalOrders
+        ? `${Math.round(summary.successfulOrders / orders.length * 100)}%` : EMPTY_VALUE;
+    const showHistoryTab = (tab: string) => {
+        setActiveTab(tab);
+        document.getElementById("customer-history")?.scrollIntoView({ block: "nearest" });
+    };
     useEffect(() => {
         if (!vipModalOpen) return;
         syncGraphqlAuthToken();
@@ -657,36 +723,36 @@ export const CustomerShow = () => {
     };
 
     if (!isLoading && (isError || !customer)) {
-        return (
-            <Show breadcrumb={false} headerButtons={() => null} isLoading={isLoading} title={false}>
-                <div className="customer-detail-page">
-                    <EmptyData description="Không tìm thấy khách hàng" />
-                </div>
-            </Show>
-        );
+        return <div className="customer-detail-page admin-detail"><EmptyData description="Không tìm thấy khách hàng" /><Link to="/customers">Quay lại danh sách khách hàng</Link></div>;
     }
 
     return (
-        <Show breadcrumb={false} headerButtons={() => null} isLoading={isLoading} title={false}>
+        <>
             {contextHolder}
             {customer ? (
-                <div className="customer-detail-page">
+                <div className="customer-detail-page admin-detail">
                     <div className="customer-detail-header">
                         <div>
                             <Breadcrumb
                                 items={[
-                                    { title: "Khách hàng" },
+                                    { title: <Link to="/customers">Khách hàng</Link> },
                                     { title: "Chi tiết khách hàng" },
                                     { title: safeText(customer.name) },
                                 ]}
                             />
-                            <Title level={2} className="customer-detail-title">Chi tiết khách hàng</Title>
+                            <div className="customer-heading">
+                                <span className="customer-heading__icon"><IdcardOutlined /></span>
+                                <div>
+                                    <Title level={2} className="customer-detail-title">Chi tiết khách hàng</Title>
+                                    <p>Quản lý thông tin, lịch sử mua hàng và chính sách thanh toán của khách hàng.</p>
+                                </div>
+                            </div>
                         </div>
                         <Space wrap className="customer-detail-actions">
                             <Button icon={<EditOutlined />} onClick={() => setEditingCustomerId(customer.id)}>
                                 Chỉnh sửa
                             </Button>
-                            {canManageVip ? <Button onClick={() => setVipModalOpen(true)}>Điều chỉnh VIP</Button> : null}
+                            {canManageVip ? <Button icon={<CrownOutlined />} onClick={() => setVipModalOpen(true)}>Điều chỉnh VIP</Button> : null}
                             <Button
                                 disabled={!customer.email}
                                 href={customer.email ? `mailto:${customer.email}` : undefined}
@@ -710,6 +776,7 @@ export const CustomerShow = () => {
                                             icon: <MailOutlined />,
                                             label: "Gửi email",
                                             disabled: !customer.email,
+                                            onClick: () => { if (customer.email) window.location.href = `mailto:${customer.email}`; },
                                         },
                                     ],
                                 }}
@@ -721,54 +788,40 @@ export const CustomerShow = () => {
 
                     <div className="customer-detail-grid">
                         <aside className="customer-detail-left">
-                            <CustomerProfileCard customer={customer} />
-                            <CustomerValueCard summary={summary} />
+                            <CustomerProfileCard customer={customer} lifetimeValue={lifetimeValue} defaultAddress={defaultAddress} />
                         </aside>
 
                         <main className="customer-detail-main">
-                            <div className="customer-metrics-grid">
-                                <MetricCard
-                                    helper="Tất cả thời gian"
-                                    icon={<ShoppingOutlined />}
-                                    label="Tổng đơn hàng"
-                                    tone="blue"
-                                    value={String(summary.totalOrders)}
-                                />
-                                <MetricCard
-                                    helper="Backend chưa cung cấp dữ liệu so sánh"
-                                    icon={<RiseOutlined />}
-                                    label="Tăng trưởng TB"
-                                    tone="green"
-                                    value={EMPTY_VALUE}
-                                />
-                                <MetricCard
-                                    helper="Chỉ tính đơn Taobao hoàn tất hợp lệ"
-                                    icon={<DollarOutlined />}
-                                    label="Chi tiêu VIP hợp lệ"
-                                    tone="purple"
-                                    value={formatVnd(Number(customer.vip_qualified_spend_vnd ?? 0))}
-                                />
-                            </div>
-
-                            <OrderHistoryCard orders={orders} />
-
-                            <div className="customer-main-split">
-                                <DeliveryCoverageCard customer={customer} summary={summary} />
-                                <ActivityCard orders={orders} />
-                            </div>
-
-                            <AdditionalInfoCard />
+                            <Card className="customer-section-card" title="Tổng quan khách hàng">
+                                <div className="detail-metrics customer-overview-metrics">
+                                    <DetailMetric icon={<ShoppingOutlined />} label="Tổng đơn hàng" value={summary.totalOrders} />
+                                    <DetailMetric icon={<WalletOutlined />} label="Tổng chi tiêu" value={lockedOrders ? formatVnd(summary.totalSpent) : lifetimeValue}
+                                        caption={lockedOrders > 0 && lockedOrders < summary.totalOrders ? "Đơn đã chốt tỷ giá" : undefined} tone="purple" />
+                                    <DetailMetric icon={<FileTextOutlined />} label="Cọc còn phải thu" value={formatVnd(summary.totalDebt)} tone={summary.totalDebt > 0 ? "red" : "green"} />
+                                    <DetailMetric icon={<SafetyCertificateOutlined />} label="Tỷ lệ đơn thành công" value={successRate} tone="green" />
+                                </div>
+                            </Card>
+                            <OrderHistoryCard key={customer.id} customerId={customer.id} orders={orders} activeTab={activeTab} onTabChange={setActiveTab}
+                                canReadVouchers={canReadVouchers} canReadPolicy={canReadPolicy} />
                         </main>
 
                         <aside className="customer-detail-right">
-                            <CustomerInfoCard customer={customer} summary={summary} />
-                            <InternalNoteCard note={customer.note} />
-                            <PreferencesCard />
-                            <QuickStatsCard summary={summary} />
+                            <CustomerInfoCard customer={customer} />
+                            <QuickStatsCard orders={orders} summary={summary} />
+                            <CustomerDebtCard summary={summary} onOpen={() => showHistoryTab("debt")} />
                         </aside>
+                        <div className={`customer-detail-below${canReadPolicy ? "" : " customer-detail-below--no-policy"}`}>
+                            {canReadPolicy && <CustomerPaymentPolicy
+                                key={customer.id} customerId={customer.id} scrollToPolicy={location.hash === "#payment-policy"} />}
+                            <DeliveryCoverageCard defaultAddress={defaultAddress} />
+                            <AdditionalInfoCard addresses={addresses.filter((address) => !address.is_default)} />
+                            <InternalNoteCard note={customer.note}
+                                onEdit={hasPermission(identity, "customers.update") ? () => setEditingCustomerId(customer.id) : undefined} />
+                            <ActivityCard key={customer.id} orders={orders} vipHistory={customer.vipHistories} onViewOrders={() => showHistoryTab("orders")} />
+                        </div>
                     </div>
                 </div>
-            ) : null}
+            ) : <div className="admin-detail"><Skeleton active paragraph={{ rows: 12 }} /></div>}
 
             <CustomerFormModal
                 customerId={editingCustomerId ?? undefined}
@@ -785,6 +838,6 @@ export const CustomerShow = () => {
                     <Input.TextArea rows={4} value={vipReason} onChange={(event) => setVipReason(event.target.value)} placeholder="Lý do bắt buộc để kiểm toán" />
                 </Space>
             </Modal>
-        </Show>
+        </>
     );
 };

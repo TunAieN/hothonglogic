@@ -82,6 +82,28 @@ class VipPolicyResolver
         }, 3);
     }
 
+    public function updateCodTier($_, array $args): VipTier
+    {
+        BusinessWriteGuard::assertFinancialEnabled(__METHOD__);
+        $this->permissions->authorize(Auth::user(), 'vip_policies.manage');
+        abort_unless(Schema::hasColumn('vip_tiers', 'cod_enabled'), 422, 'Chưa cài đặt chính sách COD theo hạng.');
+        $data = Validator::make($args['input'], [
+            'cod_enabled' => 'required|boolean',
+            'cod_total_limit_vnd' => 'required|integer|min:0|max:50000000',
+            'cod_shipment_limit_vnd' => 'required|integer|min:0|lte:cod_total_limit_vnd',
+            'cod_effective_at' => 'nullable|required_if:cod_enabled,true|date',
+        ])->validate();
+        abort_if($data['cod_enabled'] && $data['cod_shipment_limit_vnd'] <= 0, 422, 'Cần hạn mức vận đơn lớn hơn 0 khi bật COD.');
+
+        return DB::transaction(function () use ($args, $data) {
+            $tier = VipTier::query()->lockForUpdate()->findOrFail($args['id']);
+            $before = $tier->only(array_keys($data));
+            $tier->forceFill($data)->save();
+            $this->audit('update_vip_cod_policy', $tier, $before);
+            return $tier;
+        }, 3);
+    }
+
     public function updateRisk($_, array $args): RiskDepositPolicy
     {
         BusinessWriteGuard::assertEnabled(__METHOD__);

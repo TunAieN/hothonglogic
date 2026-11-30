@@ -14,6 +14,7 @@ vi.mock('../../api/customerPortal.js', async () => {
     getCustomerOrder: vi.fn(),
     getCustomerOrders: vi.fn(),
     getCustomerAddresses: vi.fn(),
+    getPurchaseCheckoutOptions: vi.fn(),
     submitCustomerPurchaseRequest: vi.fn(),
   }
 })
@@ -40,9 +41,17 @@ const routes = {
 }
 
 const defaultAddress = { id: 51, label: 'Nhà riêng', receiver_name: 'Nguyễn Hải Yến', receiver_phone: '0987654321', full_address: '1 Nguyễn Huệ, Bến Nghé, Quận 1, TP. Hồ Chí Minh', is_default: true }
+const confirmLabel = /Xác nhận và gửi yêu cầu mua hộ/
+const selectDeliveryAndPrepay = async (user) => {
+  await waitFor(() => expect(screen.getByRole('radio', { name: 'Giao tận nơi' })).toBeEnabled())
+  await user.click(screen.getByRole('radio', { name: 'Giao tận nơi' }))
+  await user.click(screen.getByRole('radio', { name: /Thanh toán trước/ }))
+  await waitFor(() => expect(screen.getByRole('button', { name: confirmLabel })).toBeEnabled())
+}
 const submitWithAddress = async (user, button) => {
   await user.click(button)
-  await user.click(await screen.findByRole('button', { name: /Xác nhận địa chỉ và gửi yêu cầu/ }))
+  await selectDeliveryAndPrepay(user)
+  await user.click(screen.getByRole('button', { name: confirmLabel }))
 }
 
 const detailOrder = {
@@ -66,6 +75,7 @@ describe('real customer purchase pages', () => {
     extensionApi.detectCustomerExtension.mockResolvedValue({ connected: false, reason: 'not_connected' })
     extensionApi.extractProductWithExtension.mockResolvedValue({ status: 'extension_unavailable' })
     portalApi.getCustomerAddresses.mockResolvedValue({ addresses: [defaultAddress] })
+    portalApi.getPurchaseCheckoutOptions.mockResolvedValue({ ready: true, cod_available: false, pickup_collection_available: true, warehouses: [{ id: 6, name: 'Kho Hà Nội', address: '12 Đường A, Hà Nội' }] })
   })
 
   it('shows the exact supported Customer Web origin when running on the wrong local port', async () => {
@@ -275,7 +285,8 @@ describe('real customer purchase pages', () => {
     expect(button).toBeEnabled()
     expect(window.getComputedStyle(button).pointerEvents).not.toBe('none')
     await user.click(button)
-    await user.click(await screen.findByRole('button', { name: /Xác nhận địa chỉ và gửi yêu cầu/ }))
+    await selectDeliveryAndPrepay(user)
+    await user.click(screen.getByRole('button', { name: confirmLabel }))
 
     await waitFor(() => expect(portalApi.submitCustomerPurchaseRequest).toHaveBeenCalledTimes(1))
     expect(portalApi.submitCustomerPurchaseRequest).toHaveBeenCalledWith(expect.objectContaining({
@@ -310,13 +321,88 @@ describe('real customer purchase pages', () => {
 
     const button = screen.getByRole('button', { name: 'Gửi 1 sản phẩm mua hộ' })
     await user.click(button)
-    await user.dblClick(await screen.findByRole('button', { name: /Xác nhận địa chỉ và gửi yêu cầu/ }))
+    await selectDeliveryAndPrepay(user)
+    await user.dblClick(screen.getByRole('button', { name: confirmLabel }))
 
     expect(portalApi.submitCustomerPurchaseRequest).toHaveBeenCalledTimes(1)
     expect(screen.getByRole('button', { name: 'Đang gửi yêu cầu...' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Đang gửi yêu cầu...' })).toHaveAttribute('aria-busy', 'true')
     rejectRequest(new Error('Mạng lỗi.'))
     expect(await screen.findByRole('alert')).toHaveTextContent('Mạng lỗi.')
+  })
+
+  it('requires confirmation of the pickup warehouse and sends no home address', async () => {
+    addItem(12, { product_url: 'https://item.taobao.com/item.htm?id=pickup', platform: 'Taobao', title: 'Sản phẩm nhận tại kho', quantity: 1, selected_attributes: {}, sku_required: false })
+    portalApi.submitCustomerPurchaseRequest.mockResolvedValue({ order: { id: 891, order_code: 'REQ-891' } })
+    const user = userEvent.setup()
+    render(<RealCartAndDraftsPage routes={routes} customerId={12} navigate={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: 'Gửi 1 sản phẩm mua hộ' }))
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Nhận tại kho Việt Nam' })).toBeEnabled())
+    await user.click(screen.getByRole('radio', { name: 'Nhận tại kho Việt Nam' }))
+    await user.click(screen.getByRole('radio', { name: /Kho Hà Nội/ }))
+    await user.click(screen.getByRole('radio', { name: /Thanh toán khi nhận/ }))
+    expect(screen.getByRole('button', { name: confirmLabel })).toBeDisabled()
+    expect(portalApi.getCustomerAddresses).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('checkbox', { name: 'Tôi đã xem địa chỉ của kho đã chọn' }))
+    await user.click(screen.getByRole('button', { name: confirmLabel }))
+    await waitFor(() => expect(portalApi.submitCustomerPurchaseRequest).toHaveBeenCalledTimes(1))
+    const [payload] = portalApi.submitCustomerPurchaseRequest.mock.calls[0]
+    expect(payload).toMatchObject({ delivery_method: 'pickup_at_warehouse', collection_method: 'pickup', vn_warehouse_id: 6, warehouse_confirmed: true })
+    expect(payload).not.toHaveProperty('customer_address_id')
+  })
+
+  it('offers conditional COD when the backend permits registration and explains when it is blocked', async () => {
+    addItem(12, { product_url: 'https://item.taobao.com/item.htm?id=cod', platform: 'Taobao', title: 'Sản phẩm COD', quantity: 1, selected_attributes: {}, sku_required: false })
+    portalApi.getPurchaseCheckoutOptions
+      .mockResolvedValueOnce({ ready: true, warehouses: [], cod_available: false, cod_unavailable_reason: 'Tài khoản chưa được cấp quyền COD.' })
+      .mockResolvedValueOnce({ ready: true, warehouses: [], cod_available: true, cod_carrier_ready: false })
+    portalApi.submitCustomerPurchaseRequest.mockResolvedValue({ order: { id: 892, order_code: 'REQ-892' } })
+    const user = userEvent.setup()
+    render(<RealCartAndDraftsPage routes={routes} customerId={12} navigate={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: 'Gửi 1 sản phẩm mua hộ' }))
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Giao tận nơi' })).toBeEnabled())
+    await user.click(screen.getByRole('radio', { name: 'Giao tận nơi' }))
+    expect(screen.getByRole('radio', { name: /Thanh toán khi nhận hàng/ })).toBeDisabled()
+    expect(screen.getByText('Tài khoản chưa được cấp quyền COD.')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Hủy', exact: true }))
+    await user.click(screen.getByRole('button', { name: 'Gửi 1 sản phẩm mua hộ' }))
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Giao tận nơi' })).toBeEnabled())
+    await user.click(screen.getByRole('radio', { name: 'Giao tận nơi' }))
+    expect(screen.getByText(/Thanh toán tiền đặt cọc theo quy định/)).toBeInTheDocument()
+    await user.click(screen.getByRole('radio', { name: /Thanh toán khi nhận hàng/ }))
+    await waitFor(() => expect(screen.getByRole('button', { name: confirmLabel })).toBeEnabled())
+    await user.click(screen.getByRole('button', { name: confirmLabel }))
+    await waitFor(() => expect(portalApi.submitCustomerPurchaseRequest).toHaveBeenCalledTimes(1))
+    expect(portalApi.submitCustomerPurchaseRequest.mock.calls[0][0]).toMatchObject({ collection_method: 'cod', customer_address_id: 51 })
+  })
+
+  it('shows only standard payment options and submits VIP COD as a regular order', async () => {
+    addItem(12, { product_url: 'https://item.taobao.com/item.htm?id=vip', platform: 'Taobao', title: 'Sản phẩm COD VIP',
+      quantity: 1, reference_price_cny: 1500, selected_attributes: {}, sku_required: false })
+    portalApi.getPurchaseCheckoutOptions.mockResolvedValue({ ready: true, cod_available: true, cod_carrier_ready: false,
+      vip_cod: { tier: 'Bronze', available_vnd: 5000000, max_cod_vnd: 5000000 }, vip_cod_reference_rate: 4000 })
+    portalApi.submitCustomerPurchaseRequest.mockResolvedValue({ order: { id: 893, order_code: 'REQ-893' } })
+    const navigate = vi.fn()
+    const user = userEvent.setup()
+    render(<RealCartAndDraftsPage routes={routes} customerId={12} navigate={navigate} />)
+    await user.click(screen.getByRole('button', { name: 'Gửi 1 sản phẩm mua hộ' }))
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Giao tận nơi' })).toBeEnabled())
+    await user.click(screen.getByRole('radio', { name: 'Giao tận nơi' }))
+    const payment = screen.getByRole('group', { name: 'Phương thức thanh toán' })
+    expect(within(payment).getAllByRole('radio')).toHaveLength(2)
+    expect(screen.queryByText(/GHN STAGING|COD thử nghiệm/i)).not.toBeInTheDocument()
+    expect(screen.getByText(/Hạng Bronze/)).toBeInTheDocument()
+    await user.click(within(payment).getByRole('radio', { name: /Thanh toán khi nhận hàng \(COD\)/ }))
+    expect(screen.getByText(/Phần vượt hạn mức dự kiến cần trả trước/)).toBeInTheDocument()
+    const confirm = screen.getByRole('button', { name: confirmLabel })
+    await waitFor(() => expect(confirm).toBeEnabled())
+    await user.click(confirm)
+    expect(await screen.findByText(/Đã tạo yêu cầu REQ-893/)).toBeInTheDocument()
+    expect(portalApi.submitCustomerPurchaseRequest).toHaveBeenCalledTimes(1)
+    expect(portalApi.submitCustomerPurchaseRequest).toHaveBeenCalledWith(expect.objectContaining({
+      collection_method: 'cod', delivery_method: 'delivery', customer_address_id: 51,
+    }))
+    expect(navigate).toHaveBeenCalledWith(`${routes.orderDetail}?id=893`)
   })
 
   it('keeps the idempotency key after failure and reuses it for retry', async () => {
@@ -329,7 +415,7 @@ describe('real customer purchase pages', () => {
     await submitWithAddress(user, button)
     await screen.findByRole('alert')
     const firstKey = portalApi.submitCustomerPurchaseRequest.mock.calls[0][0].idempotency_key
-    await user.click(screen.getByRole('button', { name: /Xác nhận địa chỉ và gửi yêu cầu/ }))
+    await user.click(screen.getByRole('button', { name: confirmLabel }))
     await waitFor(() => expect(portalApi.submitCustomerPurchaseRequest).toHaveBeenCalledTimes(2))
 
     expect(portalApi.submitCustomerPurchaseRequest.mock.calls[1][0].idempotency_key).toBe(firstKey)
@@ -428,7 +514,7 @@ describe('real customer purchase pages', () => {
 
     await submitWithAddress(user, firstButton)
     await screen.findByText('Mất phản hồi sau khi gửi.')
-    await user.click(screen.getByRole('button', { name: /Xác nhận địa chỉ và gửi yêu cầu/ }))
+    await user.click(screen.getByRole('button', { name: confirmLabel }))
     await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1))
     addItem(12, { product_url: 'https://item.taobao.com/item.htm?id=replay-b', platform: 'Taobao', title: 'Đơn mới B', quantity: 1, selected_attributes: {}, sku_required: false })
     await submitWithAddress(user, await screen.findByRole('button', { name: 'Gửi 1 sản phẩm mua hộ' }))
@@ -553,7 +639,7 @@ describe('real customer purchase pages', () => {
     expect(writeText).toHaveBeenCalledWith('REQ-6CFAE6E28AC2E7737BA0')
     expect(await screen.findByRole('status')).toHaveTextContent('Đã sao chép')
     expect(screen.getByText('Đã gửi yêu cầu')).toBeInTheDocument()
-    expect(screen.getAllByRole('link', { name: /Mở link/ })).toHaveLength(4)
+    expect(screen.getAllByRole('link', { name: /Mở link/ })).toHaveLength(2)
   })
 
   it('keeps incomplete item, contact and payment data explicit on the detail page', async () => {
@@ -565,5 +651,27 @@ describe('real customer purchase pages', () => {
     expect(screen.getAllByText('Chưa xác định').length).toBeGreaterThan(1)
     expect(screen.getByText('Chưa có thông tin liên hệ trong dữ liệu đơn.')).toBeInTheDocument()
     expect(screen.queryByText('0 ₫')).not.toBeInTheDocument()
+  })
+
+  it('sums confirmed purchase snapshots and labels paid deposits independently of purchase costs', async () => {
+    window.history.replaceState(null, '', '/tai-khoan/don-mua-ho/chi-tiet?id=91')
+    const first = { id: 10, external_order_code: 'TEST-10', platform: 'taobao', china_shipping_status: 'confirmed', items: [{ id: 10, quantity: 1 }], goods_cny: '5.20', net_shipping_cny: '2.50', purchase_total_cny: '7.70', purchase_total_vnd: 27720 }
+    const second = { id: 11, external_order_code: 'TEST-11', platform: '1688', china_shipping_status: 'free', items: [{ id: 11, quantity: 1 }], goods_cny: '12.90', net_shipping_cny: '0.00', purchase_total_cny: '12.90', purchase_total_vnd: 46440 }
+    const result = { ...detailOrder, payment: { status: 'paid', paid_amount_vnd: 30000 } }
+    portalApi.getCustomerOrder.mockResolvedValueOnce({ order: { ...result, purchases: [first, second] } })
+    const { unmount } = render(<RealOrderDetailPage routes={routes} />)
+    const overview = await screen.findByRole('region', { name: 'Tổng quan đơn hàng' })
+    expect(overview).toHaveTextContent('2,5 CNY')
+    expect(overview).toHaveTextContent('20,6 CNY')
+    expect(overview).toHaveTextContent(/74\.160\s*₫/)
+    expect(overview).toHaveTextContent('Đã thanh toán cọc')
+    expect(screen.getByRole('region', { name: 'Tổng quan nhanh' })).toHaveTextContent('18,1 CNY')
+    unmount()
+
+    portalApi.getCustomerOrder.mockResolvedValueOnce({ order: { ...result, purchases: [first, { ...second, china_shipping_status: 'pending' }] } })
+    render(<RealOrderDetailPage routes={routes} />)
+    const pending = await screen.findByRole('region', { name: 'Tổng quan đơn hàng' })
+    expect(pending).toHaveTextContent('Tổng chi phí mua chưa hoàn chỉnh')
+    expect(pending).not.toHaveTextContent('20,6 CNY')
   })
 })

@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ManagementFilterPanel } from "../../shared/components/ManagementFilterPanel";
+import { countAppliedFilters } from "../../shared/components/filter-count";
 import { useGetIdentity, useList } from "@refinedev/core";
 import { Dayjs } from "dayjs";
 import {
@@ -798,11 +800,9 @@ export const ExternalOrderCreate = () => {
               }))}
             />
 
-            <Card
-              size="small"
-              title="Bộ lọc đơn hàng"
-              style={{ borderRadius: 18, borderColor: "#e5e7eb" }}
-            >
+            <ManagementFilterPanel cardProps={{ size: "small" }} activeFilterCount={countAppliedFilters(
+              filters.orderCode, filters.status === "all" ? undefined : filters.status, filters.fromDate ?? filters.toDate,
+            )}>
               <Form layout="vertical">
                 <Row gutter={[12, 12]}>
                   <Col xs={24} md={6}>
@@ -882,7 +882,7 @@ export const ExternalOrderCreate = () => {
                   </Button>
                 </Space>
               </Form>
-            </Card>
+            </ManagementFilterPanel>
 
             <Card
               size="small"

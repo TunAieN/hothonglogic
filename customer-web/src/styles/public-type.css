@@ -1,0 +1,53 @@
+body:has(#root > .publicSite) { min-width: 0; }
+.publicSite {
+  --public-hero: clamp(3.25rem, 4.1vw, 4rem);
+  --public-h1: clamp(2.5rem, 3.35vw, 3rem);
+  --public-h2: clamp(2rem, 2.65vw, 2.5rem);
+  --public-h3: clamp(1.25rem, 1.65vw, 1.5rem);
+  --public-lead: 1.1875rem;
+  --public-body: 1.0625rem;
+  --public-control: 1rem;
+  --public-label: .9375rem;
+  --public-small: .875rem;
+  --public-section: 3.5rem;
+  --public-flow: 2.5rem;
+  --public-heading-gap: 2rem;
+  --public-grid-gap: 1.5rem;
+  --public-card: 1.5rem;
+  --section-spacing: var(--public-section);
+  --container-width: 1280px;
+  font-size: var(--public-body);
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.publicSite main h1 { line-height: 1.16; }
+.publicSite main :is(h2, h3) { line-height: 1.28; }
+.publicSite .sectionTitle { font-size: var(--public-h2); }
+.publicSite .sectionEyebrow { font-size: var(--public-small); }
+.publicSite .sectionDescription { font-size: var(--public-body); max-width: 70ch; }
+.publicSite .sectionHeader { margin-bottom: var(--public-heading-gap); }
+.publicSite :is(input, select, textarea) { font-family: inherit; }
+.publicSite [id]:where(section, article) { scroll-margin-top: 112px; }
+
+@media (max-width: 1050px) {
+  .publicSite { --public-section: 2.75rem; --public-flow: 1.75rem; --public-heading-gap: 1.75rem; --public-grid-gap: 1.25rem; }
+}
+@media (max-width: 767px) {
+  .publicSite {
+    --public-hero: clamp(2.125rem, 8.7vw, 2.5rem);
+    --public-h1: clamp(1.875rem, 7vw, 2.25rem);
+    --public-h2: clamp(1.625rem, 5.4vw, 2rem);
+    --public-h3: clamp(1.125rem, 4vw, 1.375rem);
+    --public-lead: 1.0625rem;
+    --public-body: 1rem;
+    --public-section: 2rem;
+    --public-flow: 1.5rem;
+    --public-heading-gap: 1.375rem;
+    --public-grid-gap: 1rem;
+    --public-card: 1.25rem;
+  }
+  .publicSite [id]:where(section, article) { scroll-margin-top: 88px; }
+}
+@media (max-width: 330px) {
+  .publicSite .container { width: calc(100% - 28px); }
+}

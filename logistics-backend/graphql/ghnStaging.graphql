@@ -1,0 +1,258 @@
+type GhnStagingTrackingEvent {
+  id: ID!
+  source: String!
+  status: String!
+  internal_status: String
+  time: String
+}
+
+type GhnSandboxStatus {
+  configured: Boolean!
+  shop_id: ID!
+  create_available: Boolean!
+  cod_limit_vnd: Int!
+  fixture_reference: String
+  recorded_order_code: String
+  business_dispatch_allowed: Boolean!
+}
+
+type GhnSandboxShop {
+  shop_id: ID!
+  pickup_address: String!
+}
+
+type GhnSandboxOrder {
+  shop_id: ID!
+  order_code: String!
+  client_order_code: String
+  carrier_status: String
+  carrier_updated_at: String
+  created_at: String
+  cod_collected: Boolean!
+  cod_transferred: Boolean!
+  timeline: [GhnSandboxTracking!]!
+  cod_vnd: Float
+  payment_type_id: Int
+  actual_weight_g: Int
+  chargeable_weight_g: Int
+  create_fee_vnd: Float
+  soc_fee_vnd: Float
+  soc_fee_basis: String
+}
+
+type GhnSandboxTracking {
+  status: String!
+  time: String
+}
+
+input GhnSandboxCreateInput {
+  request_key: String!
+  to_name: String!
+  to_phone: String!
+  to_address: String!
+  to_province_name: String!
+  to_district_name: String!
+  to_ward_name: String!
+  to_district_id: Int!
+  to_ward_code: String!
+  content: String!
+  weight: Int!
+  length: Int!
+  width: Int!
+  height: Int!
+  insurance_value: Int!
+  cod_amount: Int!
+  payment_type_id: Int!
+  service_type_id: Int!
+}
+
+input GhnSandboxQuoteInput {
+  to_district_id: Int!
+  to_ward_code: String!
+  weight: Int!
+  length: Int!
+  width: Int!
+  height: Int!
+  service_type_id: Int!
+}
+
+type GhnSandboxQuote {
+  quoted_fee_vnd: Float!
+}
+
+type GhnStagingDemoSettlement {
+  expected_cod_vnd: Float!
+  collected_cod_vnd: Float!
+  shipping_fee_vnd: Float!
+  deduction_vnd: Float!
+  expected_net_vnd: Float!
+  received_vnd: Float!
+  variance_vnd: Float!
+}
+
+type GhnStagingDispatchView {
+  enabled: Boolean!
+  state: String
+  shop_id: ID
+  client_order_code: String
+  order_code: String
+  carrier_status: String
+  carrier_cod_state: String
+  reconciliation_state: String
+  cod_vnd: Float
+  shipping_fee_vnd: Float
+  create_fee_vnd: Float
+  soc_fee_vnd: Float
+  actual_weight_g: Float
+  chargeable_weight_g: Int
+  payment_type_id: Int
+  demo_state: String
+  demo_next: [String!]!
+  demo_received_vnd: Float
+  demo_settlement: GhnStagingDemoSettlement
+  events: [GhnStagingTrackingEvent!]!
+}
+
+extend type Query {
+  ghnTaskStagingLabel(task_id: ID!): GhnTaskStagingLabel!
+    @guard(with: ["api"])
+    @permission(requires: "shipping_tasks.read")
+    @field(resolver: "App\\GraphQL\\Resolvers\\GhnStagingResolver@taskLabel")
+  ghnCodPilotRecords: [GhnCodPilotRecord!]!
+    @guard(with: ["api"])
+    @permission(requires: "ghn_staging.simulate")
+    @field(resolver: "App\\GraphQL\\Resolvers\\GhnStagingResolver@pilotRecords")
+  ghnSandboxStatus: GhnSandboxStatus!
+    @guard(with: ["api"])
+    @permission(requires: "ghn_staging.simulate")
+    @field(resolver: "App\\GraphQL\\Resolvers\\GhnStagingResolver@sandboxStatus")
+  ghnStagingDispatch(task_id: ID!): GhnStagingDispatchView!
+    @guard(with: ["api"])
+    @permission(requires: "shipping_tasks.read")
+    @field(resolver: "App\\GraphQL\\Resolvers\\GhnStagingResolver@show")
+}
+
+extend type Mutation {
+  manageGhnTaskStagingLabel(task_id: ID!, action: String!, confirmed: Boolean!, company_pays_difference: Boolean): GhnTaskStagingLabel!
+    @guard(with: ["api"])
+    @permission(requires: "ghn_staging.simulate")
+    @field(resolver: "App\\GraphQL\\Resolvers\\GhnStagingResolver@manageTaskLabel")
+  manageGhnCodPilot(id: ID!, action: String!, confirmed: Boolean!): GhnCodPilotRecord!
+    @guard(with: ["api"])
+    @permission(requires: "ghn_staging.simulate")
+    @field(resolver: "App\\GraphQL\\Resolvers\\GhnStagingResolver@managePilot")
+  verifyGhnSandbox: GhnSandboxShop!
+    @guard(with: ["api"])
+    @permission(requires: "ghn_staging.simulate")
+    @field(resolver: "App\\GraphQL\\Resolvers\\GhnStagingResolver@sandboxVerify")
+  lookupGhnSandbox(code: String!): GhnSandboxOrder!
+    @guard(with: ["api"])
+    @permission(requires: "ghn_staging.simulate")
+    @field(resolver: "App\\GraphQL\\Resolvers\\GhnStagingResolver@sandboxLookup")
+  quoteGhnSandbox(input: GhnSandboxQuoteInput!): GhnSandboxQuote!
+    @guard(with: ["api"])
+    @permission(requires: "ghn_staging.simulate")
+    @field(resolver: "App\\GraphQL\\Resolvers\\GhnStagingResolver@sandboxQuote")
+  validateGhnSandboxCreate(input: GhnSandboxCreateInput!): Boolean!
+    @guard(with: ["api"])
+    @permission(requires: "ghn_staging.simulate")
+    @field(resolver: "App\\GraphQL\\Resolvers\\GhnStagingResolver@sandboxValidateCreate")
+  createGhnSandbox(confirm_test_data: Boolean!, input: GhnSandboxCreateInput!): GhnSandboxOrder!
+    @guard(with: ["api"])
+    @permission(requires: "ghn_staging.simulate")
+    @field(resolver: "App\\GraphQL\\Resolvers\\GhnStagingResolver@sandboxCreate")
+  submitGhnStagingDispatch(task_id: ID!): GhnStagingDispatchView!
+    @guard(with: ["api"])
+    @permission(requires: "shipping_tasks.update")
+    @field(resolver: "App\\GraphQL\\Resolvers\\GhnStagingResolver@submit")
+  syncGhnStagingDispatch(task_id: ID!): GhnStagingDispatchView!
+    @guard(with: ["api"])
+    @permission(requires: "shipping_tasks.update")
+    @field(resolver: "App\\GraphQL\\Resolvers\\GhnStagingResolver@sync")
+  simulateGhnStagingDispatch(task_id: ID!, step: String!, received_vnd: Int, deduction_vnd: Int): GhnStagingDispatchView!
+    @guard(with: ["api"])
+    @permission(requires: "ghn_staging.simulate")
+    @field(resolver: "App\\GraphQL\\Resolvers\\GhnStagingResolver@simulate")
+  receiveGhnStagingReturn(task_id: ID!, evidence: String!): GhnStagingDispatchView!
+    @guard(with: ["api"])
+    @permission(requires: "payment_collection.receive_return")
+    @field(resolver: "App\\GraphQL\\Resolvers\\GhnStagingResolver@receiveReturn")
+}
+
+type GhnTaskStagingLabel {
+  enabled: Boolean!
+  attempted: Boolean!
+  order_code: String
+  carrier_status: String
+  created_at: String
+  expected_delivery_at: String
+  print_url: String
+  fee_difference_vnd: Float
+  quoted_fee_vnd: Float
+  cod_vnd: Float
+  create_fee_vnd: Float
+  soc_fee_vnd: Float
+  district_id: Int
+  ward_code: String
+  weight: Int
+  length: Int
+  width: Int
+  height: Int
+  timeline: [GhnSandboxTracking!]!
+}
+
+type GhnCodPilotRecord {
+  id: ID!
+  account_id: ID!
+  status: String!
+  created_at: String!
+  due_vnd: Float!
+  assessment: GhnCodPilotAssessment!
+  journey: [GhnSandboxTracking!]!
+  simulation: [GhnSandboxTracking!]!
+  items: [GhnCodPilotItem!]!
+  parcel: GhnCodPilotParcel
+  quoted_fee_vnd: Float
+  carrier: GhnCodPilotCarrier
+  prepayment_simulated: Boolean
+}
+
+type GhnCodPilotAssessment {
+  tier: String
+  tier_limit_vnd: Float!
+  tier_shipment_limit_vnd: Float!
+  exposure_vnd: Float!
+  available_vnd: Float!
+  sandbox_limit_vnd: Float!
+  max_cod_vnd: Float!
+  cod_vnd: Float!
+  prepayment_vnd: Float!
+}
+
+type GhnCodPilotItem {
+  title: String!
+  quantity: Int!
+}
+
+type GhnCodPilotParcel {
+  weight: Int!
+  length: Int!
+  width: Int!
+  height: Int!
+  to_name: String!
+  to_address: String!
+  to_ward_name: String!
+  to_district_name: String!
+  to_province_name: String!
+}
+
+type GhnCodPilotCarrier {
+  order_code: String!
+  carrier_status: String
+  created_at: String
+  expected_delivery_at: String
+  create_fee_vnd: Float
+  soc_fee_vnd: Float
+  cod_vnd: Float
+  timeline: [GhnSandboxTracking!]!
+}

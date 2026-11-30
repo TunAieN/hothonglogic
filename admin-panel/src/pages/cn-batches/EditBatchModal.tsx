@@ -2,14 +2,12 @@ import { useEffect, useMemo, useState } from "react";
 import {
   Button,
   Card,
-  Col,
   DatePicker,
   Form,
   Input,
   InputNumber,
   Modal,
   Popconfirm,
-  Row,
   Select,
   Space,
   Table,
@@ -18,11 +16,15 @@ import {
   message,
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
-import { CopyOutlined, DeleteOutlined, EditOutlined, PlusOutlined } from "@ant-design/icons";
+import {
+  CalendarOutlined, ClockCircleOutlined, CopyOutlined, DashboardOutlined, DeleteOutlined, EditOutlined,
+  HomeOutlined, InboxOutlined, InfoCircleOutlined, PlusOutlined, ProfileOutlined, SaveOutlined, TagOutlined, TruckOutlined,
+} from "@ant-design/icons";
 import type { Key } from "react";
 import {
   calculateBatchTotals,
   calculatePackageVolume,
+  getBatchStatusTag,
   mapBatchToEditFormValues,
 } from "./helpers";
 import type { BatchEditFormValues, BatchPackageRow, BatchViewModel } from "./types";
@@ -111,100 +113,125 @@ export const EditBatchModal = ({
 
   return (
     <Modal
-      title="Sửa thông tin lô hàng vận chuyển"
+      title={
+        <div className="batch-edit-heading">
+          <span className="batch-edit-heading-icon" aria-hidden><EditOutlined /></span>
+          <div>
+            <div className="batch-edit-title">Sửa thông tin lô hàng vận chuyển</div>
+            <div className="batch-edit-subtitle">Cập nhật thông tin chung, thông số và danh sách vận đơn của lô hàng.</div>
+          </div>
+        </div>
+      }
       open={Boolean(batch)}
+      centered
       onCancel={onCancel}
       afterClose={() => setEditingRowKeys([])}
-      width={1400}
+      width="min(1280px, 92vw)"
       className="batch-edit-modal"
       destroyOnClose
       forceRender
       maskClosable={false}
       confirmLoading={loading}
       okText="Lưu thay đổi"
+      okButtonProps={{ icon: <SaveOutlined /> }}
       cancelText="Hủy"
       onOk={() => void handleSubmit()}
-      styles={{ body: { maxHeight: "calc(100vh - 190px)", overflowY: "auto" } }}
     >
       {batch ? (
-        <Form<BatchEditFormValues> form={form} layout="vertical" requiredMark>
-          <Row gutter={[24, 0]}>
-            <Col xs={24} lg={8}>
-              <Form.Item label="Mã lô hàng" name="batchCode" rules={[{ required: true }]}>
-                <Input
-                  readOnly
-                  suffix={
-                    <Button
-                      type="text"
-                      size="small"
-                      aria-label="Sao chép mã lô"
-                      icon={<CopyOutlined />}
-                      onClick={() => {
-                        void navigator.clipboard.writeText(batch.batchCode);
-                        message.success("Đã sao chép mã lô.");
-                      }}
-                    />
-                  }
-                />
-              </Form.Item>
-            </Col>
-            <Col xs={24} lg={8}>
-              <Form.Item label="Kho nhận" name="receivingWarehouseName" rules={[{ required: true, message: "Vui lòng chọn kho nhận." }]}>
-                <Select showSearch options={receivingWarehouseOptions} placeholder="Chọn kho nhận" />
-              </Form.Item>
-            </Col>
-            <Col xs={24} lg={8}>
-              <Form.Item label="Trạng thái" name="status" rules={[{ required: true }]}>
-                <Select
-                  disabled
-                  options={[{ value: "pending", label: <Tag color="gold">Chờ xuất kho</Tag> }]}
-                />
-              </Form.Item>
-            </Col>
+        <Form<BatchEditFormValues> form={form} layout="vertical" requiredMark className="batch-edit-form">
+          <Form.Item name="batchCode" rules={[{ required: true }]} hidden><Input readOnly /></Form.Item>
+          <div className="batch-edit-banner">
+            <span className="batch-edit-banner-label">
+              <InboxOutlined />
+              <Text strong ellipsis={{ tooltip: batch.batchCode }}>Lô hàng: {batch.batchCode}</Text>
+              <Button
+                type="text"
+                size="small"
+                aria-label="Sao chép mã lô"
+                icon={<CopyOutlined />}
+                onClick={() => {
+                  void navigator.clipboard.writeText(batch.batchCode);
+                  message.success("Đã sao chép mã lô.");
+                }}
+              />
+            </span>
+            <span className="batch-edit-current-status" data-status={batch.status}>{getBatchStatusTag(batch.status)}</span>
+          </div>
 
-            <Col xs={24} lg={8}>
-              <Form.Item label="Ngày phát" name="departedAt" rules={[{ required: true, message: "Vui lòng chọn ngày phát." }]}>
-                <DatePicker showTime format="DD/MM/YYYY HH:mm" style={{ width: "100%" }} />
-              </Form.Item>
-            </Col>
-            <Col xs={24} lg={8}>
-              <Form.Item label="Loại hình vận chuyển" name="shippingType" rules={[{ required: true }]}>
-                <Select options={SHIPPING_OPTIONS} />
-              </Form.Item>
-            </Col>
-            <Col xs={24} lg={8}>
-              <Form.Item label="Giá cước" name="freightCost" rules={[{ type: "number", min: 0, message: "Giá cước không được âm." }]}>
-                <InputNumber min={0} precision={2} addonAfter="RMB" placeholder="Nhập giá cước" style={{ width: "100%" }} />
-              </Form.Item>
-            </Col>
+          <section className="batch-edit-section" aria-labelledby="batch-edit-general">
+            <h3 id="batch-edit-general"><InfoCircleOutlined /> Thông tin chung</h3>
+            <div className="batch-edit-grid batch-edit-grid-three">
+              <div className="batch-edit-field">
+                <span className="batch-edit-field-icon" aria-hidden><HomeOutlined /></span>
+                <Form.Item label="Kho nhận" name="receivingWarehouseName" rules={[{ required: true, message: "Vui lòng chọn kho nhận." }]}>
+                  <Select showSearch options={receivingWarehouseOptions} placeholder="Chọn kho nhận" />
+                </Form.Item>
+              </div>
+              <div className="batch-edit-field">
+                <span className="batch-edit-field-icon" aria-hidden><TruckOutlined /></span>
+                <Form.Item label="Loại hình vận chuyển" name="shippingType" rules={[{ required: true }]}>
+                  <Select options={SHIPPING_OPTIONS} />
+                </Form.Item>
+              </div>
+              <div className="batch-edit-field">
+                <span className="batch-edit-field-icon" aria-hidden><ClockCircleOutlined /></span>
+                <Form.Item label="Trạng thái" name="status" rules={[{ required: true }]} className="batch-edit-status-field">
+                  <Select disabled options={[{ value: "pending", label: <Tag color="gold">Chờ xuất kho</Tag> }]} />
+                </Form.Item>
+              </div>
+            </div>
+            <div className="batch-edit-grid batch-edit-grid-two">
+              <div className="batch-edit-field">
+                <span className="batch-edit-field-icon" aria-hidden><CalendarOutlined /></span>
+                <Form.Item label="Ngày phát" name="departedAt" rules={[{ required: true, message: "Vui lòng chọn ngày phát." }]}>
+                  <DatePicker showTime format="DD/MM/YYYY HH:mm" style={{ width: "100%" }} classNames={{ popup: { root: "batch-edit-date-popup" } }} />
+                </Form.Item>
+              </div>
+              <div className="batch-edit-field">
+                <span className="batch-edit-field-icon" aria-hidden><CalendarOutlined /></span>
+                <Form.Item label="Ngày nhận dự kiến" name="expectedArrivalAt" rules={[{ required: true, message: "Vui lòng chọn ngày nhận dự kiến." }]}>
+                  <DatePicker showTime format="DD/MM/YYYY HH:mm" style={{ width: "100%" }} classNames={{ popup: { root: "batch-edit-date-popup" } }} />
+                </Form.Item>
+              </div>
+            </div>
+          </section>
 
-            <Col xs={24} lg={8}>
-              <Form.Item label="Khối lượng lô hàng" name="totalWeight" rules={[{ required: true }]}>
-                <Input readOnly value={totals.totalWeight.toFixed(2)} suffix="kg" />
-              </Form.Item>
-            </Col>
-            <Col xs={24} lg={8}>
-              <Form.Item label="Thể tích" name="totalVolume" rules={[{ required: true }]}>
-                <Input readOnly value={totals.totalVolume.toFixed(4)} suffix="m³" />
-              </Form.Item>
-            </Col>
-            <Col xs={24} lg={8}>
-              <Form.Item label="Ngày nhận dự kiến" name="expectedArrivalAt" rules={[{ required: true, message: "Vui lòng chọn ngày nhận dự kiến." }]}>
-                <DatePicker showTime format="DD/MM/YYYY HH:mm" style={{ width: "100%" }} />
-              </Form.Item>
-            </Col>
+          <section className="batch-edit-section" aria-labelledby="batch-edit-measurements">
+            <h3 id="batch-edit-measurements"><InboxOutlined /> Thông số lô hàng</h3>
+            <div className="batch-edit-grid batch-edit-grid-three">
+              <div className="batch-edit-field">
+                <span className="batch-edit-field-icon" aria-hidden><DashboardOutlined /></span>
+                <Form.Item label="Khối lượng lô hàng" name="totalWeight" rules={[{ required: true }]}>
+                  <Input readOnly value={totals.totalWeight.toFixed(2)} suffix={<span className="batch-edit-unit">kg</span>} />
+                </Form.Item>
+              </div>
+              <div className="batch-edit-field">
+                <span className="batch-edit-field-icon" aria-hidden><InboxOutlined /></span>
+                <Form.Item label="Thể tích" name="totalVolume" rules={[{ required: true }]}>
+                  <Input readOnly value={totals.totalVolume.toFixed(4)} suffix={<span className="batch-edit-unit">m³</span>} />
+                </Form.Item>
+              </div>
+              <div className="batch-edit-field">
+                <span className="batch-edit-field-icon" aria-hidden><TagOutlined /></span>
+                <Form.Item label="Giá cước" name="freightCost" rules={[{ type: "number", min: 0, message: "Giá cước không được âm." }]}>
+                  <InputNumber min={0} precision={2} addonAfter="RMB" rootClassName="batch-edit-freight" placeholder="Nhập giá cước" style={{ width: "100%" }} />
+                </Form.Item>
+              </div>
+            </div>
+          </section>
 
-            <Col span={24}>
-              <Form.Item label="Ghi chú" name="note">
-                <Input.TextArea
-                  rows={3}
-                  maxLength={500}
-                  showCount
-                  placeholder="Nhập lưu ý về đóng gói, vận chuyển hoặc bàn giao..."
-                />
-              </Form.Item>
-            </Col>
-          </Row>
+          <section className="batch-edit-section batch-edit-note" aria-labelledby="batch-edit-note-title">
+            <h3 id="batch-edit-note-title"><EditOutlined /> Ghi chú</h3>
+            <Form.Item name="note">
+              <Input.TextArea
+                aria-labelledby="batch-edit-note-title"
+                rows={3}
+                maxLength={500}
+                showCount
+                placeholder="Nhập lưu ý về đóng gói, vận chuyển hoặc bàn giao..."
+              />
+            </Form.Item>
+          </section>
 
           <Form.List name="packages" rules={[{ validator: async (_, value) => value?.length ? Promise.resolve() : Promise.reject(new Error("Lô hàng phải có ít nhất một vận đơn.")) }]}>
             {(fields, { add, remove }, { errors }) => {
@@ -212,27 +239,27 @@ export const EditBatchModal = ({
                 {
                   title: "#",
                   key: "index",
-                  width: 56,
+                  width: 48,
                   align: "center",
                   render: (_, __, index) => index + 1,
                 },
                 {
                   title: "Mã vận đơn",
                   key: "trackingNumber",
-                  width: 210,
+                  width: 172,
                   render: (_, item) => {
                     const editing = editingRowKeys.includes(item.row.key);
                     return editing ? (
                       <Form.Item name={[item.fieldKey, "trackingNumber"]} style={{ margin: 0 }} rules={[{ required: true, message: "Nhập mã vận đơn." }]}>
                         <Input disabled={Boolean(item.row.id)} placeholder="Nhập mã đã có tại kho TQ" />
                       </Form.Item>
-                    ) : <Text strong>{item.row.trackingNumber}</Text>;
+                    ) : <Text strong className="batch-edit-tracking" ellipsis={{ tooltip: item.row.trackingNumber }}>{item.row.trackingNumber}</Text>;
                   },
                 },
                 ...(["weight", "length", "width", "height"] as const).map((field) => ({
                   title: field === "weight" ? "Khối lượng (kg)" : field === "length" ? "Dài (cm)" : field === "width" ? "Rộng (cm)" : "Cao (cm)",
                   key: field,
-                  width: 145,
+                  width: 110,
                   align: "center" as const,
                   render: (_: unknown, item: { fieldKey: number; row: BatchPackageRow }) => {
                     const editing = editingRowKeys.includes(item.row.key);
@@ -253,14 +280,14 @@ export const EditBatchModal = ({
                 {
                   title: "Thể tích (m³)",
                   key: "volume",
-                  width: 150,
+                  width: 112,
                   align: "center",
                   render: (_, item) => <Text>{calculatePackageVolume(item.row).toFixed(4)}</Text>,
                 },
                 {
                   title: "Hành động",
                   key: "actions",
-                  width: 120,
+                  width: 104,
                   align: "center",
                   render: (_, item) => {
                     const editing = editingRowKeys.includes(item.row.key);
@@ -306,7 +333,7 @@ export const EditBatchModal = ({
               return (
                 <Card
                   className="batch-package-card"
-                  title="Danh sách vận đơn"
+                  title={<span className="batch-edit-table-title"><ProfileOutlined /> Danh sách vận đơn</span>}
                   extra={
                     <Button
                       type="primary"
@@ -327,8 +354,8 @@ export const EditBatchModal = ({
                     columns={columns}
                     dataSource={dataSource}
                     pagination={false}
-                    scroll={{ x: 1100 }}
-                    size="middle"
+                    scroll={{ x: 876, y: fields.length > 5 ? 218 : undefined }}
+                    size="small"
                     summary={() => (
                       <Table.Summary.Row className="batch-total-row">
                         <Table.Summary.Cell index={0} />

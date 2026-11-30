@@ -25,3 +25,4 @@ export const orderStatusMap = Object.freeze({
 });
 
 export const getOrderStatus = (status) => orderStatusMap[status] || { label: status || "Chưa xác định", tone: "neutral", group: "unknown" };
+export const checkoutPaymentLabels = { prepaid: "Thanh toán trước", cod: "Thu hộ khi giao (COD)", pickup: "Thanh toán tại kho" };

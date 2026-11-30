@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, ArrowLeft, Box, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, Clock3, Coins, Copy, CreditCard, Database, ExternalLink, Eye, FileClock, FileText, Filter, Headphones, Layers3, Link2, Mail, Package, PackageCheck, Pencil, Phone, Search, Send, ShoppingBag, ShoppingCart, Trash2, UserRound, X } from "lucide-react";
+import { AlertCircle, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, ExternalLink, Eye, FileClock, Filter, Package, PackageCheck, Pencil, Search, Send, ShoppingBag, ShoppingCart, Trash2, X } from "lucide-react";
 import {
   createProductLookupRequest, getProductLookupRequest,
-  getCustomerOrder, getCustomerOrders, submitCustomerPurchaseRequest,
+  getCustomerOrder, getCustomerOrders, submitCustomerPurchaseRequest, updatePurchaseCheckout,
 } from "../../api/customerPortal.js";
 import { EmptyState, LoadingState, PageHeader, StatusBadge } from "../../components/customer/PortalComponents.jsx";
 import ProductThumbnail from "../../components/customer/ProductThumbnail.jsx";
-import { OrderShipmentPanel } from "./RealCustomerLogisticsPages.jsx";
+import { OrderPurchaseDetail } from "./OrderPurchaseDetail.jsx";
 import ProductPreviewPanel from "../../components/customer/ProductPreviewPanel.jsx";
 import ProductVariantSelector from "../../components/customer/ProductVariantSelector.jsx";
 import { formatDateTime, formatVnd } from "../../utils/customerFormatters.js";
@@ -14,7 +14,7 @@ import { detectProductSource, getProductMetadata, validateProductUrl } from "../
 import { detectCustomerExtension, extractProductWithExtension, mapExtensionProduct } from "../../services/customerExtension.js";
 import { priceForQuantity, semanticValue, variantLabel } from "../../services/skuSelection.js";
 import useCustomerCart from "../../hooks/useCustomerCart.js";
-import { AddressSelectionModal } from "../../components/customer/CustomerAddressBook.jsx";
+import { PurchaseCheckoutModal } from "../../components/customer/CustomerAddressBook.jsx";
 import { getTotals as getCartTotals } from "../../services/customerLocalCart.js";
 import styles from "../../components/customer/CustomerPortal.module.css";
 import feature from "../../components/customer/CustomerPortalFeatures.module.css";
@@ -363,7 +363,7 @@ export function RealCartAndDraftsPage({ routes, customerId, navigate = (destinat
     if (incompleteItem) { setError(`Sản phẩm “${incompleteItem.title || "Chưa có tên"}” chưa đủ link, tên hoặc phân loại bắt buộc.`); return; }
     setError(""); setMessage(""); setAddressModalOpen(true);
   };
-  const submit = async (customerAddressId) => {
+  const submit = async (checkout) => {
     const itemRefs = selectedItems.map((item) => item.local_item_id.slice(-8));
     submitDebug("click_received", { selectedCount: selectedItems.length, selectedItemRefs: itemRefs, locked: submittingRef.current });
     if (submittingRef.current) {
@@ -390,9 +390,9 @@ export function RealCartAndDraftsPage({ routes, customerId, navigate = (destinat
     const snapshot = selectedItems.map((item) => ({ ...item, selected_attributes: { ...item.selected_attributes } }));
     let destination = null;
     try {
-      const submission = cart.getOrCreateSubmission(snapshot, cart.requestNote);
+      const submission = cart.getOrCreateSubmission(snapshot, cart.requestNote, checkout);
       submitDebug("api_request_started", { selectedCount: snapshot.length, selectedItemRefs: itemRefs, locked: true, pendingKeyPresent: Boolean(submission.idempotency_key) });
-      const response = await submitCustomerPurchaseRequest({ idempotency_key: submission.idempotency_key, customer_address_id: customerAddressId, note: cart.requestNote || null, items: snapshot });
+      const response = await submitCustomerPurchaseRequest({ idempotency_key: submission.idempotency_key, ...checkout, note: cart.requestNote || null, items: snapshot });
       const order = response?.order;
       if (!order?.id) throw new Error("Hệ thống chưa trả về mã yêu cầu mua hộ. Giỏ hàng vẫn được giữ nguyên.");
       cart.removeSubmittedSnapshot(snapshot, submission.idempotency_key);
@@ -419,7 +419,7 @@ export function RealCartAndDraftsPage({ routes, customerId, navigate = (destinat
 
   return <><PageHeader icon={ShoppingCart} eyebrow="Mua hộ hàng Trung Quốc" title="Giỏ hàng & bản nháp" description="Quản lý các sản phẩm đã chọn, chỉnh sửa trước khi gửi yêu cầu mua hộ hoặc lưu làm bản nháp." action={<a className={styles.primaryAction} href={routes.createOrder}>Thêm sản phẩm</a>} />
     <div className={feature.cartTabs} role="tablist" aria-label="Giỏ hàng và bản nháp"><button type="button" role="tab" aria-selected={tab === "cart"} onClick={() => setTab("cart")}><ShoppingCart />Giỏ hàng hiện tại <b>{cart.items.length}</b></button><button type="button" role="tab" aria-selected={tab === "drafts"} onClick={() => setTab("drafts")}><ClipboardList />Bản nháp đã lưu <b>{cart.drafts.length}</b></button></div>
-    {(error || cart.storageError) && <p className={feature.error} role="alert">{error || cart.storageError}</p>}{message && <p className={feature.notice} role="status">{message}</p>}
+    {((error && !addressModalOpen) || cart.storageError) && <p className={feature.error} role="alert">{error || cart.storageError}</p>}{message && <p className={feature.notice} role="status">{message}</p>}
     {tab === "cart" ? <><div className={feature.cartWorkspace}><section className={feature.cartPanel}>{cart.items.length ? <><div className={feature.cartBulkBar}><label><input type="checkbox" checked={allSelected} onChange={toggleAll} /><span>Chọn tất cả ({selectedItems.length}/{cart.items.length} sản phẩm)</span></label><div><button type="button" className={feature.bulkDanger} disabled={!selectedItems.length} onClick={removeSelected}><Trash2 />Xóa đã chọn</button><button type="button" className={feature.bulkSave} disabled={!selectedItems.length} onClick={saveSelectedDraft}><ClipboardList />Lưu thành bản nháp</button></div></div><div className={feature.cartTableHeader}><span>Sản phẩm</span><span>Đơn giá tham khảo (CNY)</span><span>Số lượng</span><span>Thành tiền (CNY)</span><span>Thao tác</span></div><div className={feature.cartProductList}>{cart.items.map((item) => {
       const attributes = Object.entries(item.selected_attributes || {});
       const complete = Boolean(item.product_url && item.title && (!item.sku_required || item.sku_id));
@@ -433,18 +433,11 @@ export function RealCartAndDraftsPage({ routes, customerId, navigate = (destinat
     })}</div></> : <div className={feature.cartEmpty}><ShoppingCart /><h2>Giỏ hàng đang trống</h2><p>Dán link sản phẩm, chọn SKU và thêm vào giỏ để chuẩn bị yêu cầu mua hộ.</p><a className={feature.primary} href={routes.createOrder}>Tạo yêu cầu mua hộ</a></div>}</section>
       <aside className={feature.cartSummary}><header><ShoppingCart /><div><h2>Tóm tắt giỏ hàng</h2><p>Tính theo sản phẩm đang được chọn.</p></div></header><dl><div><dt>Sản phẩm trong giỏ</dt><dd>{cart.items.length}</dd></div><div><dt>Sản phẩm được chọn</dt><dd>{selectedItems.length}</dd></div><div><dt>Tổng số lượng đã chọn</dt><dd>{selectedTotals.totalQuantity}</dd></div><div><dt>Tổng tiền tham khảo</dt><dd>{totalLabel}</dd></div></dl>{selectedTotals.unknownPriceCount > 0 && <p className={feature.referenceNote}>{selectedTotals.unknownPriceCount} mặt hàng được chọn chưa có giá xác minh và không được tự tính là 0.</p>}<label className={feature.field}><span>Ghi chú chung cho yêu cầu</span><textarea value={cart.requestNote} maxLength="2000" onChange={(event) => act(() => cart.updateRequestNote(event.target.value), "")} placeholder="Ví dụ: giao hàng gộp, yêu cầu đóng gói..." /><small>{cart.requestNote.length}/2000 · tự động lưu trên trình duyệt</small></label><p className={feature.referenceNote}>Giá chỉ mang tính tham khảo. Chi phí thực tế sẽ được nhân viên xác nhận khi đặt hàng.</p><button type="button" className={feature.secondaryWide} disabled={!selectedItems.length} onClick={saveSelectedDraft}><ClipboardList />Lưu bản nháp</button><button type="button" className={`${feature.primary} ${feature.submitCartButton}`} data-submit-state={submitPhase} disabled={submitting || submitPhase === "validating"} aria-busy={submitting || submitPhase === "validating"} onClick={chooseAddress}><Send />{submitPhase === "validating" ? "Đang kiểm tra sản phẩm..." : submitting ? "Đang gửi yêu cầu..." : `Gửi ${selectedItems.length} sản phẩm mua hộ`}</button></aside>
     </div>{renderDrafts(2)}</> : renderDrafts()}
-    <AddressSelectionModal open={addressModalOpen} busy={submitting} onClose={() => { if (!submitting) setAddressModalOpen(false); }} onConfirm={submit} />
+    {addressModalOpen && <PurchaseCheckoutModal items={selectedItems} busy={submitting} submitError={error} onClose={() => { if (!submitting) setAddressModalOpen(false); }} onConfirm={submit} />}
   </>;
 }
 
 const formatCny = (value) => value === null || value === undefined || value === "" ? "Chưa xác định" : `${Number(value).toLocaleString("vi-VN", { maximumFractionDigits: 2 })} CNY`;
-const formatOptionalVnd = (value, exchangeRate) => value && exchangeRate ? formatVnd(value) : "Chưa xác định";
-const creationSourceLabel = (source) => ({ customer_portal: "Khách hàng tự gửi", admin_portal: "Nhân viên tạo hộ", legacy: "Đơn cũ / chưa phân loại" })[source] || "Chưa có thông tin";
-const paymentLabel = (payment) => {
-  if (!payment?.status) return "Chưa có yêu cầu thanh toán";
-  return ({ paid: "Đã thanh toán", partial_paid: "Đã thanh toán một phần", waiting_payment: "Chờ thanh toán", unpaid: "Chưa thanh toán", draft: "Chưa phát hành" })[payment.status] || payment.status.replaceAll("_", " ");
-};
-const historyLabel = (type) => ({ created: "Đã gửi yêu cầu", order_updated: "Đơn hàng được cập nhật", tracking: "Cập nhật vận chuyển", cn_warehouse_received: "Đã tới kho Trung Quốc", invoice: "Đã phát hành thanh toán" })[type] || type.replaceAll("_", " ");
 const statusTotal = (statistics, statuses) => statuses.reduce((sum, status) => sum + Number(statistics?.by_status?.[status] || 0), 0);
 const visiblePages = (current, last) => {
   if (last <= 7) return Array.from({ length: last }, (_, index) => index + 1);
@@ -494,8 +487,8 @@ export function RealOrdersPage({ historyMode = false, routes }) {
   const clearFilters = () => { setDraftSearch(""); setDraftStatus(""); setDraftFrom(""); setDraftTo(""); setSearch(""); setStatus(""); setCreatedFrom(""); setCreatedTo(""); setPage(1); };
   const hasFilters = Boolean(search || status || createdFrom || createdTo || draftSearch || draftStatus || draftFrom || draftTo);
   const stats = historyMode
-    ? [["Tổng đơn hàng", statistics?.total ?? total, ClipboardList, "orange"], ["Đã hoàn thành", statusTotal(statistics, ["completed", "delivered"]), PackageCheck, "green"], ["Đang vận chuyển", statusTotal(statistics, ["shipping", "in_transit", "shipped", "receiving", "waiting_cn_warehouse"]), ShoppingBag, "blue"], ["Đang xử lý", statusTotal(statistics, ["pending", "processing", "awaiting_deposit", "deposited", "awaiting_tracking", "purchasing"]), FileClock, "amber"], ["Đã hủy", statusTotal(statistics, ["cancelled", "canceled"]), X, "red"]]
-    : [["Tổng đơn hàng", statistics?.total ?? total, ShoppingBag, "orange"], ["Đang xử lý", statusTotal(statistics, ["pending", "processing", "awaiting_deposit", "deposited", "awaiting_tracking"]), FileClock, "blue"], ["Đang mua hàng", statusTotal(statistics, ["purchasing"]), ShoppingCart, "amber"], ["Đang vận chuyển", statusTotal(statistics, ["shipping", "in_transit", "shipped", "receiving", "waiting_cn_warehouse"]), Package, "violet"]];
+    ? [["Tổng đơn hàng", statistics?.total ?? total, ClipboardList, "primary"], ["Đã hoàn thành", statusTotal(statistics, ["completed", "delivered"]), PackageCheck, "green"], ["Đang vận chuyển", statusTotal(statistics, ["shipping", "in_transit", "shipped", "receiving", "waiting_cn_warehouse"]), ShoppingBag, "blue"], ["Đang xử lý", statusTotal(statistics, ["pending", "processing", "awaiting_deposit", "deposited", "awaiting_tracking", "purchasing"]), FileClock, "amber"], ["Đã hủy", statusTotal(statistics, ["cancelled", "canceled"]), X, "red"]]
+    : [["Tổng đơn hàng", statistics?.total ?? total, ShoppingBag, "primary"], ["Đang xử lý", statusTotal(statistics, ["pending", "processing", "awaiting_deposit", "deposited", "awaiting_tracking"]), FileClock, "blue"], ["Đang mua hàng", statusTotal(statistics, ["purchasing"]), ShoppingCart, "amber"], ["Đang vận chuyển", statusTotal(statistics, ["shipping", "in_transit", "shipped", "receiving", "waiting_cn_warehouse"]), Package, "violet"]];
   return <><div className={feature.ordersHeader}><PageHeader icon={historyMode ? FileClock : ShoppingBag} title={historyMode ? "Lịch sử đơn hàng" : "Đơn hàng mua hộ"} description={historyMode ? "Tra cứu các đơn hàng đã tạo theo thời gian và trạng thái xử lý thực tế." : "Theo dõi các yêu cầu mua hộ đang được tiếp nhận, mua hàng và vận chuyển."} /></div>
     <div className={`${feature.orderStats} ${historyMode ? feature.historyOrderStats : ""}`}>{stats.map(([label, value, Icon, tone]) => <article className={`${feature.orderStat} ${feature[`stat_${tone}`]}`} key={label}><span className={feature.orderStatIcon}><Icon /></span><div><small>{label}</small><strong>{value}</strong></div><Icon className={feature.orderStatWatermark} aria-hidden="true" /></article>)}</div>
     <form className={`${feature.orderFilterForm} ${historyMode ? feature.historyFilterForm : ""}`} onSubmit={applyFilters}><label className={feature.orderSearch}><Search /><input aria-label="Tìm kiếm đơn hàng" value={draftSearch} onChange={(event) => setDraftSearch(event.target.value)} placeholder="Tìm mã đơn, tên sản phẩm hoặc link sản phẩm..." /></label>{!historyMode && <label className={feature.orderFilterField}><span>Trạng thái</span><div><Filter /><select aria-label="Lọc trạng thái" value={draftStatus} onChange={(event) => setDraftStatus(event.target.value)}><option value="">Tất cả trạng thái</option><option value="pending">Chờ xử lý</option><option value="awaiting_deposit">Chờ đặt cọc</option><option value="purchasing">Đang mua hàng</option><option value="waiting_cn_warehouse">Chờ về kho Trung Quốc</option><option value="receiving">Đang tiếp nhận</option><option value="shipped">Đang vận chuyển</option><option value="completed">Hoàn tất</option><option value="cancelled">Đã hủy</option></select></div></label>}<label className={feature.orderDateField}><span>{historyMode ? "Khoảng thời gian" : "Thời gian tạo đơn"}</span><div><CalendarDays /><input aria-label="Từ ngày" title="Từ ngày" type="date" value={draftFrom} onChange={updateDraftFrom} /><i>–</i><input aria-label="Đến ngày" title="Đến ngày" type="date" min={draftFrom || undefined} value={draftTo} onChange={(event) => setDraftTo(event.target.value)} />{hasFilters && <button aria-label="Xóa bộ lọc" type="button" onClick={clearFilters}><X /></button>}</div></label>{historyMode && <label className={feature.orderFilterField}><span>Trạng thái</span><div><Filter /><select aria-label="Lọc trạng thái" value={draftStatus} onChange={(event) => setDraftStatus(event.target.value)}><option value="">Tất cả trạng thái</option><option value="pending">Chờ xử lý</option><option value="awaiting_deposit">Chờ đặt cọc</option><option value="purchasing">Đang mua hàng</option><option value="waiting_cn_warehouse">Chờ về kho Trung Quốc</option><option value="receiving">Đang tiếp nhận</option><option value="shipped">Đang vận chuyển</option><option value="completed">Hoàn tất</option><option value="cancelled">Đã hủy</option></select></div></label>}<button className={feature.applyFilterButton} type="submit"><Filter />Lọc</button></form>
@@ -505,6 +498,10 @@ export function RealOrdersPage({ historyMode = false, routes }) {
 
 export function RealOrderDetailPage({ routes }) {
   const id = new URLSearchParams(window.location.search).get("id") || window.location.pathname.split("/").filter(Boolean).pop(); const [order, setOrder] = useState(null); const [error, setError] = useState(""); const [retryKey, setRetryKey] = useState(0); const [copyState, setCopyState] = useState("");
+  const [editingCheckout, setEditingCheckout] = useState(false);
+  const [checkoutBusy, setCheckoutBusy] = useState(false);
+  const [checkoutError, setCheckoutError] = useState("");
+  const checkoutLock = useRef(false);
   useEffect(() => { let active = true; getCustomerOrder(id).then(({ order: value }) => { if (active) setOrder(value); }).catch((reason) => { if (active) setError(errorText(reason)); }); return () => { active = false; }; }, [id, retryKey]);
   const copyOrderCode = async () => {
     try { await navigator.clipboard.writeText(order.order_code); setCopyState("Đã sao chép"); }
@@ -512,34 +509,26 @@ export function RealOrderDetailPage({ routes }) {
   };
   if (error) return <><PageHeader title="Không thể mở đơn hàng" /><section className={feature.contentCard}><p className={feature.error} role="alert">{error}</p><button className={feature.primary} type="button" onClick={() => { setError(""); setRetryKey((value) => value + 1); }}>Thử lại</button></section></>;
   if (!order) return <LoadingState />;
-  const items = order.items || [];
-  const isCustomerSubmission = order.creation_source === "customer_portal";
-  const priceTitle = isCustomerSubmission ? "Đơn giá tham khảo" : "Đơn giá (CNY)";
-  const totalTitle = isCustomerSubmission ? "Tổng tiền tham khảo" : "Tổng tiền sản phẩm";
-  const stats = [
-    ["Trạng thái đơn", <StatusBadge status={order.status} />, CheckCircle2, "green"],
-    ["Ngày tạo", formatDateTime(order.created_at), CalendarDays, "violet"],
-    ["Tổng sản phẩm", `${order.item_count ?? items.length} sản phẩm`, Box, "blue"],
-    [totalTitle, formatCny(order.product_total_cny), Coins, "amber"],
-    ["Thanh toán", paymentLabel(order.payment), CreditCard, "orange"],
-    ["Nhân viên phụ trách", order.account_manager?.name || "Chưa tiếp nhận", UserRound, "slate"],
-  ];
-  return <div className={feature.orderDetailPage}>
-    <header className={feature.detailHero}><div className={feature.detailHeroTitle}><span><ShoppingBag /></span><div><h1>Chi tiết đơn mua hộ</h1><p>Thông tin chi tiết, tiến trình xử lý và lịch sử của đơn hàng mua hộ.</p></div></div><div className={feature.detailCode}><span>Mã đơn: <strong>{order.order_code}</strong></span><button type="button" onClick={copyOrderCode} aria-label="Sao chép mã đơn"><Copy /></button>{copyState && <small role="status">{copyState}</small>}</div></header>
-    <section className={feature.detailStats} aria-label="Tổng quan nhanh">{stats.map(([label, value, Icon, tone]) => <article className={`${feature.detailStat} ${feature[`detailStat_${tone}`]}`} key={label}><span><Icon /></span><div><small>{label}</small><strong>{value}</strong></div></article>)}</section>
-    <div className={feature.detailContentGrid}>
-      <section className={feature.detailPanel}><header className={feature.detailPanelHeader}><div><Box /><h2>Sản phẩm ({items.length})</h2></div></header>
-        {items.length ? <><div className={feature.detailProductTable}><table><thead><tr><th>#</th><th>Sản phẩm</th><th>Phân loại / SKU</th><th>SL</th><th>{priceTitle}<br />(CNY)</th><th>Thành tiền<br />(CNY)</th><th>Ghi chú</th><th>Trạng thái</th></tr></thead><tbody>{items.map((item, index) => {
-          const attributes = Object.entries(item.selected_attributes || {}); const variant = item.variant_label || [item.color, item.size].filter(Boolean).join(" / ");
-          return <tr key={item.id}><td>{index + 1}</td><td><div className={feature.detailProduct}><ProductThumbnail src={item.product_image} alt={item.product_name || "Sản phẩm"} size="medium" /><div><strong>{item.product_name || "Chưa có tên sản phẩm"}</strong><p><b>{productSource(item) || "Nguồn chưa xác định"}</b>{item.product_link && <a href={item.product_link} target="_blank" rel="noreferrer"><Link2 />Mở link</a>}</p></div></div></td><td><div className={feature.detailVariant}>{variant && <strong>{variant}</strong>}{attributes.map(([name, value]) => <small key={name}>{name}: {value}</small>)}{item.source_sku_id && <small>SKU: {item.source_sku_id}</small>}{!variant && !attributes.length && !item.source_sku_id && <span>—</span>}</div></td><td>{item.quantity}</td><td>{formatCny(item.price_cny)}</td><td>{formatCny(item.reference_subtotal_cny ?? (item.subtotal_cny && Number(item.subtotal_cny) > 0 ? item.subtotal_cny : null))}</td><td>{item.note || "—"}</td><td><StatusBadge status={order.status} /></td></tr>;
-        })}</tbody></table></div><div className={feature.detailProductCards}>{items.map((item) => <article key={item.id}><div><ProductThumbnail src={item.product_image} alt={item.product_name || "Sản phẩm"} size="large" /><div><strong>{item.product_name || "Chưa có tên sản phẩm"}</strong><small>{item.variant_label || [item.color, item.size].filter(Boolean).join(" / ") || "Chưa có phân loại"}</small></div></div><dl><div><dt>Số lượng</dt><dd>{item.quantity}</dd></div><div><dt>{priceTitle}</dt><dd>{formatCny(item.price_cny)}</dd></div><div><dt>Thành tiền</dt><dd>{formatCny(item.reference_subtotal_cny)}</dd></div></dl>{item.product_link && <a href={item.product_link} target="_blank" rel="noreferrer"><ExternalLink />Mở link sản phẩm</a>}</article>)}</div></> : <EmptyState title="Đơn hàng chưa có sản phẩm" />}
-      </section>
-      <aside className={`${feature.detailPanel} ${feature.detailOverview}`}><header className={feature.detailPanelHeader}><div><Layers3 /><h2>Tổng quan đơn hàng</h2></div></header><dl><div><dt>Tổng sản phẩm</dt><dd>{order.item_count ?? items.length} sản phẩm</dd></div><div><dt>Tổng số lượng</dt><dd>{order.quantity ?? items.reduce((sum, item) => sum + Number(item.quantity || 0), 0)}</dd></div><div><dt>Tổng CNY</dt><dd>{formatCny(order.product_total_cny)}</dd></div><div><dt>Quy đổi VND tham khảo</dt><dd>{formatOptionalVnd(order.product_total_vnd, order.exchange_rate)}</dd></div><div><dt>Trạng thái thanh toán</dt><dd>{paymentLabel(order.payment)}</dd></div></dl><p><AlertCircle />Giá và quy đổi chỉ mang tính tham khảo cho đến khi nhân viên xác nhận.</p>{routes.support && <a className={feature.detailSupport} href={routes.support}><Headphones />Liên hệ hỗ trợ</a>}<a className={feature.detailBack} href={routes.orders}><ArrowLeft />Quay lại danh sách</a></aside>
-    </div>
-    <OrderShipmentPanel orderId={order.id} routes={routes} />
-    <div className={feature.detailLowerGrid}>
-      <section className={feature.detailPanel}><header className={feature.detailPanelHeader}><div><Clock3 /><span><h2>Tiến trình xử lý</h2><p>Các mốc đã được hệ thống ghi nhận</p></span></div></header>{order.history?.length ? <ol className={feature.detailTimeline}>{order.history.map((event, index) => <li key={`${event.type}-${event.occurred_at}-${index}`}><span><Check /></span><div><strong>{historyLabel(event.type)}</strong><small>{formatDateTime(event.occurred_at)}</small><StatusBadge status={event.status} /></div></li>)}</ol> : <EmptyState title="Chưa có lịch sử xử lý" description="Các mốc sẽ xuất hiện khi hệ thống ghi nhận thay đổi." />}</section>
-      <section className={feature.detailPanel}><header className={feature.detailPanelHeader}><div><FileText /><h2>Thông tin yêu cầu</h2></div></header><div className={feature.detailRequest}><section><h3>Ghi chú chung</h3><p>{order.note || "Không có ghi chú."}</p></section><section><h3>Thông tin liên hệ</h3>{order.customer_contact ? <dl><div><dt><UserRound />Người liên hệ</dt><dd>{order.customer_contact.name || "Chưa cung cấp"}</dd></div><div><dt><Phone />Số điện thoại</dt><dd>{order.customer_contact.phone || order.submitted_by?.phone || "Chưa cung cấp"}</dd></div><div><dt><Mail />Email</dt><dd>{order.customer_contact.email || order.submitted_by?.email || "Chưa cung cấp"}</dd></div></dl> : <p>Chưa có thông tin liên hệ trong dữ liệu đơn.</p>}</section><section className={feature.detailSource}><Database /><span>Nguồn tạo đơn</span><strong>{creationSourceLabel(order.creation_source)}</strong></section></div></section>
-    </div>
-  </div>;
+  const checkout = order.checkout;
+  const saveCheckout = async (input) => {
+    if (checkoutLock.current) return;
+    checkoutLock.current = true;
+    setCheckoutBusy(true);
+    setCheckoutError("");
+    try {
+      const response = await updatePurchaseCheckout(id, { ...input, version: checkout.version });
+      setOrder((current) => ({ ...response.order, purchases: response.order.purchases ?? current.purchases }));
+      setEditingCheckout(false);
+    } catch (reason) {
+      setCheckoutError(errorText(reason));
+    } finally {
+      checkoutLock.current = false;
+      setCheckoutBusy(false);
+    }
+  };
+  return <>
+    <OrderPurchaseDetail order={order} routes={routes} copyOrderCode={copyOrderCode} copyState={copyState}
+      productSource={productSource} onEditCheckout={() => { setCheckoutError(""); setEditingCheckout(true); }} />
+    {editingCheckout && <PurchaseCheckoutModal initial={checkout} busy={checkoutBusy} submitError={checkoutError} onConfirm={saveCheckout} onClose={() => { if (!checkoutLock.current) setEditingCheckout(false); }} />}
+  </>;
 }

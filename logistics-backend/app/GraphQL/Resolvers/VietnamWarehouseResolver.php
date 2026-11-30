@@ -3,9 +3,13 @@
 namespace App\GraphQL\Resolvers;
 
 use App\Models\VnPackage;
+use App\Models\VnWarehouse;
 use App\Services\Warehouses\Vietnam\VietnamWarehouseReceiptService;
+use GraphQL\Error\UserError;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class VietnamWarehouseResolver
 {
@@ -77,6 +81,22 @@ class VietnamWarehouseResolver
     public function startVietnamWarehouseReceipt($_, array $args)
     {
         return DB::transaction(fn () => $this->service->startReceipt($args['input'] ?? []));
+    }
+
+    public function receiptWarehouseOptions()
+    {
+        return VnWarehouse::query()->where('status', 'active')->orderBy('name')->get();
+    }
+
+    public function correctConfirmedReceiptWarehouse($_, array $args)
+    {
+        try {
+            return $this->service->correctConfirmedReceiptWarehouse(
+                $args['receipt_id'], $args['warehouse_id'], $args['reason'], (int) Auth::guard('api')->id(),
+            );
+        } catch (HttpException $error) {
+            throw new UserError($error->getMessage());
+        }
     }
 
     public function scanVietnamPackage($_, array $args): array

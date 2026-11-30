@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ManagementFilterPanel } from "../../shared/components/ManagementFilterPanel";
+import { countAppliedTableFilters } from "../../shared/components/filter-count";
 import type { CrudFilter, HttpError } from "@refinedev/core";
 import {
     DeleteButton,
@@ -199,7 +201,7 @@ export const OrderList = () => {
     const [rejectingOrder, setRejectingOrder] = useState<IOrder | null>(null);
     const [isRejectModalOpen, setIsRejectModalOpen] = useState(false);
     const [isRejecting, setIsRejecting] = useState(false);
-    const { tableProps, tableQuery, setFilters, setCurrentPage } = useTable<IOrder>({
+    const { tableProps, tableQuery, filters: appliedFilters, setFilters, setCurrentPage } = useTable<IOrder>({
         resource: "orders",
         syncWithLocation: true,
     });
@@ -634,7 +636,8 @@ export const OrderList = () => {
                     </StatsGrid>
                 )}
 
-                <Card size="small" styles={{ body: filterCardBodyStyle }}>
+                <ManagementFilterPanel cardProps={{ size: "small", styles: { body: filterCardBodyStyle } }}
+                    activeFilterCount={countAppliedTableFilters(appliedFilters, ["created_from", "created_to"])}>
                     <Form<OrderFilterValues>
                         form={filterForm}
                         layout="vertical"
@@ -752,7 +755,7 @@ export const OrderList = () => {
                             </Space>
                         </Form.Item>
                     </Form>
-                </Card>
+                </ManagementFilterPanel>
 
                 <Card>
                     {isInitialLoading ? (

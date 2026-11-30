@@ -5,6 +5,18 @@ use App\Http\Controllers\VnPackageEvidenceController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
+Route::post('orders/{order}/china-purchases', [\App\Http\Controllers\ChinaPurchaseEvidenceController::class, 'submit'])
+    ->whereNumber('order')->middleware(['auth:api', 'throttle:20,1']);
+
+Route::prefix('china-purchases/{purchase}')->middleware(['auth:api', 'throttle:60,1'])
+    ->whereNumber('purchase')->controller(\App\Http\Controllers\ChinaPurchaseEvidenceController::class)->group(function () {
+        Route::get('/', 'show');
+        Route::put('shipping', 'shipping');
+        Route::post('evidence', 'upload');
+        Route::get('evidence/{evidence}', 'original')->whereNumber('evidence');
+        Route::post('evidence/{evidence}/withdraw', 'withdraw')->whereNumber('evidence');
+    });
+
 /*
 |--------------------------------------------------------------------------
 | API Routes
@@ -26,3 +38,4 @@ Route::middleware(['auth:sanctum', 'business.writes'])->group(function () {
 });
 
 Route::post('/webhooks/sepay', SepayWebhookController::class)->middleware('throttle:120,1');
+Route::post('/webhooks/ghn-staging', \App\Http\Controllers\GhnStagingWebhookController::class)->middleware('throttle:120,1');

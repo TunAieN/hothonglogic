@@ -75,7 +75,7 @@ class GhnService
         }
 
         $payload = [
-            'service_id' => $service['service_id'],
+            ...$this->routingService($service),
             'from_district_id' => $fromDistrictId,
             'from_ward_code' => $fromWardCode,
             'to_district_id' => $districtId,
@@ -126,9 +126,13 @@ class GhnService
         }
 
         $services = $this->availableServices($fromDistrictId, $districtId);
+        if (! empty($input['cod_value'])) {
+            $type = self::stagingServiceType($dimensions['weight'], $packages->count());
+            $services = array_values(array_filter($services, fn ($service) => $service['service_type_id'] === $type));
+        }
         $service = $this->chooseService($services, isset($input['service_id']) ? (int) $input['service_id'] : null);
         $routing = [
-            'service_id' => $service['service_id'],
+            ...$this->routingService($service),
             'from_district_id' => $fromDistrictId,
             'from_ward_code' => $fromWardCode,
             'to_district_id' => $districtId,
@@ -138,23 +142,35 @@ class GhnService
             ...$routing,
             ...$dimensions,
             'insurance_value' => $this->insuranceValueService->clamp((float) ($input['insurance_value'] ?? 0)),
-            'cod_value' => 0,
+            'cod_value' => max(0, min(GhnClient::MAX_COD_VND, (int) ($input['cod_value'] ?? 0))),
             'coupon' => null,
         ];
+        if (! empty($input['check_only'])) {
+            return [
+                'mode' => strtolower(trim((string) config('services.ghn.mode', 'preview'))),
+                'services' => $services, 'service' => $service, 'current_fee' => 0,
+                'estimated_delivery_at' => null, 'dimensions' => $dimensions,
+            ];
+        }
         $fee = $this->client->calculateFee($payload);
+        if (config('services.ghn.mode') === 'test'
+            && (! is_numeric($fee['total'] ?? null) || (float) $fee['total'] < 0)) {
+            throw new HttpException(502, 'GHN Staging chưa trả tổng cước hợp lệ cho tuyến giao hàng.');
+        }
         $this->feeAudit->log('SHIPPING_TASK', [
             ...$payload,
             'service_type_id' => $service['service_type_id'],
         ], $fee);
-        $leadtime = $this->client->calculateLeadtime($routing);
-        $estimatedAt = $this->parseLeadtime($leadtime['leadtime'] ?? null);
+        $leadtime = $this->client->calculateLeadtime(config('services.ghn.mode') === 'test' ? $routing + $dimensions : $routing);
+        $rawLeadtime = $leadtime['leadtime'] ?? null;
+        $estimatedAt = in_array($rawLeadtime, [0, '0', null], true) ? null : $this->parseLeadtime($rawLeadtime);
 
         return [
             'mode' => strtolower(trim((string) config('services.ghn.mode', 'preview'))),
             'services' => $services,
             'service' => $service,
             'current_fee' => (float) ($fee['total'] ?? 0),
-            'estimated_delivery_at' => $estimatedAt->toIso8601String(),
+            'estimated_delivery_at' => $estimatedAt?->toIso8601String(),
             'dimensions' => $dimensions,
         ];
     }
@@ -206,6 +222,18 @@ class GhnService
             'width' => (int) ceil((float) $packages->max('actual_width')),
             'height' => (int) ceil((float) $packages->sum('actual_height')),
         ];
+    }
+
+    public static function stagingServiceType(int $grams, int $packageCount): int
+    {
+        return $grams >= 20000 || $packageCount > 1 ? 5 : 2;
+    }
+
+    private function routingService(array $service): array
+    {
+        return config('services.ghn.mode') === 'test'
+            ? ['service_type_id' => $service['service_type_id']]
+            : ['service_id' => $service['service_id']];
     }
 
     private function selectService(int $districtId, ?int $serviceId = null): array

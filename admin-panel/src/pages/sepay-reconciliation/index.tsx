@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Button, Card, DatePicker, Descriptions, Input, Select, Space, Table, Tag, Typography, message } from "antd";
+import { ManagementFilterPanel } from "../../shared/components/ManagementFilterPanel";
+import { countAppliedFilters } from "../../shared/components/filter-count";
+import { Alert, Button, DatePicker, Descriptions, Input, Select, Space, Table, Tag, Typography, message } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { ReloadOutlined } from "@ant-design/icons";
 import dayjs from "dayjs";
@@ -58,12 +60,14 @@ export const SepayReconciliationPage = () => {
   return <Space direction="vertical" size={16} style={{ width: "100%" }}>
     <div><Typography.Title level={3} style={{ marginBottom: 4 }}>Đối soát SePay</Typography.Title><Typography.Text type="secondary">Theo dõi event đã tiếp nhận, lỗi retry và giao dịch cần kiểm tra thủ công.</Typography.Text></div>
     <Alert showIcon type="warning" message="Retry chỉ xử lý lại event lỗi kỹ thuật. Giao dịch sai tiền, sai tài khoản hoặc QR hết hạn không được tự động ghi có." />
-    <Card><Space wrap>
+    <ManagementFilterPanel activeFilterCount={countAppliedFilters(filter.status, filter.reference, filter.date_from || filter.date_to)}>
+      <Space wrap>
       <Select allowClear style={{ width: 190 }} placeholder="Trạng thái" options={['received','retryable_failed','reconciliation_needed','processed'].map((value) => ({ value, label: value }))} onChange={(value) => { setPage(1); setFilter((old) => ({ ...old, status: value || "" })); }} />
       <Input.Search allowClear style={{ width: 280 }} placeholder="Reference hoặc provider transaction" onSearch={(value) => { setPage(1); setFilter((old) => ({ ...old, reference: value.trim() })); }} />
       <RangePicker showTime onChange={(values) => { setPage(1); setFilter((old) => ({ ...old, date_from: values?.[0]?.toISOString() || "", date_to: values?.[1]?.toISOString() || "" })); }} />
       <Button icon={<ReloadOutlined />} onClick={() => void load()}>Làm mới</Button>
-    </Space></Card>
+      </Space>
+    </ManagementFilterPanel>
     <Table<SepayEvent>
       rowKey="id"
       loading={loading}

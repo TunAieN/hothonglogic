@@ -1,0 +1,70 @@
+.management-filter-panel {
+  container-type: inline-size;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #dfe7f3;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.management-filter-panel__toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  flex-wrap: wrap;
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 15px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  font: inherit;
+  text-align: start;
+  color: #102b50;
+  cursor: pointer;
+}
+
+.management-filter-panel__toggle:hover { background: #f5f8fd; }
+.management-filter-panel__toggle:focus-visible { outline: 2px solid #1755ad; outline-offset: -3px; }
+
+.management-filter-panel__title,
+.management-filter-panel__action {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.management-filter-panel__title { font-weight: 650; }
+.management-filter-panel__action { margin-inline-start: auto; color: #1755ad; }
+.management-filter-panel__label { white-space: nowrap; }
+.management-filter-panel__badge {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #eaf2ff;
+  color: #102b50;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.management-filter-panel__content { min-width: 0; border-top: 1px solid #e8eef6; }
+.management-filter-panel__content > .ant-card { margin: 0; border: none; box-shadow: none; }
+.management-filter-panel__content > .ant-card > .ant-card-body { min-width: 0; }
+.management-filter-panel__content :is(.ant-select, .ant-picker, .ant-input-search, .ant-input-affix-wrapper, .ant-space-item) {
+  max-width: 100%;
+}
+
+@media (max-width: 480px) {
+  .management-filter-panel__toggle { padding-inline: 10px; }
+  .management-filter-panel__title,
+  .management-filter-panel__action { gap: 5px; }
+}
+
+@container (max-width: 320px) {
+  .management-filter-panel__content > .ant-card > .ant-card-body {
+    padding-inline: 10px !important;
+  }
+
+  .management-filter-panel__content .ant-space-horizontal { flex-wrap: wrap; max-width: 100%; }
+  .management-filter-panel__content .ant-btn { max-width: 100%; height: auto; min-height: 32px; white-space: normal; }
+}

@@ -220,6 +220,8 @@ export const OrderDetailWorkspace = ({
     .replace(/^\[VT-CUSTOMER-REQUEST:[0-9a-f-]{36}:[0-9a-f]{64}\]\s*/i, "")
     .trim();
   const shippingAddress = order.deliveryRequest?.address ?? null;
+  const pickupWarehouse = order.deliveryRequest?.checkout_warehouse;
+  const checkoutMethod = order.deliveryRequest?.checkout_method;
   const shippingEvents = historyEntries.filter((entry) =>
     /vận đơn|kiện|kho/i.test(`${entry.title} ${entry.description}`),
   );
@@ -320,7 +322,10 @@ export const OrderDetailWorkspace = ({
           <TruckOutlined />
           <div><Title level={4}>Thông tin vận chuyển</Title><Text type="secondary">Tracking thực tế thuộc đơn hàng.</Text></div>
         </div>
-        {shippingAddress ? (
+        {checkoutMethod && <Tag color="blue">{{ prepaid: "Thanh toán trước", cod: "Khách yêu cầu COD", pickup: "Thanh toán tại kho" }[checkoutMethod]}</Tag>}
+        {pickupWarehouse ? <div className="order-workspace__delivery-address">
+          <div className="order-workspace__delivery-address-full"><span>Nhận tại kho {pickupWarehouse.name}</span><strong>{pickupWarehouse.address}</strong></div>
+        </div> : shippingAddress ? (
           <div className="order-workspace__delivery-address">
             <div><span>Người nhận</span><strong>{shippingAddress.receiver_name}</strong></div>
             <div><span>Số điện thoại</span><strong>{shippingAddress.receiver_phone}</strong></div>

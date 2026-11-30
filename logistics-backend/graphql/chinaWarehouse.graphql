@@ -365,31 +365,78 @@ type CnBatchDispatchReview {
     issues: [String!]!
     packages: [CnBatchDispatchPackageReview!]!
     destinations: [VnWarehouse!]!
+    progress: CnBatchDispatchProgress
 }
 
 input DispatchCnBatchInput {
-    reviewed_package_ids: [ID!]!
+    progress_revision: Int!
+}
+
+input SaveCnBatchDispatchProgressInput {
+    expected_revision: Int!
     review_version: String!
-    review_confirmed: Boolean!
-    destination_warehouse_id: ID!
-    shipping_type: String!
-    packaging_type: String!
-    transport_container_count: Int!
-    actual_batch_weight: Float!
+    step: Int!
+    complete: Boolean!
+    reviewed_package_ids: [ID!]!
+    review_checks: [String!]!
+    fields: CnBatchDispatchFieldsInput!
+}
+
+input CnBatchDispatchFieldsInput {
+    destination_warehouse_id: ID
+    shipping_type: String
+    packaging_type: String
+    transport_container_count: Int
+    actual_batch_weight: Float
     package_material_weight: Float
-    actual_length: Float!
-    actual_width: Float!
-    actual_height: Float!
-    carrier_name: String!
+    actual_length: Float
+    actual_width: Float
+    actual_height: Float
+    carrier_name: String
     transport_code: String
     route_name: String
     vehicle_plate: String
     driver_name: String
     driver_phone: String
     freight_cost: Float
-    departed_at: DateTime!
-    expected_arrival_at: DateTime!
+    departed_at: DateTime
+    expected_arrival_at: DateTime
     dispatch_note: String
+}
+
+type CnBatchDispatchFields {
+    destination_warehouse_id: ID
+    shipping_type: String
+    packaging_type: String
+    transport_container_count: Int
+    actual_batch_weight: Float
+    package_material_weight: Float
+    actual_length: Float
+    actual_width: Float
+    actual_height: Float
+    carrier_name: String
+    transport_code: String
+    route_name: String
+    vehicle_plate: String
+    driver_name: String
+    driver_phone: String
+    freight_cost: Float
+    departed_at: DateTime
+    expected_arrival_at: DateTime
+    dispatch_note: String
+}
+
+type CnBatchDispatchProgress {
+    revision: Int!
+    completed_through: Int!
+    last_step: Int!
+    needs_review: Boolean!
+    reviewed_package_ids: [ID!]!
+    review_confirmed: Boolean!
+    review_checks: [String!]!
+    saved_at: DateTime!
+    saved_by: ID!
+    fields: CnBatchDispatchFields!
 }
 
 input CreateVietnamInboundTaskInput {

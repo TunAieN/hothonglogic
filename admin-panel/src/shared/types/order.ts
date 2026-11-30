@@ -342,6 +342,8 @@ export interface OrderSummary {
   } | null;
   deliveryRequest?: {
     id: string;
+    checkout_method?: "prepaid" | "cod" | "pickup" | null;
+    checkout_warehouse?: { id: string; name: string; address: string } | null;
     delivery_note?: string | null;
     address?: {
       source_customer_address_id?: string | null;

@@ -1,0 +1,133 @@
+.vn-batch-info-modal {
+  --vn-receive-navy: #102b50;
+  --vn-receive-blue: #1755ad;
+  --vn-receive-border: #dce7f7;
+}
+
+.vn-batch-info-modal .ant-modal-container,
+.vn-batch-info-modal .ant-modal-content {
+  display: flex;
+  flex-direction: column;
+  max-height: 89vh;
+  max-height: 89dvh;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 14px;
+}
+
+.vn-batch-info-modal .ant-modal-header,
+.vn-batch-info-modal .ant-modal-footer {
+  flex: none;
+  margin: 0;
+  padding: 14px 22px;
+}
+
+.vn-batch-info-modal .ant-modal-header {
+  padding-inline-end: 48px;
+  background: var(--vn-receive-navy);
+}
+
+.vn-batch-info-modal .ant-modal-close { color: #fff; }
+.vn-batch-info-modal .ant-modal-close:hover { background: rgb(255 255 255 / 14%); color: #fff; }
+
+.vn-batch-info-heading { display: flex; align-items: center; gap: 14px; color: #fff; }
+.vn-batch-info-heading__icon, .vn-batch-info-dispatch__heading > span:first-child {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 10px;
+  background: rgb(55 134 233 / 24%);
+  font-size: 24px;
+}
+.vn-batch-info-heading__title { font-size: clamp(17px, 2.2vw, 22px); line-height: 1.25; }
+.vn-batch-info-heading__subtitle { margin-top: 3px; font-size: 14px; font-weight: 400; line-height: 1.4; }
+
+.vn-batch-info-modal .ant-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden auto;
+  padding: 16px 20px;
+  scrollbar-width: thin;
+  scrollbar-color: #aec1dd transparent;
+}
+
+.vn-batch-info-modal .ant-modal-body::-webkit-scrollbar { width: 4px; }
+.vn-batch-info-modal .ant-modal-body::-webkit-scrollbar-thumb { border-radius: 5px; background: #aec1dd; }
+.vn-batch-info-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+
+.vn-batch-info-dispatch { padding: 13px 16px; border-radius: 12px; background: #eaf2ff; color: var(--vn-receive-navy); }
+.vn-batch-info-dispatch__heading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 10px; }
+.vn-batch-info-dispatch__heading > span:first-child { width: 38px; height: 38px; color: var(--vn-receive-blue); background: #d6e7ff; font-size: 20px; }
+.vn-batch-info-dispatch__heading h3 { min-width: 0; margin: 0; font-size: 18px; }
+.vn-batch-info-dispatch__heading .ant-tag { min-width: 0; max-width: 100%; margin: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 650; }
+
+.vn-batch-info-dispatch__groups { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1.05fr); }
+.vn-batch-info-dispatch__groups dl { display: grid; gap: 6px; min-width: 0; margin: 0; padding: 0 12px; }
+.vn-batch-info-dispatch__groups dl:first-child { padding-inline-start: 0; }
+.vn-batch-info-dispatch__groups dl:last-child { padding-inline-end: 0; }
+.vn-batch-info-dispatch__groups dl + dl { border-inline-start: 1px solid #cddff7; }
+.vn-batch-info-dispatch__groups dl > div { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.vn-batch-info-dispatch__groups dt { flex: none; color: #4b5e75; font-size: 13px; }
+.vn-batch-info-dispatch__groups dt .anticon { margin-inline-end: 7px; }
+.vn-batch-info-dispatch__groups dd { min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 650; }
+
+.vn-batch-info-form {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-areas: "code date count" "weight condition measure" "note note measure";
+  gap: 12px 18px;
+  align-items: start;
+}
+.vn-batch-info-code { grid-area: code; }
+.vn-batch-info-date { grid-area: date; }
+.vn-batch-info-count { grid-area: count; }
+.vn-batch-info-weight { grid-area: weight; }
+.vn-batch-info-condition { grid-area: condition; }
+.vn-batch-info-measure { grid-area: measure; min-width: 0; }
+.vn-batch-info-note { grid-area: note; }
+.vn-batch-info-form .ant-form-item { min-width: 0; margin-bottom: 0; }
+.vn-batch-info-form .ant-form-item-label { padding-bottom: 4px; }
+.vn-batch-info-form .ant-form-item-label label { color: var(--vn-receive-navy); font-weight: 600; }
+.vn-batch-info-form .vn-batch-info-number { display: flex; width: 100%; }
+.vn-batch-info-form .ant-input-number { min-width: 0; }
+.vn-batch-info-measure .ant-form-item:first-child .ant-form-item-control-input { min-height: 32px; }
+.vn-batch-info-measure__card { margin-top: 6px; padding: 8px 10px 10px; border: 1px solid #cbdff8; border-radius: 10px; background: #f2f7ff; }
+.vn-batch-info-measure__card h3 { margin: 0 0 7px; color: var(--vn-receive-navy); font-size: 14px; }
+.vn-batch-info-measure__card h3 .anticon { margin-inline-end: 5px; }
+.vn-batch-info-measure__fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.vn-batch-info-measure__fields .ant-input-number-addon { padding-inline: 6px; }
+.vn-batch-info-note .ant-input-textarea-affix-wrapper { padding-bottom: 16px; }
+.vn-batch-info-note .ant-input-data-count { inset-block-end: 3px; inset-inline-end: 9px; }
+
+.vn-batch-info-modal .ant-modal-footer { border-top: 1px solid var(--vn-receive-border); background: #fff; }
+.vn-batch-info-actions { justify-content: flex-end; }
+.vn-batch-info-actions .ant-btn-primary:not(:disabled) { background: var(--vn-receive-navy); }
+.vn-batch-info-actions .ant-btn-primary:not(:disabled):hover { background: var(--vn-receive-blue); }
+
+@media (max-width: 1050px) {
+  .vn-batch-info-form { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "code date" "count weight" "condition measure" "note measure"; }
+  .vn-batch-info-dispatch__groups dl > div { display: grid; gap: 2px; }
+}
+
+@media (max-width: 620px) {
+  .vn-batch-info-form { grid-template-columns: minmax(0, 1fr); grid-template-areas: "code" "date" "count" "weight" "condition" "measure" "note"; }
+  .vn-batch-info-dispatch__groups { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .vn-batch-info-dispatch__groups dl { padding: 0; }
+  .vn-batch-info-dispatch__groups dl + dl { padding-top: 8px; border-inline-start: 0; border-top: 1px solid #cddff7; }
+  .vn-batch-info-dispatch__groups dl > div { display: flex; gap: 8px; }
+  .vn-batch-info-modal .ant-modal-body, .vn-batch-info-modal .ant-modal-footer { padding: 10px; }
+  .vn-batch-info-modal .ant-modal-header { padding: 11px 39px 11px 10px; }
+  .vn-batch-info-heading { gap: 8px; }
+  .vn-batch-info-heading__icon { width: 34px; height: 34px; font-size: 19px; }
+  .vn-batch-info-heading__subtitle { font-size: 12px; }
+}
+
+@media (max-width: 480px) {
+  .vn-batch-info-date-popup .ant-picker-datetime-panel { flex-direction: column; }
+  .vn-batch-info-date-popup .ant-picker-panel-container { max-height: calc(50dvh - 32px); overflow-y: auto; }
+  .vn-batch-info-date-popup .ant-picker-datetime-panel .ant-picker-time-panel { border-inline-start: 0; border-top: 1px solid #dce7f7; }
+  .vn-batch-info-date-popup .ant-picker-time-panel .ant-picker-content { height: 96px; }
+  .vn-batch-info-date-popup .ant-picker-time-panel-column { overflow-y: auto; }
+}

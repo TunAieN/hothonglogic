@@ -5,6 +5,7 @@ import ProductThumbnail from "../../components/customer/ProductThumbnail.jsx";
 import { PageHeader } from "../../components/customer/PortalComponents.jsx";
 import { formatDateTime } from "../../utils/customerFormatters.js";
 import styles from "../../components/customer/CustomerLogistics.module.css";
+import { StagingDeliverySummary } from "./CustomerPaymentCollection";
 
 const formatWeight = (value) => value == null ? "Chưa có cân nặng" : `${Number(value).toLocaleString("vi-VN", { maximumFractionDigits: 3 })} kg`;
 const queryCode = () => new URLSearchParams(window.location.search).get("code") || "";
@@ -20,7 +21,7 @@ function ErrorState({ message, onRetry }) { return <div className={styles.stateB
 
 function StatCards({ statistics, loading, error }) {
   const cards = [
-    ["Tổng kiện được ghi nhận", statistics?.total, Boxes, "orange"],
+    ["Tổng kiện được ghi nhận", statistics?.total, Boxes, "primary"],
     ["Đã đến kho Trung Quốc", statistics?.cn_received, Warehouse, "blue"],
     ["Đang vận chuyển về Việt Nam", statistics?.in_transit, Ship, "violet"],
     ["Đã đến kho Việt Nam", statistics?.vn_received, Building2, "green"],
@@ -157,6 +158,18 @@ export function RealTrackingPage({ routes }) {
           {group.packages.length > 1 && <div className={styles.packageTabs}><span>Chọn kiện:</span>{group.packages.map((entry, index) => <button type="button" className={selected.package === index ? styles.selected : ""} onClick={() => setSelected((value) => ({ ...value, package: index }))} key={entry.id}>{entry.display_code}</button>)}</div>}
           <dl className={styles.overviewFacts}><div><span><Package /></span><dt>Đơn mua hộ</dt><dd>{group.order ? <a href={`${routes.orderDetail}?id=${group.order.id}`}>{group.order.code}<ChevronRight /></a> : "Chưa liên kết"}</dd></div><div><span><Boxes /></span><dt>Kiện hàng</dt><dd>{packageItem?.display_code || "Chưa hình thành kiện"}</dd></div><div><span><MapPin /></span><dt>Vị trí hiện tại</dt><dd>{packageItem?.warehouse?.label || "Chưa cập nhật"}</dd></div><div><span><Weight /></span><dt>Trọng lượng</dt><dd>{formatWeight(packageItem?.weight_kg)}</dd></div></dl>
           <TrackingProgress events={events} packageItem={packageItem} />
+          <StagingDeliverySummary data={packageItem?.collection?.ghn_staging} />
+          {packageItem?.collection && <section className={styles.deliveryNote}>
+            <Truck /><span><strong>Giao nhận:</strong> {({
+              in_delivery: "Đang giao", delivered: "Đã giao", delivery_failed: "Giao thất bại",
+              returned: "Đã hoàn về kho", export_task_created: "Đã có nhiệm vụ xuất",
+            })[packageItem.collection.delivery_status] || "Đang xử lý tại kho"}.{" "}
+            <strong>Thanh toán:</strong> {packageItem.collection.payment_status === "paid"
+              ? "Đã thanh toán"
+              : packageItem.collection.method === "postpaid" && packageItem.collection.delivery_status === "delivered"
+                ? "Còn công nợ cần thanh toán"
+                : ({ requested: "Chờ duyệt phương án thu tiền", approved: "Đã duyệt phương án thu tiền", rejected: "Yêu cầu bị từ chối", revoked: "Đã thu hồi phê duyệt" })[packageItem.collection.approval_status] || "Chờ thanh toán"}.</span>
+          </section>}
         </section>
         <div className={styles.trackingLower}><section className={styles.journeyCard}><header><Route /><h3>Hành trình chi tiết</h3></header><DetailedJourney events={events} domesticDelivery={packageItem?.domestic_delivery} /></section><aside className={styles.trackingSide}><BatchInformation batch={packageItem?.batch} /><PackageProducts products={packageItem?.products} order={group.order} routes={routes} /></aside></div>
       </div>
@@ -172,5 +185,17 @@ export function OrderShipmentPanel({ orderId, routes }) {
   const [result, setResult] = useState(null); const [error, setError] = useState("");
   useEffect(() => { let active = true; getCustomerOrderShipments(orderId).then((data) => { if (active) setResult(data); }).catch((reason) => { if (active) setError(reason?.message || "Không thể tải vận đơn."); }); return () => { active = false; }; }, [orderId]);
   const groups = result?.results || [];
-  return <section className={styles.orderShipments}><header><div><Truck /><h2>Vận đơn & kiện hàng</h2></div>{groups.length > 0 && <a href={`${routes.tracking}?code=${encodeURIComponent(groups[0].order.code)}`}>Theo dõi vận chuyển <ArrowRight /></a>}</header>{error ? <p role="alert">{error}</p> : !result ? <LoadingRows /> : groups.length ? <div>{groups.map((entry) => <article key={entry.key}><div><strong>{entry.tracking?.number || entry.packages[0]?.display_code}</strong><small>{entry.tracking?.carrier || "Chưa cập nhật hãng"} · {entry.packages.length} kiện</small></div><a href={`${routes.tracking}?code=${encodeURIComponent(entry.tracking?.number || entry.packages[0]?.id)}`}>Xem hành trình</a></article>)}</div> : <p>Nhân viên chưa cập nhật mã vận đơn.</p>}</section>;
+  const stagingLabels = result?.staging_labels || [];
+  return <section className={styles.orderShipments}>
+    <header><div><Truck /><h2>Vận đơn & kiện hàng</h2></div>{groups.length > 0 && <a href={`${routes.tracking}?code=${encodeURIComponent(groups[0].order.code)}`}>Theo dõi vận chuyển <ArrowRight /></a>}</header>
+    {error ? <p role="alert">{error}</p> : !result ? <LoadingRows /> : groups.length ? <div>{groups.map((entry) =>
+      <article key={entry.key}><div><strong>{entry.tracking?.number || entry.packages[0]?.display_code}</strong><small>{entry.tracking?.carrier || "Chưa cập nhật hãng"} · {entry.packages.length} kiện</small></div><a href={`${routes.tracking}?code=${encodeURIComponent(entry.tracking?.number || entry.packages[0]?.id)}`}>Xem hành trình</a></article>,
+    )}</div> : !stagingLabels.length && <p>Nhân viên chưa cập nhật mã vận đơn.</p>}
+    {stagingLabels.map((label) => <details key={label.order_code}>
+      <summary><strong>{label.order_code}</strong> · GHN</summary>
+      <p>GHN báo {label.carrier_status || "chưa cập nhật"}. Trạng thái bàn giao được theo dõi riêng.</p>
+      {label.expected_delivery_at && <p>Dự kiến giao {new Date(label.expected_delivery_at).toLocaleString("vi-VN")}</p>}
+      {!!label.timeline.length && <ul>{label.timeline.map((event, index) => <li key={index}>{event.status}{event.time && ` · ${new Date(event.time).toLocaleString("vi-VN")}`}</li>)}</ul>}
+    </details>)}
+  </section>;
 }

@@ -18,7 +18,8 @@ import CustomerPricingPage from "./CustomerPricingPage.jsx";
 import SupportRequestsPage from "./SupportRequestsPage.jsx";
 import { DemoPortalProvider, useDemoPortal } from "../../components/customer/DemoPortalContext.jsx";
 import styles from "../../components/customer/CustomerPortal.module.css";
-import { changeCustomerPassword, CustomerAuthError, getCustomerSession, logoutCustomer } from "../../api/customerAuth.js";
+import { changeCustomerPassword, CustomerAuthError } from "../../api/customerAuth.js";
+import { useCustomerSession } from "../../components/auth/customerSessionContext.js";
 import { RealCartAndDraftsPage, RealCreateOrderPage, RealOrderDetailPage, RealOrdersPage } from "./RealPurchasePages.jsx";
 import RealCustomerDashboard from "./RealCustomerDashboard.jsx";
 import { ConsignmentComingSoon, RealConsignmentsPage, RealTrackingPage } from "./RealCustomerLogisticsPages.jsx";
@@ -80,21 +81,30 @@ export default function CustomerPortalPage() {
 }
 
 function RealCustomerPortal({ pathname }) {
+  const { account, status, recheck, signOut, signedOut } = useCustomerSession();
+  useEffect(() => {
+    if (status !== "guest") return;
+    const redirect = encodeURIComponent(`${window.location.pathname}${window.location.search}`);
+    window.location.replace(signedOut ? "/dang-nhap" : `/dang-nhap?redirect=${redirect}`);
+  }, [status, signedOut]);
+  if (status === "unavailable") return <main className={styles.portal}>
+    <section className={styles.panel}>
+      <PageHeader title="Chưa thể kiểm tra phiên đăng nhập" description="Vui lòng kiểm tra kết nối và thử lại." />
+      <button className={styles.primaryAction} type="button" onClick={recheck}>Thử lại</button>
+    </section>
+  </main>;
+  if (!account) return <main className={styles.portal}><LoadingState /></main>;
+  return <AuthenticatedPortal key={account.customer_id} pathname={pathname} account={account} signOut={signOut} />;
+}
+
+function AuthenticatedPortal({ pathname, account, signOut }) {
   const portalRoutes = getPortalRoutes(pathname);
-  const [account, setAccount] = useState(null);
   const [error, setError] = useState("");
   const [passwords, setPasswords] = useState({ current: "", next: "", confirmation: "" });
   const [passwordVisibility, setPasswordVisibility] = useState({ current: false, next: false, confirmation: false });
   const [feedback, setFeedback] = useState("");
   const [unreadCount, setUnreadCount] = useState(0);
   useEffect(() => {
-    getCustomerSession().then((result) => setAccount(result.account)).catch(() => {
-      const redirect = encodeURIComponent(`${window.location.pathname}${window.location.search}`);
-      window.location.replace(`/dang-nhap?redirect=${redirect}`);
-    });
-  }, []);
-  useEffect(() => {
-    if (!account) return undefined;
     let active = true;
     const refresh = () => getCustomerNotifications({ per_page: 1 }).then((result) => {
       if (active) setUnreadCount(Number(result.meta?.unread || 0));
@@ -102,10 +112,8 @@ function RealCustomerPortal({ pathname }) {
     void refresh();
     const timer = window.setInterval(() => { if (document.visibilityState === "visible") void refresh(); }, 30000);
     return () => { active = false; window.clearInterval(timer); };
-  }, [account]);
-  if (!account) return <main className={styles.portal}><LoadingState /></main>;
+  }, []);
   const initials = account.name.split(" ").slice(-2).map((part) => part[0]).join("").toUpperCase();
-  const signOut = async () => { await logoutCustomer(); window.location.replace("/dang-nhap"); };
   const changePassword = async (event) => {
     event.preventDefault(); setError(""); setFeedback("");
     if (passwords.next.length < 12 || passwords.next !== passwords.confirmation) { setError("Mật khẩu mới cần ít nhất 12 ký tự và xác nhận phải khớp."); return; }

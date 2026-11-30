@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import CustomerPortalPage from "./CustomerPortalPage.jsx";
+import CustomerSessionProvider from "../../components/auth/CustomerSessionProvider.jsx";
 import { changeCustomerPassword, getCustomerSession } from "../../api/customerAuth.js";
 
 vi.mock("../../api/customerAuth.js", async (importOriginal) => {
@@ -20,7 +21,7 @@ describe("real customer account and security page", () => {
   });
 
   it("shows backend account data as read-only and toggles each password independently", async () => {
-    render(<CustomerPortalPage />);
+    render(<CustomerPortalPage />, { wrapper: CustomerSessionProvider });
     expect(await screen.findByDisplayValue("Trịnh Hải Yến")).toHaveAttribute("readonly");
     expect(screen.getByDisplayValue("THY5218")).toHaveAttribute("readonly");
     expect(screen.getByText("Đã xác thực email")).toBeInTheDocument();
@@ -34,7 +35,7 @@ describe("real customer account and security page", () => {
   });
 
   it("keeps the existing password API and validation contract", async () => {
-    render(<CustomerPortalPage />);
+    render(<CustomerPortalPage />, { wrapper: CustomerSessionProvider });
     await screen.findByDisplayValue("THY5218");
     fireEvent.change(screen.getByLabelText("Mật khẩu hiện tại"), { target: { value: "CurrentPassword!" } });
     fireEvent.change(screen.getByLabelText("Mật khẩu mới"), { target: { value: "NewPassword!123" } });

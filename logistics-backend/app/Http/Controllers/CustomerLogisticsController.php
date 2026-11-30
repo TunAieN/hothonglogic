@@ -45,10 +45,17 @@ class CustomerLogisticsController extends Controller
         return response()->json(['results' => $this->logistics->trackingResults($this->customerId($request), $data['code'])]);
     }
 
-    public function orderShipments(Request $request, int $order): JsonResponse
+    public function orderShipments(Request $request, int $order, \App\Services\Shipping\GhnTaskStagingLabel $labels): JsonResponse
     {
         $owned = Order::query()->where('customer_id', $this->customerId($request))->findOrFail($order);
-        return response()->json(['results' => $this->logistics->orderTrackingResults($owned)]);
+        $staging = \Illuminate\Support\Facades\Schema::hasTable('shipping_task_orders')
+            ? \App\Models\ShippingTaskOrder::query()->where('order_id', $owned->id)->with('task')->get()
+                ->pluck('task')->filter()->map(fn ($task) => $labels->view($task))
+                ->filter(fn ($label) => isset($label['order_code']))
+                ->map(fn ($label) => array_intersect_key($label, array_flip(['order_code', 'carrier_status', 'expected_delivery_at', 'timeline'])))
+                ->values()
+            : [];
+        return response()->json(['results' => $this->logistics->orderTrackingResults($owned), 'staging_labels' => $staging]);
     }
 
     private function customerId(Request $request): int

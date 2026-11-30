@@ -87,7 +87,9 @@ class DeliveryRequestService
     {
         BusinessWriteGuard::assertEnabled(__METHOD__);
 
-        $voucher->deliveryRequest()->update(['status' => DeliveryRequest::STATUS_READY_TO_SHIP]);
+        $voucher->deliveryRequest()->whereNull('shipping_task_id')
+            ->where('status', DeliveryRequest::STATUS_AWAITING_PAYMENT)
+            ->update(['status' => DeliveryRequest::STATUS_READY_TO_SHIP]);
     }
 
     public function cancelForVoucher(PaymentVoucher $voucher): void

@@ -45,6 +45,42 @@ export type BatchDispatchReview = {
   issues: string[];
   packages: { id: string; issues: string[]; warnings: string[] }[];
   destinations: { id: string; name: string; code: string }[];
+  progress?: BatchDispatchProgress | null;
+};
+
+export type DispatchFields = {
+  destination_warehouse_id: string;
+  shipping_type: "fast" | "normal";
+  packaging_type: "bag" | "carton" | "cardboard" | "wood";
+  transport_container_count: number;
+  actual_batch_weight: number;
+  package_material_weight: number;
+  actual_length: number;
+  actual_width: number;
+  actual_height: number;
+  carrier_name: string;
+  transport_code?: string;
+  route_name?: string;
+  vehicle_plate?: string;
+  driver_name?: string;
+  driver_phone?: string;
+  freight_cost?: number;
+  departed_at: string;
+  expected_arrival_at: string;
+  dispatch_note?: string;
+};
+
+export type BatchDispatchProgress = {
+  revision: number;
+  completed_through: number;
+  last_step: number;
+  needs_review: boolean;
+  reviewed_package_ids: string[];
+  review_confirmed: boolean;
+  review_checks: ("reviewedList" | "reviewedIssues" | "reviewedRoute")[];
+  saved_at: string;
+  saved_by: string;
+  fields: { [K in keyof DispatchFields]?: DispatchFields[K] | null };
 };
 
 export type BatchFilters = {

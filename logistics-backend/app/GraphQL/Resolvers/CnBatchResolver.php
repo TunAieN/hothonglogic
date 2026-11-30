@@ -9,6 +9,7 @@ use App\Models\CnPackage;
 use App\Models\CnWarehouse;
 use App\Models\VnWarehouse;
 use App\Services\Auth\PermissionService;
+use App\Services\Warehouses\China\DispatchProgress;
 use App\Support\BusinessWriteGuard;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
@@ -84,14 +85,142 @@ class CnBatchResolver
         $batch = CnBatch::query()->findOrFail($args['id']);
         $this->assertSourceAccess($batch->warehouse_id);
         $batch->load(['packages.packageItems', 'destinationWarehouse']);
-        $canDispatch = app(PermissionService::class)->allows(Auth::user(), 'cn_batches.dispatch');
+        $review = $this->reviewState($batch, $batch->packages);
+        $canPrepare = $this->canPrepareDispatch();
 
-        return $this->reviewState($batch, $batch->packages) + [
+        return $review + [
             'destination_ready' => $batch->destinationWarehouse?->status === 'active',
-            'destinations' => $canDispatch && $batch->status === CnBatch::STATUS_PENDING
+            'destinations' => $canPrepare && $batch->status === CnBatch::STATUS_PENDING
                 ? VnWarehouse::query()->where('status', 'active')->orderBy('name')->get() : [],
+            'progress' => $canPrepare ? $this->progressView($batch, $review['version']) : null,
         ];
     }
+
+    public function saveDispatchProgress($_, array $args): array
+    {
+        BusinessWriteGuard::assertEnabled(__METHOD__);
+        if (! $this->canPrepareDispatch()) {
+            throw new CnPackageInputException('Bạn không có quyền lưu tiến độ xuất kho.', null, 'CN_BATCH_FORBIDDEN', 403);
+        }
+
+        return DB::transaction(function () use ($args) {
+            $batch = CnBatch::query()->lockForUpdate()->findOrFail($args['id']);
+            $this->assertSourceAccess($batch->warehouse_id);
+            if ($batch->status !== CnBatch::STATUS_PENDING) {
+                throw new CnPackageInputException('Chỉ lô chờ xuất kho mới được sửa tiến độ.');
+            }
+            $input = $args['input'];
+            $saved = $batch->dispatch_progress;
+            $revision = (int) ($saved['revision'] ?? 0);
+            if ($revision !== (int) $input['expected_revision']) {
+                throw new CnPackageInputException('Tiến độ đã được người khác cập nhật. Hãy tải lại lô.', null, 'CN_BATCH_PROGRESS_CONFLICT', 409);
+            }
+            $packages = $batch->packages()->orderBy('cn_packages.id')->lockForUpdate()->with('packageItems')->get();
+            $review = $this->reviewState($batch, $packages);
+            if ($review['version'] !== $input['review_version']) {
+                throw new CnPackageInputException('Dữ liệu lô đã thay đổi. Hãy tải lại lô và rà soát.', null, 'CN_BATCH_PROGRESS_CONFLICT', 409);
+            }
+
+            $step = (int) $input['step'];
+            $complete = (bool) $input['complete'];
+            if ($step < 1 || $step > 4 || ($step === 4 && $complete)) {
+                throw new CnPackageInputException('Bước lưu tiến độ không hợp lệ.');
+            }
+            $fields = DispatchProgress::normalize($input['fields']);
+            $destinationId = $fields['destination_warehouse_id'];
+            if ($destinationId !== null && ! VnWarehouse::query()->whereKey($destinationId)->where('status', 'active')->lockForUpdate()->first()) {
+                throw new CnPackageInputException('Kho nhận Việt Nam không còn hoạt động. Hãy chọn lại kho nhận.', 'destination_warehouse_id');
+            }
+            $packageIds = $packages->pluck('id')->map(fn ($id) => (string) $id)->sort()->values()->all();
+            $reviewed = collect($input['reviewed_package_ids'])->map(fn ($id) => (string) $id)->unique()->sort()->values()->all();
+            if (array_diff($reviewed, $packageIds) !== []) {
+                throw new CnPackageInputException('Danh sách rà soát có kiện không thuộc lô.');
+            }
+            $checks = array_values(array_unique($input['review_checks']));
+            sort($checks);
+            $requiredChecks = ['reviewedIssues', 'reviewedList', 'reviewedRoute'];
+            if (array_diff($checks, $requiredChecks) !== []) {
+                throw new CnPackageInputException('Nội dung xác nhận rà soát không hợp lệ.');
+            }
+            $confirmed = $checks === $requiredChecks;
+            $done = $this->progressView($batch, $review['version'])['completed_through'] ?? 0;
+            $old = $saved['fields'] ?? [];
+            if (($old['destination_warehouse_id'] ?? null) !== $destinationId
+                || ($saved['reviewed_package_ids'] ?? []) !== $reviewed || ($saved['review_confirmed'] ?? false) !== $confirmed) {
+                $done = 0;
+            } elseif (array_intersect_key($old, array_flip(DispatchProgress::PACKING)) != array_intersect_key($fields, array_flip(DispatchProgress::PACKING))) {
+                $done = min($done, 1);
+            } elseif (array_intersect_key($old, array_flip(DispatchProgress::TRANSPORT)) != array_intersect_key($fields, array_flip(DispatchProgress::TRANSPORT))) {
+                $done = min($done, 2);
+            }
+            if ($step > $done + 1) {
+                throw new CnPackageInputException('Cần hoàn thành lại bước trước khi tiếp tục.');
+            }
+            if ($complete) {
+                if ($review['issues'] !== [] || collect($review['packages'])->contains(fn ($row) => $row['issues'] !== [])
+                    || $reviewed !== $packageIds || ! $confirmed || $destinationId === null) {
+                    throw new CnPackageInputException('Cần rà soát đủ kiện, xác nhận danh sách và chọn kho nhận.');
+                }
+                if ($step >= 2) {
+                    DispatchProgress::checkPacking($fields, $this->calculateTotalWeight($packages));
+                }
+                if ($step >= 3) {
+                    DispatchProgress::checkTransport($fields);
+                }
+                $done = max($done, $step);
+            }
+
+            $progress = [
+                'revision' => $revision + 1, 'completed_through' => $done, 'last_step' => $step,
+                'review_version' => $review['version'], 'reviewed_package_ids' => $reviewed,
+                'review_confirmed' => $confirmed, 'review_checks' => $checks, 'fields' => $fields,
+                'saved_by' => (string) Auth::id(), 'saved_at' => now()->utc()->toDateTimeString(),
+            ];
+            $batch->dispatch_progress = $progress;
+            $batch->save();
+            $this->audit($batch, 'cn_batch_dispatch_progress_saved', [
+                'revision' => $revision, 'completed_through' => $saved['completed_through'] ?? 0,
+            ], [
+                'revision' => $progress['revision'], 'completed_through' => $done, 'step' => $step,
+                'reviewed_package_ids' => $reviewed, 'review_version' => $review['version'], 'review_checks' => $checks,
+                'destination_warehouse_id' => $destinationId, 'changed_fields' => array_keys(array_diff_assoc($fields, $old)),
+            ]);
+
+            return $progress + ['needs_review' => false];
+        }, 3);
+    }
+
+    private function canPrepareDispatch(): bool
+    {
+        $permissions = app(PermissionService::class);
+        $actor = Auth::user();
+
+        return $permissions->allows($actor, 'cn_batches.read')
+            && ($permissions->allows($actor, 'cn_batches.update') || $permissions->allows($actor, 'cn_batches.dispatch'));
+    }
+
+    private function progressView(CnBatch $batch, string $reviewVersion): ?array
+    {
+        $progress = $batch->dispatch_progress;
+        if ($progress === null) {
+            return null;
+        }
+        $destinationId = $progress['fields']['destination_warehouse_id'];
+        $stale = $batch->status === CnBatch::STATUS_PENDING && (
+            $progress['review_version'] !== $reviewVersion
+            || ($destinationId !== null && ! VnWarehouse::query()->whereKey($destinationId)->where('status', 'active')->exists())
+        );
+        if ($stale) {
+            $progress['completed_through'] = 0;
+            $progress['reviewed_package_ids'] = [];
+            $progress['review_confirmed'] = false;
+            $progress['review_checks'] = [];
+        }
+
+        return $progress + ['needs_review' => $stale];
+    }
+
+
 
     public function addPackages($_, array $args): CnBatch
     {
@@ -335,78 +464,39 @@ class CnBatchResolver
                     throw new CnPackageInputException(($package->tracking_number ?: '#'.$package->id).': '.implode(', ', $packageReview['issues']).'.');
                 }
             }
-            if ($review['version'] !== ($input['review_version'] ?? null)) {
+            $progress = $batch->dispatch_progress;
+            if (! $progress || (int) $progress['revision'] !== (int) ($input['progress_revision'] ?? 0)) {
+                throw new CnPackageInputException('Hãy tải lại lô và lưu tiến độ mới nhất trước khi xuất.', null, 'CN_BATCH_PROGRESS_CONFLICT', 409);
+            }
+            if ($review['version'] !== $progress['review_version']) {
                 throw new CnPackageInputException('Dữ liệu lô đã thay đổi. Hãy tải lại lô và rà soát trước khi xuất.');
             }
-            if (! ($input['review_confirmed'] ?? false)) {
-                throw new CnPackageInputException('Cần xác nhận danh sách kiện, ngoại lệ và thông tin vận chuyển.');
+            if ($progress['completed_through'] !== 3 || ! $progress['review_confirmed']) {
+                throw new CnPackageInputException('Cần hoàn thành ba bước chuẩn bị trước khi xuất kho.');
             }
-            $destination = VnWarehouse::query()->lockForUpdate()->find($input['destination_warehouse_id'] ?? null);
-            if (! $destination || $destination->status !== 'active') {
-                throw new CnPackageInputException('Kho nhận Việt Nam không còn hoạt động. Hãy chọn lại kho nhận.');
-            }
-
-            $reviewedPackageIds = collect($input['reviewed_package_ids'] ?? [])
-                ->map(fn ($id) => (string) $id)
-                ->filter()
-                ->unique()
-                ->values();
-            $expectedPackageIds = $packages->pluck('id')->map(fn ($id) => (string) $id)->sort()->values();
-
-            if ($reviewedPackageIds->sort()->values()->all() !== $expectedPackageIds->all()) {
+            $reviewedPackageIds = collect($progress['reviewed_package_ids']);
+            $expectedPackageIds = $packages->pluck('id')->map(fn ($id) => (string) $id)->sort()->values()->all();
+            if ($reviewedPackageIds->all() !== $expectedPackageIds) {
                 throw new CnPackageInputException('Cần xác nhận đã rà soát từng kiện trước khi xuất kho.');
             }
 
-            $packagingType = strtolower(trim((string) ($input['packaging_type'] ?? '')));
-
-            if (! in_array($packagingType, ['bag', 'carton', 'cardboard', 'wood'], true)) {
-                throw new CnPackageInputException('Hình thức đóng gói không hợp lệ.');
+            $input = DispatchProgress::normalize($progress['fields']);
+            $destination = VnWarehouse::query()->lockForUpdate()->find($input['destination_warehouse_id']);
+            if (! $destination || $destination->status !== 'active') {
+                throw new CnPackageInputException('Kho nhận Việt Nam không còn hoạt động. Hãy chọn lại kho nhận.');
             }
+            $packageWeight = $this->calculateTotalWeight($packages);
+            DispatchProgress::checkPacking($input, $packageWeight);
+            DispatchProgress::checkTransport($input);
 
-            $positiveFields = [
-                'transport_container_count' => 'Số bao/thùng vận chuyển',
-                'actual_batch_weight' => 'Khối lượng thực tế của lô',
-                'actual_length' => 'Chiều dài lô',
-                'actual_width' => 'Chiều rộng lô',
-                'actual_height' => 'Chiều cao lô',
-            ];
-
-            foreach ($positiveFields as $field => $label) {
-                if ((float) ($input[$field] ?? 0) <= 0) {
-                    throw new CnPackageInputException($label.' phải lớn hơn 0.');
-                }
-            }
-
-            $packageMaterialWeight = (float) ($input['package_material_weight'] ?? 0);
-            $actualBatchWeight = (float) $input['actual_batch_weight'];
-
-            if ($packageMaterialWeight < 0 || $packageMaterialWeight >= $actualBatchWeight) {
-                throw new CnPackageInputException('Khối lượng vật liệu đóng gói phải nhỏ hơn khối lượng thực tế của lô.');
-            }
-
-            $packageWeight = (float) $packages->sum(fn (CnPackage $package) => (float) $package->weight);
-
-            if ($actualBatchWeight + 0.05 < $packageWeight) {
-                throw new CnPackageInputException(sprintf(
-                    'Khối lượng lô %.2f kg nhỏ hơn tổng khối lượng các kiện %.2f kg.',
-                    $actualBatchWeight,
-                    $packageWeight,
-                ));
-            }
-
-            $departedAt = Carbon::parse($input['departed_at']);
-            $expectedArrivalAt = Carbon::parse($input['expected_arrival_at']);
-            if ($departedAt->isFuture()) {
-                throw new CnPackageInputException('Thời gian xuất thực tế không được ở tương lai.');
-            }
-
-            if ($expectedArrivalAt->lessThanOrEqualTo($departedAt)) {
-                throw new CnPackageInputException('Ngày đến dự kiến phải sau thời gian xuất kho.');
-            }
-
-            $length = (float) $input['actual_length'];
-            $width = (float) $input['actual_width'];
-            $height = (float) $input['actual_height'];
+            $packagingType = $input['packaging_type'];
+            $actualBatchWeight = $input['actual_batch_weight'];
+            $packageMaterialWeight = $input['package_material_weight'];
+            $departedAt = Carbon::parse($input['departed_at'], 'UTC');
+            $expectedArrivalAt = Carbon::parse($input['expected_arrival_at'], 'UTC');
+            $length = $input['actual_length'];
+            $width = $input['actual_width'];
+            $height = $input['actual_height'];
             $snapshot = $packages->map(fn (CnPackage $package) => [
                 'package_id' => (string) $package->id,
                 'tracking_number' => $package->tracking_number,
@@ -425,13 +515,7 @@ class CnBatchResolver
                 ])->values()->all(),
             ])->values()->all();
 
-            $carrierName = $this->normalizeOptionalString($input['carrier_name'] ?? null);
-            if ($carrierName === null) {
-                throw new CnPackageInputException('Vui lòng nhập đơn vị vận chuyển.');
-            }
-            if (! in_array($input['shipping_type'] ?? null, ['fast', 'normal'], true)) {
-                throw new CnPackageInputException('Hình thức vận chuyển không hợp lệ.');
-            }
+            $carrierName = $input['carrier_name'];
             $batch->update([
                 'destination_warehouse_name' => $destination->name,
                 'destination_warehouse_id' => $destination->id,
@@ -469,6 +553,7 @@ class CnBatchResolver
             $this->audit($batch, 'cn_batch_dispatched', ['status' => CnBatch::STATUS_PENDING], [
                 'status' => $batch->status, 'destination_warehouse_id' => $destination->id,
                 'reviewed_package_ids' => $reviewedPackageIds->all(), 'departed_at' => $departedAt->toDateTimeString(),
+                'progress_revision' => $progress['revision'],
             ]);
 
             return $batch->fresh($this->relations());

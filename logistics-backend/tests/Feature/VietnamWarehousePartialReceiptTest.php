@@ -8,6 +8,7 @@ use App\Models\CnPackage;
 use App\Models\CnWarehouse;
 use App\Models\VnBatchReceipt;
 use App\Models\VnPackage;
+use App\Models\VnWarehouse;
 use App\Services\Warehouses\Vietnam\VietnamWarehouseReceiptService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Tests\TestCase;
@@ -128,8 +129,10 @@ class VietnamWarehousePartialReceiptTest extends TestCase
             'status' => CnBatch::STATUS_EXPORTING,
             'shipping_type' => 'normal',
         ]);
+        $vnWarehouse = VnWarehouse::query()->create(['code' => 'VN'.$suffix, 'name' => 'Kho VN thử']);
         $receipt = VnBatchReceipt::query()->create([
             'cn_batch_id' => $batch->id,
+            'vn_warehouse_id' => $vnWarehouse->id,
             'batch_code' => $batch->batch_code,
             'status' => VnBatchReceipt::STATUS_CHECKING,
             'total_expected_packages' => count($statuses),

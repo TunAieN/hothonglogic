@@ -125,7 +125,16 @@ type PaymentVoucherItem {
   created_at: DateTime!
 }
 
+type CheckoutWarehouse {
+  id: ID!
+  name: String!
+  address: String!
+}
+
 type DeliveryRequest {
+  checkout_method: String
+  checkout_version: Int
+  checkout_warehouse: CheckoutWarehouse
   id: ID!
   customer_id: ID!
   payment_voucher_id: ID
@@ -223,6 +232,9 @@ type PaymentTransaction {
 }
 
 type PaymentVoucherPreview {
+  china_domestic_shipping_total: Float!
+  china_domestic_shipping_pending: [String!]!
+  china_domestic_shipping_items: [ChinaDomesticShippingPreviewItem!]!
   customer: Customer!
   packages: [PaymentVoucherPreviewPackage!]!
   order_total: Float!
@@ -238,6 +250,15 @@ type PaymentVoucherPreview {
   remaining_amount: Float!
   payment_account: PaymentAccount
   transfer_content: String
+}
+
+type ChinaDomesticShippingPreviewItem {
+  purchase_id: ID!
+  purchase_code: String!
+  amount_cny: String!
+  refund_cny: String!
+  exchange_rate: String
+  amount_vnd: Float!
 }
 
 type PaymentVoucherPreviewPackage {
@@ -289,6 +310,7 @@ input PreviewPaymentVoucherInput {
 
 input CreatePaymentVoucherInput {
   package_ids: [ID!]!
+  checkout_revisions: [String!]
   request_uuid: String
   vn_warehouse_id: ID
   delivery_method: String!

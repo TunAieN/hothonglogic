@@ -4,6 +4,7 @@ namespace App\Services\Payments;
 
 use App\Models\AuditLog;
 use App\Models\CustomerNotification;
+use App\Models\Order;
 use App\Models\PaymentTransaction;
 use App\Models\PaymentVoucher;
 use App\Models\SepayWebhookEvent;
@@ -51,9 +52,10 @@ class CustomerNotificationService
         ]);
     }
 
-    public function voucherPaymentRequested(PaymentVoucher $voucher, string $reference): CustomerNotification
+    public function voucherPaymentRequested(PaymentVoucher $voucher, string $reference, ?int $vipCodPrepaymentVnd = null): CustomerNotification
     {
         $voucher->loadMissing('order');
+        $amount = $vipCodPrepaymentVnd ?? $this->remainingVnd($voucher);
 
         return $this->create([
             'customer_id' => $voucher->customer_id,
@@ -61,10 +63,44 @@ class CustomerNotificationService
             'payment_voucher_id' => $voucher->id,
             'type' => 'voucher_payment_requested',
             'title' => 'Hóa đơn '.$voucher->voucher_code.' chờ thanh toán',
-            'body' => 'Số tiền cần thanh toán là '.number_format($this->remainingVnd($voucher), 0, ',', '.').' VND. Bạn có thể chọn Ví VietTrung hoặc chuyển khoản ngân hàng.',
+            'body' => ($vipCodPrepaymentVnd !== null ? 'Khoản trả trước bổ sung COD là ' : 'Số tiền cần thanh toán là ')
+                .number_format($amount, 0, ',', '.').' VND. Bạn có thể chọn Ví VietTrung hoặc chuyển khoản ngân hàng.',
             'action_url' => '/tai-khoan/thanh-toan-don?voucher='.$voucher->id,
-            'idempotency_key' => 'voucher-payment-requested:'.$voucher->id,
-            'metadata' => ['reference' => $reference, 'amount_vnd' => $this->remainingVnd($voucher)],
+            'idempotency_key' => $vipCodPrepaymentVnd !== null ? 'vip-cod-prepayment:'.$reference : 'voucher-payment-requested:'.$voucher->id,
+            'metadata' => ['reference' => $reference, 'amount_vnd' => $amount],
+        ]);
+    }
+
+    public function checkoutVoucherIssued(PaymentVoucher $voucher, array $checkout): CustomerNotification
+    {
+        $body = match ($checkout['collection_method']) {
+            'cod' => 'Xem số tiền dự kiến thu hộ và trạng thái kiểm tra COD trên phiếu.',
+            'pickup' => 'Xem số tiền còn phải trả, địa chỉ kho và hướng dẫn nhận hàng trên phiếu.',
+            default => $this->remainingVnd($voucher) > 0
+                ? 'Phiếu đã phát hành. Vui lòng thanh toán số tiền còn lại bằng Ví VietTrung hoặc chuyển khoản.'
+                : 'Phiếu đã phát hành và không còn số tiền phải trả.',
+        };
+
+        return $this->create([
+            'customer_id' => $voucher->customer_id, 'order_id' => $voucher->order_id, 'payment_voucher_id' => $voucher->id,
+            'type' => 'checkout_voucher_issued', 'title' => 'Đã phát hành phiếu '.$voucher->voucher_code, 'body' => $body,
+            'action_url' => '/tai-khoan/thanh-toan-don?voucher='.$voucher->id,
+            'idempotency_key' => 'checkout-voucher-issued:'.$voucher->id,
+            'metadata' => ['amount_vnd' => $this->remainingVnd($voucher), 'collection_method' => $checkout['collection_method']],
+        ]);
+    }
+
+    public function pickupWarehouseConfirmation(Order $order, array $warehouse, int $version): CustomerNotification
+    {
+        $destination = hash('sha256', $warehouse['id'].'|'.$warehouse['address']);
+
+        return $this->create([
+            'customer_id' => $order->customer_id, 'order_id' => $order->id,
+            'type' => 'pickup_warehouse_confirmation', 'title' => 'Xác nhận lại kho nhận cho '.$order->order_code,
+            'body' => 'Kiện đang ở '.$warehouse['name'].' ('.$warehouse['address'].'). Vui lòng mở đơn, kiểm tra địa chỉ và xác nhận lại lựa chọn nhận hàng.',
+            'action_url' => '/tai-khoan/don-mua-ho/chi-tiet?id='.$order->id,
+            'idempotency_key' => 'pickup-warehouse:'.$order->id.':'.$version.':'.substr($destination, 0, 16),
+            'metadata' => ['warehouse' => $warehouse, 'checkout_version' => $version],
         ]);
     }
 

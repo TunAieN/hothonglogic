@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import dayjs from "dayjs";
-import { Badge, Button, Card, Form, Space, Spin, Table, Tabs, Tag, Tooltip, Typography, message } from "antd";
+import { Badge, Button, Card, Form, Input, Modal, Select, Space, Spin, Table, Tabs, Tag, Tooltip, Typography, message } from "antd";
+import { useGetIdentity } from "@refinedev/core";
+import type { User } from "../../shared/types";
+import { hasPermission } from "../../shared/auth/permissions";
 import { CheckCircleOutlined, ClockCircleOutlined, EyeOutlined, ExclamationCircleOutlined, InboxOutlined } from "@ant-design/icons";
 import type { ColumnsType, TablePaginationConfig } from "antd/es/table";
 import { BatchReceiveCard } from "./components/BatchReceiveCard";
@@ -10,8 +13,9 @@ import { StoredPackageDetailModal } from "./components/StoredPackageDetailModal"
 import { PackageErrorDetailModal } from "./components/PackageErrorDetailModal";
 import { VietnamWarehouseFilters } from "./components/VietnamWarehouseFilters";
 import { PageHeader, StatCard, StatsGrid } from "../../shared/components/admin-page-summary";
+import { countAppliedFilters } from "../../shared/components/filter-count";
 import {
-  buildBatchInfoDefaults, confirmVietnamWarehouseReceipt, fetchVietnamWarehouseOverview,
+  buildBatchInfoDefaults, confirmVietnamWarehouseReceipt, correctConfirmedReceiptWarehouse, fetchReceiptWarehouseOptions, fetchVietnamWarehouseOverview,
   fetchVietnamWarehousePackage, fetchVietnamWarehousePackages, fetchVietnamWarehouseReceipt,
   deleteVietnamPackageEvidence, getErrorMessage, inspectVietnamPackageItems, moveVietnamWarehouseReceiptToErrorQueue, removeVietnamPackage, resolveVietnamPackageDiscrepancy,
   resolveVietnamReceiptDiscrepancy, scanVietnamPackage, startVietnamWarehouseReceipt, updateVietnamPackageError,
@@ -52,9 +56,12 @@ const matchesBatchFilters = (record: VietnamWarehouseTableItem, filters: Vietnam
 };
 
 export const VietnamWarehousePage = () => {
+  const { data: identity } = useGetIdentity<User>();
   const [filterForm] = Form.useForm<VietnamWarehouseFilterValues>();
   const [receiveForm] = Form.useForm<{ batchCode: string }>();
+  const [correctionForm] = Form.useForm<{ warehouseId: string; reason: string }>();
   const [filters, setFilters] = useState<VietnamWarehouseFilterValues>({});
+  const [packageFilterCounts, setPackageFilterCounts] = useState({ stored: 0, error: 0 });
   const [batchRows, setBatchRows] = useState<VietnamWarehouseTableItem[]>([]);
   const [stats, setStats] = useState<VietnamWarehouseStats>(EMPTY_STATS);
   const [storedPage, setStoredPage] = useState(EMPTY_PACKAGE_PAGE);
@@ -67,7 +74,10 @@ export const VietnamWarehousePage = () => {
   const [expectedPackages, setExpectedPackages] = useState<VietnamWarehouseReceiptData["expectedPackages"]>([]);
   const [receivedPackages, setReceivedPackages] = useState<ReceivedPackageDraft[]>([]);
   const [summary, setSummary] = useState(EMPTY_SUMMARY);
-  const [receiptId, setReceiptId] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState<VietnamWarehouseReceiptData["receipt"]>(null);
+  const receiptId = receipt?.id ?? null;
+  const [correctionOptions, setCorrectionOptions] = useState<Awaited<ReturnType<typeof fetchReceiptWarehouseOptions>> | null>(null);
+  const [correctionBusy, setCorrectionBusy] = useState(false);
   const [activeTab, setActiveTab] = useState("checking");
   const [batchInfoOpen, setBatchInfoOpen] = useState(false);
   const [receiveOpen, setReceiveOpen] = useState(false);
@@ -85,13 +95,18 @@ export const VietnamWarehousePage = () => {
 
   const applyReceipt = (payload: VietnamWarehouseReceiptData) => {
     setBatch(payload.batch); setExpectedPackages(payload.expectedPackages); setReceivedPackages(payload.receivedPackages);
-    setSummary(payload.summary); setReceiptId(payload.receipt?.id ?? null); setBatchInfoValues(buildBatchInfoDefaults(payload));
+    setSummary(payload.summary); setReceipt(payload.receipt); setBatchInfoValues(buildBatchInfoDefaults(payload));
   };
   const loadOverview = async () => { const data = await fetchVietnamWarehouseOverview(); setBatchRows(data.tableData); setStats(data.stats); };
   const loadPackages = async (scope: "stored" | "error", page = 1, perPage = 10, appliedFilters = filters) => {
     setPackageLoading(true);
     try {
       const data = await fetchVietnamWarehousePackages(scope, appliedFilters, page, perPage);
+      setPackageFilterCounts((counts) => ({ ...counts, [scope]: countAppliedFilters(
+        appliedFilters.batchCode, appliedFilters.trackingCode, appliedFilters.customerName, appliedFilters.receiverName,
+        appliedFilters.warehouseId, appliedFilters.warehouseName, appliedFilters.handlerId,
+        appliedFilters.receivedFrom ?? appliedFilters.receivedTo, appliedFilters.errorType, appliedFilters.resolutionStatus,
+      ) }));
       if (scope === "stored") { setStoredPage(data); setStoredLoaded(true); } else { setErrorPage(data); setErrorLoaded(true); }
     } finally { setPackageLoading(false); }
   };
@@ -114,8 +129,30 @@ export const VietnamWarehousePage = () => {
   const handleReset = () => { filterForm.resetFields(); setFilters({}); if (activeTab === "stored") void loadPackages("stored", 1, storedPage.perPage, {}); if (activeTab === "errors") void loadPackages("error", 1, errorPage.perPage, {}); };
 
   const lookupBatch = async (batchCode: string) => { const payload = await fetchVietnamWarehouseReceipt(batchCode.trim()); applyReceipt(payload); return payload; };
-  const handleOpenBatch = async ({ batchCode }: { batchCode: string }) => { if (!batchCode.trim()) return message.warning("Vui lòng nhập mã lô hàng."); setLookupLoading(true); try { await lookupBatch(batchCode); setBatchInfoOpen(true); } catch (error) { message.error(getErrorMessage(error)); } finally { setLookupLoading(false); } };
-  const openBatchDetail = async (batchCode: string) => { setLookupLoading(true); try { await lookupBatch(batchCode); setReceiveOpen(true); } catch (error) { message.error(getErrorMessage(error)); } finally { setLookupLoading(false); } };
+  const handleOpenBatch = async ({ batchCode }: { batchCode: string }) => { if (!batchCode.trim()) return message.warning("Vui lòng nhập mã lô hàng."); setLookupLoading(true); try { const payload = await lookupBatch(batchCode); if (payload.receipt?.status === "confirmed") setReceiveOpen(true); else setBatchInfoOpen(true); } catch (error) { message.error(getErrorMessage(error)); } finally { setLookupLoading(false); } };
+  const openBatchDetail = async (batchCode: string) => { setLookupLoading(true); try { const payload = await lookupBatch(batchCode); if (payload.receipt && !payload.receipt.warehouseId && payload.receipt.status !== "confirmed") setBatchInfoOpen(true); else setReceiveOpen(true); } catch (error) { message.error(getErrorMessage(error)); } finally { setLookupLoading(false); } };
+  const openWarehouseCorrection = async () => {
+    try {
+      const options = await fetchReceiptWarehouseOptions();
+      correctionForm.resetFields();
+      setCorrectionOptions(options);
+    } catch (error) { message.error(getErrorMessage(error)); }
+  };
+  const saveWarehouseCorrection = async (values: { warehouseId: string; reason: string }) => {
+    if (!receiptId || correctionBusy) return;
+    setCorrectionBusy(true);
+    try {
+      const warehouseId = await correctConfirmedReceiptWarehouse(receiptId, values.warehouseId, values.reason.trim());
+      setReceipt((current) => current?.id === receiptId ? { ...current, warehouseId } : current);
+      setCorrectionOptions(null);
+      message.success("Đã lưu kho thực nhận và lý do hiệu chỉnh.");
+      void refreshAffectedData().catch(() => message.warning("Đã lưu kho thực nhận. Tải lại trang để cập nhật danh sách."));
+    } catch (error) {
+      message.error(getErrorMessage(error));
+    } finally {
+      setCorrectionBusy(false);
+    }
+  };
   const openPackageDetail = async (row: VietnamWarehousePackageListItem, kind: "stored" | "error") => { setDetailLoading(true); setDetailError(undefined); if (kind === "stored") setStoredDetail(row); else setErrorDetail(row); try { const fresh = await fetchVietnamWarehousePackage(row.id); if (kind === "stored") setStoredDetail(fresh); else setErrorDetail(fresh); } catch (error) { const text = getErrorMessage(error); setDetailError(text); message.error(text); } finally { setDetailLoading(false); } };
 
   const handleStart = async (values: BatchInfoFormValues) => { setStartLoading(true); try { const payload = await startVietnamWarehouseReceipt(values); applyReceipt(payload); setBatchInfoOpen(false); setReceiveOpen(true); await loadOverview(); message.success("Đã tạo phiếu và sẵn sàng quét kiện."); } catch (error) { message.error(getErrorMessage(error)); } finally { setStartLoading(false); } };
@@ -180,11 +217,30 @@ export const VietnamWarehousePage = () => {
   return <Space orientation="vertical" size="large" style={{ width: "100%" }}>
     <PageHeader title="Kho hàng Việt Nam" description="Tiếp nhận lô từ Trung Quốc; đối soát theo lô và quản lý nhập kho, lỗi theo từng mã vận đơn." />
     <StatsGrid columns={4}><StatCard label="Tổng lô" value={stats.totalBatches} unit="lô" icon={<InboxOutlined />} tone="blue"/><StatCard label="Lô hoàn tất" value={stats.importedBatches} unit="lô" icon={<CheckCircleOutlined />} tone="green"/><StatCard label="Đang đối soát" value={stats.pendingCheckBatches} unit="lô" icon={<ClockCircleOutlined />} tone="orange"/><StatCard label="Lô có bất thường" value={stats.discrepancyBatches} unit="lô" icon={<ExclamationCircleOutlined />} tone="red"/></StatsGrid>
-    <VietnamWarehouseFilters form={filterForm} customerOptions={customerOptions} receiverOptions={receiverOptions} activeTab={activeTab} onSearch={handleSearch} onReset={handleReset}/>
+    <VietnamWarehouseFilters form={filterForm} customerOptions={customerOptions} receiverOptions={receiverOptions} activeTab={activeTab}
+      activeFilterCount={activeTab === "checking" ? countAppliedFilters(filters.batchCode, filters.trackingCode,
+        filters.customerName, filters.receiverName, filters.receivedFrom ?? filters.receivedTo)
+        : packageFilterCounts[activeTab === "errors" ? "error" : "stored"]}
+      onSearch={handleSearch} onReset={handleReset}/>
     <Spin spinning={lookupLoading}><BatchReceiveCard form={receiveForm} batchPreview={batch.batchCode ? batch : undefined} onSubmit={(values) => void handleOpenBatch(values)}/></Spin>
     <Card><Tabs activeKey={activeTab} items={tabs} onChange={handleTabChange}/></Card>
     <BatchInfoModal open={batchInfoOpen} batch={batch} initialValues={batchInfoValues} loading={startLoading} onCancel={() => setBatchInfoOpen(false)} onStart={handleStart}/>
-    <ReceiveBatchModal open={receiveOpen} batch={batch} expectedPackages={expectedPackages} receivedPackages={receivedPackages} summary={summary} loading={actionLoading} onCancel={() => setReceiveOpen(false)} onRefresh={async () => { await lookupBatch(batch.batchCode); }} onAddPackage={handleScan} onRemovePackage={handleRemove} onInspectItems={handleInspect} onAddEvidence={handleAddEvidence} onDeleteEvidence={handleDeleteEvidence} onResolveBatchDiscrepancy={handleResolveBatch} onResolvePackageDiscrepancy={handleResolvePackage} onMoveToErrorQueue={handleMoveToErrorQueue} onConfirm={handleConfirm}/>
+    <ReceiveBatchModal open={receiveOpen} batch={batch} expectedPackages={expectedPackages} receivedPackages={receivedPackages} summary={summary} loading={actionLoading} onCancel={() => setReceiveOpen(false)} onRefresh={async () => { await lookupBatch(batch.batchCode); }} onAddPackage={handleScan} onRemovePackage={handleRemove} onInspectItems={handleInspect} onAddEvidence={handleAddEvidence} onDeleteEvidence={handleDeleteEvidence} onResolveBatchDiscrepancy={handleResolveBatch} onResolvePackageDiscrepancy={handleResolvePackage} onMoveToErrorQueue={handleMoveToErrorQueue} onConfirm={handleConfirm}
+      onCorrectWarehouse={receipt?.status === "confirmed" && !receipt.warehouseId && hasPermission(identity, "vn_warehouse.resolve_discrepancy") ? openWarehouseCorrection : undefined}/>
+    <Modal title={`Hiệu chỉnh kho thực nhận · Phiếu #${receiptId ?? ""}`} open={correctionOptions !== null}
+      confirmLoading={correctionBusy} closable={!correctionBusy} maskClosable={!correctionBusy} cancelButtonProps={{ disabled: correctionBusy }}
+      onCancel={() => setCorrectionOptions(null)} okText="Xác nhận kho thực nhận" cancelText="Hủy" onOk={() => correctionForm.submit()}>
+      <Form form={correctionForm} layout="vertical" disabled={correctionBusy} onFinish={saveWarehouseCorrection}>
+        <Form.Item name="warehouseId" label="Kho thực nhận" rules={[{ required: true, message: "Chọn kho đã thực nhận kiện." }]}>
+          <Select options={correctionOptions?.map((option) => ({
+            value: option.id, label: `#${option.id} · ${option.name}${option.address ? ` · ${option.address}` : ""}`,
+          }))} />
+        </Form.Item>
+        <Form.Item name="reason" label="Lý do hiệu chỉnh" rules={[{ required: true, whitespace: true, max: 500, message: "Nhập lý do từ 1 đến 500 ký tự." }]}>
+          <Input.TextArea rows={3} maxLength={500} showCount />
+        </Form.Item>
+      </Form>
+    </Modal>
     <StoredPackageDetailModal open={Boolean(storedDetail)} loading={detailLoading} item={storedDetail} onClose={() => setStoredDetail(null)}/>
     <PackageErrorDetailModal open={Boolean(errorDetail)} loading={detailLoading || actionLoading} error={detailError} item={errorDetail} onClose={() => { setErrorDetail(null); setDetailError(undefined); }} onRetry={() => { if (errorDetail) void openPackageDetail(errorDetail, "error"); }} onOpenBatch={(batchCode) => { setErrorDetail(null); void openBatchDetail(batchCode); }} onUpdate={handleUpdateErrorDetail} onComplete={handleResolveErrorDetail} onAddEvidence={handleAddErrorEvidence}/>
   </Space>;

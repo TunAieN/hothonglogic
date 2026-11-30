@@ -1,84 +1,393 @@
+.batch-edit-modal {
+  --batch-edit-navy: #102b50;
+  --batch-edit-blue: #1755ad;
+  --batch-edit-tint: #eaf2ff;
+  --batch-edit-border: #dee7f3;
+  color: var(--batch-edit-navy);
+}
+
+.batch-edit-modal .ant-modal-container,
 .batch-edit-modal .ant-modal-content {
-  border-radius: 12px;
-  box-shadow: 0 22px 60px rgb(15 23 42 / 18%);
+  display: flex;
+  flex-direction: column;
+  max-height: 88vh;
+  max-height: 88dvh;
+  padding: 0;
   overflow: hidden;
+  border-radius: 14px;
+  box-shadow: 0 22px 60px rgb(15 23 42 / 22%);
 }
 
 .batch-edit-modal .ant-modal-header {
-  margin-bottom: 20px;
+  flex: none;
+  margin: 0;
+  padding: 12px 52px 12px 20px;
+  background: var(--batch-edit-navy);
 }
 
-.batch-edit-modal .ant-modal-title {
-  color: #17233d;
-  font-size: 20px;
+.batch-edit-modal .ant-modal-close {
+  color: #fff;
+}
+
+.batch-edit-modal .ant-modal-close:hover {
+  color: #fff;
+  background: rgb(255 255 255 / 13%);
+}
+
+.batch-edit-heading {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  color: #fff;
+}
+
+.batch-edit-heading-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 13px;
+  background: rgb(255 255 255 / 10%);
+  font-size: 29px;
+}
+
+.batch-edit-title {
+  font-size: clamp(17px, 2vw, 23px);
   font-weight: 700;
+  line-height: 1.25;
 }
 
-.batch-edit-modal .ant-form-item-label > label {
-  color: #26324a;
+.batch-edit-subtitle {
+  margin-top: 4px;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.4;
+}
+
+.batch-edit-modal .ant-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 12px 18px 16px;
+  overflow: hidden auto;
+}
+
+.batch-edit-modal .ant-modal-body,
+.batch-edit-modal .ant-table-body {
+  scrollbar-width: thin;
+  scrollbar-color: #b1c3dc transparent;
+}
+
+.batch-edit-modal .ant-modal-body::-webkit-scrollbar,
+.batch-edit-modal .ant-table-body::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+.batch-edit-modal .ant-modal-body::-webkit-scrollbar-thumb,
+.batch-edit-modal .ant-table-body::-webkit-scrollbar-thumb {
+  border-radius: 6px;
+  background: #b1c3dc;
+}
+
+.batch-edit-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+.batch-edit-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+  min-width: 0;
+  padding: 7px 12px;
+  border: 1px solid #d6e5fa;
+  border-radius: 9px;
+  background: var(--batch-edit-tint);
+}
+
+.batch-edit-banner-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--batch-edit-navy);
+}
+
+.batch-edit-banner-label .ant-typography {
+  min-width: 0;
+  color: inherit;
+  font-size: 16px;
+}
+
+.batch-edit-banner-label .ant-btn,
+.batch-edit-banner-label > .anticon {
+  flex: none;
+  color: var(--batch-edit-blue);
+}
+
+.batch-edit-current-status .ant-tag {
+  margin-inline-end: 0;
+  padding-inline: 10px;
+  border-radius: 7px;
   font-weight: 600;
 }
 
-.batch-edit-modal .ant-input,
-.batch-edit-modal .ant-input-number,
+.batch-edit-current-status[data-status="pending"] .ant-tag {
+  border-color: #f8e6b7;
+  background: #fff6de;
+  color: #835108;
+}
+
+.batch-edit-section,
+.batch-edit-modal .batch-package-card {
+  min-width: 0;
+  border: 1px solid var(--batch-edit-border);
+  border-radius: 10px;
+  background: #fbfcfe;
+}
+
+.batch-edit-section {
+  padding: 0 13px 9px;
+}
+
+.batch-edit-section h3,
+.batch-edit-table-title {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0;
+  color: var(--batch-edit-navy);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.batch-edit-section h3 {
+  margin: 0 -13px 4px;
+  padding: 5px 13px;
+  border-radius: 9px 9px 0 0;
+  background: #f3f7fc;
+}
+
+.batch-edit-grid {
+  display: grid;
+  gap: 8px 20px;
+}
+
+.batch-edit-grid + .batch-edit-grid {
+  margin-top: 8px;
+}
+
+.batch-edit-grid-three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.batch-edit-grid-two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.batch-edit-field {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  gap: 9px;
+  align-items: start;
+}
+
+.batch-edit-field-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin-top: 19px;
+  border-radius: 9px;
+  background: var(--batch-edit-tint);
+  color: var(--batch-edit-navy);
+  font-size: 17px;
+}
+
+.batch-edit-section .ant-form-item {
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+.batch-edit-modal .ant-form-item-label {
+  padding-bottom: 3px;
+}
+
+.batch-edit-modal .ant-form-item-label > label {
+  color: var(--batch-edit-navy);
+  font-weight: 600;
+}
+
 .batch-edit-modal .ant-picker,
-.batch-edit-modal .ant-select-selector,
-.batch-edit-modal .ant-input-number-group-wrapper {
+.batch-edit-modal .ant-input-affix-wrapper,
+.batch-edit-modal .ant-input-number,
+.batch-edit-modal .ant-input-number-group-wrapper,
+.batch-edit-modal .batch-edit-freight,
+.batch-edit-modal .ant-select {
   width: 100%;
 }
 
-.batch-edit-modal .ant-input:not(textarea),
-.batch-edit-modal .ant-input-number,
-.batch-edit-modal .ant-picker,
-.batch-edit-modal .ant-select-single {
-  min-height: 40px;
+.batch-edit-status-field .ant-select-disabled {
+  background: #fff6de;
 }
 
-.batch-edit-modal .ant-input-number-input,
-.batch-edit-modal .ant-select-selector {
-  min-height: 40px !important;
+.batch-edit-unit {
+  border-inline-start: 1px solid var(--batch-edit-border);
+  padding-inline: 9px 4px;
+  color: var(--batch-edit-navy);
+  font-weight: 600;
 }
 
-.batch-edit-modal .batch-package-card {
-  border-color: #e4eaf3;
-  box-shadow: 0 4px 16px rgb(30 64 175 / 5%);
+.batch-edit-note textarea {
+  min-height: 65px;
+  line-height: 1.4;
+}
+
+.batch-edit-note .ant-input-data-count {
+  inset-block-end: 3px;
+  inset-inline-end: 10px;
+  background: #fff;
+}
+
+.batch-edit-note .ant-input-textarea-affix-wrapper {
+  padding-bottom: 16px;
 }
 
 .batch-edit-modal .batch-package-card .ant-card-head {
-  border-bottom-color: #edf1f7;
+  min-height: 43px;
+  padding: 6px 13px;
+  border-color: var(--batch-edit-border);
+  background: #f3f7fc;
+}
+
+.batch-edit-modal .batch-package-card .ant-card-head-wrapper {
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.batch-edit-modal .batch-package-card .ant-card-body {
+  padding: 8px 12px 10px;
+}
+
+.batch-edit-modal .batch-package-card .ant-btn-primary.ant-btn-background-ghost {
+  color: var(--batch-edit-blue);
+  border-color: var(--batch-edit-blue);
+}
+
+.batch-edit-modal .ant-table {
+  border-radius: 8px;
 }
 
 .batch-edit-modal .ant-table-thead > tr > th {
-  background: #f7f9fc;
-  color: #344054;
+  background: var(--batch-edit-tint);
+  color: var(--batch-edit-navy);
   font-weight: 650;
 }
 
-.batch-edit-modal .ant-table-tbody > tr:hover > td {
-  background: #f7fbff !important;
+.batch-edit-modal .ant-table-cell {
+  padding-inline: 8px;
+}
+
+.batch-edit-modal .batch-edit-tracking {
+  display: block;
+  max-width: 100%;
+  color: var(--batch-edit-navy);
 }
 
 .batch-edit-modal .batch-total-row > td {
-  background: #f2f7ff !important;
-  color: #1677ff;
+  background: #f2f7ff;
+  color: var(--batch-edit-navy);
 }
 
 .batch-edit-modal .batch-row-edit,
 .batch-edit-modal .batch-row-done {
-  color: #1677ff;
-  background: #edf5ff;
+  color: var(--batch-edit-blue);
 }
 
 .batch-edit-modal .ant-modal-footer {
-  position: sticky;
-  bottom: 0;
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 18px;
+  border-top: 1px solid var(--batch-edit-border);
   background: #fff;
-  border-top: 1px solid #edf1f7;
-  padding-top: 16px;
 }
 
-@media (max-width: 991px) {
-  .batch-edit-modal {
-    max-width: calc(100vw - 24px);
+.batch-edit-modal .ant-modal-footer .ant-btn {
+  margin-inline-start: 0;
+}
+
+.batch-edit-modal .ant-modal-footer .ant-btn-primary {
+  background: var(--batch-edit-blue);
+}
+
+.batch-edit-modal .ant-modal-footer .ant-btn-primary:not(:disabled):hover {
+  background: var(--batch-edit-navy);
+}
+
+@media (max-width: 900px) {
+  .batch-edit-grid-three {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 570px) {
+  .batch-edit-grid-three,
+  .batch-edit-grid-two {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .batch-edit-modal .ant-modal-header {
+    padding: 10px 40px 10px 10px;
+  }
+
+  .batch-edit-modal .ant-modal-body,
+  .batch-edit-modal .ant-modal-footer {
+    padding: 10px;
+  }
+
+  .batch-edit-heading-icon {
+    width: 36px;
+    height: 36px;
+    font-size: 20px;
+  }
+
+  .batch-edit-subtitle {
+    font-size: 12px;
+  }
+
+  .batch-edit-field-icon {
+    margin-top: 17px;
+  }
+}
+
+@media (max-width: 480px) {
+  .batch-edit-date-popup .ant-picker-datetime-panel {
+    flex-direction: column;
+  }
+
+  .batch-edit-date-popup .ant-picker-panel-container {
+    max-height: 82dvh;
+    overflow-y: auto;
+  }
+
+  .batch-edit-date-popup .ant-picker-datetime-panel .ant-picker-time-panel {
+    border-inline-start: 0;
+    border-top: 1px solid #dee7f3;
+  }
+
+  .batch-edit-date-popup .ant-picker-time-panel .ant-picker-content {
+    height: 96px;
+  }
+
+  .batch-edit-date-popup .ant-picker-time-panel-column {
+    overflow-y: auto;
   }
 }

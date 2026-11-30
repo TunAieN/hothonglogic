@@ -76,9 +76,9 @@ export const serviceTools = [
 ];
 
 export const warehousePlaceholders = [
-  { id: "china-warehouse", title: "Kho Trung Quốc", description: "Vị trí và hình ảnh sẽ được bổ sung sau khi xác minh.", image: null },
-  { id: "vietnam-warehouse", title: "Kho Việt Nam", description: "Thông tin vận hành sẽ được cấu hình từ dữ liệu chính thức.", image: null },
-  { id: "packing", title: "Đóng gói & vận chuyển", description: "Vùng ảnh dành cho quy trình xử lý kiện hàng.", image: null },
+  { id: "china-warehouse", title: "Kho Trung Quốc", description: "Tiếp nhận và gom kiện trước khi vận chuyển.", image: "/images/solutions/china-warehouse.jpg" },
+  { id: "vietnam-warehouse", title: "Kho Việt Nam", description: "Tiếp nhận hàng và chuẩn bị giao nhận.", image: "/images/warehouse-aisle.jpg" },
+  { id: "packing", title: "Đóng gói & vận chuyển", description: "Đóng gói và kiểm tra kiện trước khi giao nhận.", image: "/images/parcel-packing.jpg" },
 ];
 
 export const serviceTrustPoints = [

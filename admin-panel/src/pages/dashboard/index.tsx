@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react";
+import { ManagementFilterPanel } from "../../shared/components/ManagementFilterPanel";
 import { useGetIdentity, useList } from "@refinedev/core";
 import { Alert, Avatar, Button, Card, DatePicker, Empty, Select, Skeleton, Tooltip, Typography } from "antd";
 import type { Dayjs } from "dayjs";
 import dayjs from "dayjs";
-import { Link, useNavigate } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import {
   AlertOutlined,
   BankOutlined,
@@ -250,49 +251,60 @@ const CustomerAvatar = ({ name, src }: { name: string; src?: string | null }) =>
 };
 const DashboardHeader = ({
   range,
+  pathname,
   rangeKey,
   onRangeChange,
   onRangeKeyChange,
 }: {
   range: DateRange;
+  pathname: string;
   rangeKey: RangeKey;
   onRangeChange: (range: DateRange) => void;
   onRangeKeyChange: (rangeKey: RangeKey) => void;
-}) => (
-  <div className="dashboard-page__header">
-    <div>
-      <Title level={1} className="dashboard-page__title">
-        {"Tổng quan"}
-      </Title>
-      <Text className="dashboard-page__description">
-        {"Cập nhật tình hình hoạt động của hệ thống Logistics Pro"}
-      </Text>
-    </div>
+}) => {
+  const defaultRange = getRangeByKey("7d");
+  const isDefaultRange = range.every((date, index) => date.isSame(defaultRange[index], "day"));
 
-    <div className="dashboard-page__filters">
-      <RangePicker
-        value={range}
-        format={DATE_FORMAT}
-        allowClear={false}
-        suffixIcon={<CalendarOutlined />}
-        onChange={(value) => {
-          if (value?.[0] && value[1]) {
-            onRangeChange([value[0].startOf("day"), value[1].endOf("day")]);
-          }
-        }}
-      />
-      <Select<RangeKey>
-        value={rangeKey}
-        options={rangeOptions}
-        className="dashboard-page__range-select"
-        onChange={(value) => {
-          onRangeKeyChange(value);
-          onRangeChange(getRangeByKey(value));
-        }}
-      />
-    </div>
-  </div>
-);
+  return (
+    <>
+      <div className="dashboard-page__header">
+        <div>
+          <Title level={1} className="dashboard-page__title">
+            {"Tổng quan"}
+          </Title>
+          <Text className="dashboard-page__description">
+            {"Cập nhật tình hình hoạt động của hệ thống Logistics Pro"}
+          </Text>
+        </div>
+      </div>
+
+      <ManagementFilterPanel key={pathname} style={{ marginBottom: 18 }} activeFilterCount={isDefaultRange ? 0 : 1}>
+        <div className="dashboard-page__filters">
+          <RangePicker
+            value={range}
+            format={DATE_FORMAT}
+            allowClear={false}
+            suffixIcon={<CalendarOutlined />}
+            onChange={(value) => {
+              if (value?.[0] && value[1]) {
+                onRangeChange([value[0].startOf("day"), value[1].endOf("day")]);
+              }
+            }}
+          />
+          <Select<RangeKey>
+            value={rangeKey}
+            options={rangeOptions}
+            className="dashboard-page__range-select"
+            onChange={(value) => {
+              onRangeKeyChange(value);
+              onRangeChange(getRangeByKey(value));
+            }}
+          />
+        </div>
+      </ManagementFilterPanel>
+    </>
+  );
+};
 
 const KpiCard = ({ item }: { item: KpiItem }) => (
   <Card className="dashboard-page__kpi-card">
@@ -640,6 +652,7 @@ const QuickActions = ({ onNavigate, user }: { onNavigate: (path: string) => void
 
 export const DashboardPage = () => {
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const { data: identity } = useGetIdentity<User>();
   const canReadOrders = hasPermission(identity, "orders.read");
   const canReadPackages = hasPermission(identity, "cn_packages.read");
@@ -914,7 +927,7 @@ export const DashboardPage = () => {
 
   return (
     <div className="dashboard-page">
-      <DashboardHeader range={range} rangeKey={rangeKey} onRangeChange={setRange} onRangeKeyChange={setRangeKey} />
+      <DashboardHeader pathname={pathname} range={range} rangeKey={rangeKey} onRangeChange={setRange} onRangeKeyChange={setRangeKey} />
 
       {hasError ? (
         <Alert

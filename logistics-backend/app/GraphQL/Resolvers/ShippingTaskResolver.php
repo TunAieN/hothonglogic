@@ -2,13 +2,23 @@
 
 namespace App\GraphQL\Resolvers;
 
+use App\Models\ShippingTask;
+use App\Services\Auth\PermissionService;
+use App\Services\Shipping\GhnTaskStagingLabel;
 use App\Services\Shipping\ShippingTaskService;
+use App\Services\Shipping\ShippingDispatchDraft;
 use GraphQL\Error\UserError;
+use Illuminate\Support\Facades\Auth;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class ShippingTaskResolver
 {
-    public function __construct(private readonly ShippingTaskService $service) {}
+    public function __construct(
+        private readonly ShippingTaskService $service,
+        private readonly GhnTaskStagingLabel $labels,
+        private readonly PermissionService $permissions,
+        private readonly ShippingDispatchDraft $drafts,
+    ) {}
 
     public function queue($_, array $args): array
     {
@@ -32,10 +42,20 @@ class ShippingTaskResolver
     public function ghnPreview($_, array $args): array
     {
         try {
-            return $this->service->ghnPreview($args['input'] ?? []);
+            $preview = $this->service->ghnPreview($args['input'] ?? []);
+            if (! $this->permissions->allows(Auth::user(), 'ghn_staging.simulate')) {
+                $preview['ghn_blocking_reasons'][] = 'Tài khoản thiếu quyền gửi vận đơn GHN Staging.';
+                $preview['can_create_ghn_order'] = false;
+            }
+            return $preview;
         } catch (HttpException $exception) {
             throw new UserError($exception->getMessage());
         }
+    }
+
+    public function shippingContext($_, array $args): array
+    {
+        return $this->service->shippingContext($args['order_ids']);
     }
 
     public function tasks($_, array $args): array
@@ -68,11 +88,80 @@ class ShippingTaskResolver
 
     public function create($_, array $args): array
     {
-        $task = $this->service->create($args['input'] ?? []);
+        $input = $args['input'] ?? [];
+        try {
+            abort_if(isset($input['ghn_confirmation_key']) || (GhnTaskStagingLabel::available() && ($input['delivery_method'] ?? null) === 'door_delivery'
+                && ($input['carrier_code'] ?? null) === 'ghn'), 422, 'Cần cấp mã GHN ở bước 2 và dùng hồ sơ đó để xác nhận nhiệm vụ.');
+            $task = $this->service->create($input);
+        } catch (HttpException $exception) {
+            throw new UserError($exception->getMessage());
+        }
+        return $this->creationResult($task, null);
+    }
 
+    public function dispatchDraft($_, array $args): ?array
+    {
+        return $this->drafts->find($args['order_ids'], (int) Auth::id());
+    }
+
+    public function issueDispatchDraft($_, array $args): array
+    {
+        return $this->runDraft(function () use ($args) {
+            $this->permissions->authorize(Auth::user(), 'ghn_staging.simulate');
+            return $this->drafts->issue($args['input'], (int) Auth::id());
+        });
+    }
+
+    public function finishDispatchDraft($_, array $args): array
+    {
+        return $this->runDraft(function () use ($args) {
+            $task = $this->drafts->finish($args['id'], (int) Auth::id(), $this->service, $args['planned_date'] ?? null);
+            return $this->creationResult($task, $this->labels->view($task));
+        });
+    }
+
+    public function recoverLegacyDispatchLabel($_, array $args): array
+    {
+        return $this->runDraft(function () use ($args) {
+            $this->permissions->authorize(Auth::user(), 'ghn_staging.simulate');
+            abort_unless(in_array($args['action'], ['quote', 'create'], true), 422, 'Thao tác phục hồi không hợp lệ.');
+            $task = ShippingTask::query()->findOrFail($args['task_id']);
+            return $this->labels->manage($task, $args['action'], $args['confirmed'], (int) Auth::id(),
+                companyPaysDifference: (bool) ($args['company_pays_difference'] ?? false));
+        });
+    }
+
+    public function cancelDispatchDraft($_, array $args): array
+    {
+        return $this->runDraft(function () use ($args) {
+            $this->permissions->authorize(Auth::user(), 'ghn_staging.simulate');
+            return $this->drafts->cancel($args['id'], (int) Auth::id(), $this->service);
+        });
+    }
+
+    private function runDraft(callable $action): array
+    {
+        try {
+            return $action();
+        } catch (HttpException $error) {
+            throw new UserError($error->getMessage() ?: 'Không tìm thấy hồ sơ chuẩn bị GHN.');
+        }
+    }
+
+    public function recoveredCreation($_, array $args): ?array
+    {
+        $task = $this->service->creationTask($args['confirmation_key']);
+        return $task ? $this->creationResult($task, $this->labels->view($task)) : null;
+    }
+
+    private function creationResult(ShippingTask $task, ?array $label, ?string $error = null): array
+    {
         return [
-            'task' => $this->service->presentTask($task),
+            'task' => $this->service->presentTask($task, withDetails: $label !== null || $error !== null),
             'message' => 'Tạo nhiệm vụ xuất hàng thành công',
+            'ghn_order_code' => $label['order_code'] ?? null,
+            'ghn_error' => $error,
+            'ghn_label' => $label,
         ];
     }
 

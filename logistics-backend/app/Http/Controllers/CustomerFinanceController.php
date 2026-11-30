@@ -5,10 +5,14 @@ namespace App\Http\Controllers;
 use App\Models\CustomerBalanceLedger;
 use App\Models\CustomerNotification;
 use App\Models\CustomerPaymentIntent;
+use App\Models\GhnStagingDispatch;
 use App\Models\PaymentVoucher;
+use App\Models\PaymentVoucherItem;
+use App\Services\Orders\ChinaPurchaseShipping;
 use App\Services\Orders\OrderPricingService;
 use App\Services\Payments\CustomerFinanceService;
 use App\Services\Payments\CustomerLedgerService;
+use App\Services\Payments\PaymentCollectionService;
 use App\Services\Payments\SepayAccountRegistry;
 use App\Services\Shipping\ShippingRateService;
 use Illuminate\Http\JsonResponse;
@@ -36,6 +40,8 @@ class CustomerFinanceController extends Controller
         return response()->json([
             'balance_vnd' => $this->finance->balance($customerId),
             'outstanding_vnd' => (int) $debt,
+            'collection_available' => app(PaymentCollectionService::class)->available() && app(PaymentCollectionService::class)->installed(),
+            'collection_installed' => app(PaymentCollectionService::class)->installed(),
             'sepay_available' => config('sepay.enabled') === true && $this->sepayAccounts->hasVerifiedPaymentAccount(),
             'sepay_webhook_enabled' => config('sepay.webhook_enabled') === true,
             'deposit_auto_confirmation_enabled' => config('sepay.deposit_auto_confirmation_enabled') === true,
@@ -118,7 +124,10 @@ class CustomerFinanceController extends Controller
     public function vouchers(Request $request): JsonResponse
     {
         $rows = PaymentVoucher::query()->where('customer_id', $this->customerId($request))
-            ->with(['paymentAccount', 'order', 'transactions'])->latest('id')->paginate(min(100, max(1, (int) $request->query('per_page', 20))));
+            ->with(['paymentAccount', 'order', 'transactions', 'deliveryRequest',
+                'items'])
+            ->when(app(PaymentCollectionService::class)->installed(), fn ($query) => $query->with('collectionAuthorization'))
+            ->latest('id')->paginate(min(100, max(1, (int) $request->query('per_page', 20))));
 
         return response()->json([
             'data' => collect($rows->items())->map(fn ($voucher) => $this->voucherPayload($voucher))->values(),
@@ -191,7 +200,7 @@ class CustomerFinanceController extends Controller
 
     public function createVoucherSepayIntent(Request $request, int $voucher): JsonResponse
     {
-        $data = Validator::make($request->all(), ['idempotency_key' => ['required', 'string', 'max:100']])->validate();
+        $data = Validator::make($request->all(), ['idempotency_key' => ['required', 'string', 'max:100'], 'vip_cod_prepayment_vnd' => 'sometimes|integer|min:1'])->validate();
         $owned = PaymentVoucher::query()->where('customer_id', $this->customerId($request))->findOrFail($voucher);
         $enabled = $owned->voucher_type === 'deposit'
             ? config('sepay.deposit_auto_confirmation_enabled') === true
@@ -199,16 +208,18 @@ class CustomerFinanceController extends Controller
         if (! $enabled) {
             throw new HttpException(503, 'Thanh toán trực tiếp qua ngân hàng đang tạm tắt.');
         }
-        $amount = $this->finance->voucherRemaining($owned);
-        $intent = $this->finance->createSepayIntent($this->customerId($request), 'voucher_payment', $amount, $data['idempotency_key'], $owned->id);
+        $partial = isset($data['vip_cod_prepayment_vnd']);
+        $amount = $partial ? (int) $data['vip_cod_prepayment_vnd'] : $this->finance->voucherRemaining($owned);
+        $intent = $this->finance->createSepayIntent($this->customerId($request), 'voucher_payment', $amount, $data['idempotency_key'], $owned->id, $partial);
 
         return response()->json(['intent' => $this->finance->qrPayload($intent)], 201);
     }
 
     public function payVoucherFromWallet(Request $request, int $voucher): JsonResponse
     {
-        $data = Validator::make($request->all(), ['idempotency_key' => ['required', 'string', 'max:100']])->validate();
-        $intent = $this->finance->payVoucherFromWallet($this->customerId($request), $voucher, $data['idempotency_key']);
+        $data = Validator::make($request->all(), ['idempotency_key' => ['required', 'string', 'max:100'], 'vip_cod_prepayment_vnd' => 'sometimes|integer|min:1'])->validate();
+        $intent = $this->finance->payVoucherFromWallet($this->customerId($request), $voucher, $data['idempotency_key'],
+            isset($data['vip_cod_prepayment_vnd']) ? (int) $data['vip_cod_prepayment_vnd'] : null);
 
         return response()->json(['intent' => ['reference' => $intent->reference, 'status' => $intent->status, 'amount_vnd' => (int) $intent->amount_vnd]]);
     }
@@ -292,16 +303,60 @@ class CustomerFinanceController extends Controller
 
     private function voucherPayload(PaymentVoucher $voucher): array
     {
+        $checkoutMethod = $voucher->voucher_type !== 'deposit' ? $voucher->deliveryRequest?->checkout_method : null;
+        $carrier = $checkoutMethod === 'cod' ? GhnStagingDispatch::customerSummary($voucher->id) : null;
+
         return [
             'id' => $voucher->id, 'code' => $voucher->voucher_code, 'type' => $voucher->voucher_type,
             'status' => $voucher->status, 'total_vnd' => $this->ledgerService->vnd($voucher->getRawOriginal('total_amount')),
             'paid_vnd' => $this->ledgerService->vnd($voucher->getRawOriginal('paid_amount')),
             'remaining_vnd' => $this->finance->voucherRemaining($voucher),
+            'checkout_method' => $checkoutMethod,
+            'carrier_collection_status' => $carrier['carrier_cod_state'] ?? null,
+            'can_pay_checkout_cod_directly' => $voucher->relationLoaded('collectionAuthorization')
+                && app(PaymentCollectionService::class)->checkoutCodPaymentFallback($voucher, $voucher->collectionAuthorization),
+            ...($voucher->voucher_type !== 'deposit' && GhnStagingDispatch::paymentHeld($voucher->id)
+                ? ['direct_payment_held' => true] : []),
             'content' => $voucher->note ?: ($voucher->order?->code ? 'Thanh toán đơn '.$voucher->order->code : null),
+            'charge_breakdown' => $this->shippingChargeBreakdown($voucher),
             'order_code' => $voucher->order?->code,
             'expires_at' => $voucher->expires_at?->toIso8601String(),
             'paid_at' => $voucher->paid_at?->toIso8601String(),
             'created_at' => $voucher->created_at?->toIso8601String(),
         ];
+    }
+
+    private function shippingChargeBreakdown(PaymentVoucher $voucher): array
+    {
+        $items = $voucher->items->groupBy('item_type');
+        if (! $items->has(ChinaPurchaseShipping::ITEM_TYPE)) {
+            return [];
+        }
+        $lines = [];
+        foreach ([
+            'order_amount' => 'Tiền hàng',
+            ChinaPurchaseShipping::ITEM_TYPE => 'Phí vận chuyển nội địa Trung Quốc',
+            'weight_fee' => 'Cước Trung Quốc → Việt Nam',
+            'domestic_shipping' => 'Phí giao nội địa Việt Nam',
+            'surcharge' => 'Phụ phí',
+            PaymentVoucherItem::TYPE_DEPOSIT_APPLIED => 'Tiền cọc đã áp dụng',
+            PaymentVoucherItem::TYPE_CUSTOMER_CREDIT => 'Tiền dư đã áp dụng',
+        ] as $type => $label) {
+            if (! $items->has($type)) {
+                continue;
+            }
+            if ($type === ChinaPurchaseShipping::ITEM_TYPE) {
+                foreach ($items[$type] as $item) {
+                    $code = $item->metadata['purchase_code'] ?? '';
+                    $lines[] = [
+                        'id' => $type.'-'.$item->id, 'description' => $code === '' ? $label : $label.' · '.$code,
+                        'amount_vnd' => $this->ledgerService->vnd($item->amount),
+                    ];
+                }
+                continue;
+            }
+            $lines[] = ['id' => $type, 'description' => $label, 'amount_vnd' => $this->ledgerService->vnd($items[$type]->sum('amount'))];
+        }
+        return $lines;
     }
 }

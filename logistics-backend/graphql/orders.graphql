@@ -260,6 +260,8 @@ type OrderTrackingItem {
 }
 
 type TaobaoPurchaseProgress {
+  china_purchase_shipping_available: Boolean!
+  china_purchase_upload_limit: Int
   order_id: ID!
   order_status: String!
   ordered_quantity: Int!
@@ -271,6 +273,11 @@ type TaobaoPurchaseProgress {
 }
 
 type TaobaoPurchaseOrder {
+  china_shipping_status: String
+  china_shipping_cny: String
+  china_shipping_refund_cny: String
+  china_shipping_version: String
+  evidence_count: Int
   id: ID!
   order_id: ID!
   platform: String!
@@ -305,6 +312,7 @@ input TaobaoPurchaseProgressInput {
 
 input TaobaoPurchaseOrderInput {
   id: ID
+  platform: String
   external_order_code: String!
   shop_id: String
   shop_name: String

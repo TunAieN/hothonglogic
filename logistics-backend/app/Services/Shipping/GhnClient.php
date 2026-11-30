@@ -3,6 +3,8 @@
 namespace App\Services\Shipping;
 
 use App\Support\BusinessWriteGuard;
+use App\Services\Auth\PermissionService;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\Http;
@@ -10,19 +12,39 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class GhnClient
 {
+    public const STAGING_URL = 'https://dev-online-gateway.ghn.vn/shiip/public-api';
+    public const MAX_COD_VND = 50_000_000;
+
     public function provinces(): array
     {
-        return $this->request('get', '/master-data/province');
+        return $this->masterData('province', [], ['ProvinceID', 'ProvinceName']);
     }
 
     public function districts(int $provinceId): array
     {
-        return $this->request('post', '/master-data/district', ['province_id' => $provinceId]);
+        return $this->masterData('district', ['province_id' => $provinceId], ['DistrictID', 'ProvinceID', 'DistrictName']);
     }
 
     public function wards(int $districtId): array
     {
-        return $this->request('post', '/master-data/ward', ['district_id' => $districtId]);
+        return $this->masterData('ward', ['district_id' => $districtId], ['WardCode', 'DistrictID', 'WardName']);
+    }
+
+    private function masterData(string $endpoint, array $query, array $fields): array
+    {
+        $rows = $this->request('get', '/master-data/'.$endpoint, $query);
+        if (! array_is_list($rows) || ($endpoint === 'province' && $rows === [])) {
+            throw new HttpException(502, 'GHN trả danh mục địa chỉ không hợp lệ.');
+        }
+        foreach ($rows as $row) {
+            foreach ($fields as $field) {
+                if (! is_array($row) || (! is_string($row[$field] ?? null) && ! is_int($row[$field] ?? null))) {
+                    throw new HttpException(502, 'GHN trả danh mục địa chỉ không hợp lệ.');
+                }
+            }
+        }
+
+        return $rows;
     }
 
     public function availableServices(int $toDistrictId, ?int $fromDistrictId = null): array
@@ -49,19 +71,168 @@ class GhnClient
         BusinessWriteGuard::assertEnabled(__METHOD__);
 
         $mode = strtolower(trim((string) config('services.ghn.mode', 'preview')));
-        if ($mode !== 'production') {
+        if ($mode === 'preview') {
             throw new HttpException(403, 'GHN production order creation is disabled in '.$mode.' mode.');
         }
+        GhnStagingEnvironment::authorize();
 
-        throw new HttpException(501, 'GHN production order creation is not implemented.');
+        return $this->request('post', '/v2/shipping-order/create', $payload);
     }
 
-    private function request(string $method, string $path, array $payload = []): array
+    public function verifyStagingShop(): array
     {
+        GhnStagingEnvironment::authorize(requireCreate: false);
+        $shopId = $this->integerConfig('shop_id');
+        $shops = $this->request('get', '/v2/shop/all', includeShop: false)['shops'] ?? null;
+        if (! is_array($shops)) {
+            throw new HttpException(502, 'GHN Staging không trả về danh sách cửa hàng hợp lệ.');
+        }
+        $shop = collect($shops)->first(fn ($row) => is_array($row) && (int) ($row['_id'] ?? 0) === $shopId);
+        if (! $shop || (int) ($shop['status'] ?? 0) !== 1) {
+            throw new HttpException(422, 'Shop cấu hình không hoạt động hoặc không thuộc Token GHN Staging.');
+        }
+        if ((int) ($shop['district_id'] ?? 0) !== $this->integerConfig('from_district_id')
+            || (string) ($shop['ward_code'] ?? '') !== trim((string) config('services.ghn.from_ward_code'))
+            || trim((string) ($shop['ward_code'] ?? '')) === ''
+            || trim((string) ($shop['address'] ?? '')) === '' || trim((string) ($shop['phone'] ?? '')) === '') {
+            throw new HttpException(422, 'Địa chỉ lấy hàng của Shop GHN Staging thiếu dữ liệu hoặc không khớp cấu hình.');
+        }
+        return $shop;
+    }
+
+    public function createStandaloneStagingOrder(array $payload, bool $allowTestCod = false, bool $pilot = false, bool $taskLabel = false): array
+    {
+        GhnStagingEnvironment::authorize(requireCreate: false);
+        if (! app()->runningInConsole()) {
+            app(PermissionService::class)->authorize(Auth::guard('api')->user(), 'ghn_staging.simulate');
+        }
+        $cod = $payload['cod_amount'] ?? null;
+        $limitKey = $pilot ? 'services.ghn.pilot_cod_limit_vnd' : 'services.ghn.staging_probe_cod_limit';
+        $limit = $allowTestCod ? max(0, min(self::MAX_COD_VND, (int) config($taskLabel
+            ? 'payment_collection.vip_cod_staging_limit_vnd' : $limitKey))) : 0;
+        if (config('services.ghn.staging_probe_create_enabled') !== true
+            || ($taskLabel && config('services.ghn.staging_task_label_enabled') !== true)
+            || ! preg_match('/^VT-STG-PROBE-[A-Z0-9-]{8,30}$/D', (string) ($payload['client_order_code'] ?? ''))
+            || ! is_int($cod) || $cod < 0 || $cod > $limit
+            || ! in_array($payload['payment_type_id'] ?? null, [1, 2], true)) {
+            throw new HttpException(403, 'Số COD hoặc bên chịu cước không phù hợp cấu hình Staging.');
+        }
+
+        return $this->request('post', '/v2/shipping-order/create', $payload);
+    }
+
+    public function stagingOrder(string $code, bool $byClientCode = false): array
+    {
+        GhnStagingEnvironment::authorize(requireCreate: false);
+        return $byClientCode
+            ? $this->request('get', '/v2/shipping-order/detail-by-client-code', ['client_order_code' => $code])
+            : $this->request('get', '/v2/shipping-order/detail', ['order_code' => $code]);
+    }
+
+    public function createTaskStagingOrder(array $payload): array
+    {
+        BusinessWriteGuard::assertEnabled(__METHOD__);
+        GhnStagingEnvironment::authorize(requireCreate: false);
+        abort_unless(config('services.ghn.staging_task_label_enabled') === true
+            && preg_match('/^VT-STG-TASK-[A-F0-9]{24}$/D', (string) ($payload['client_order_code'] ?? '')),
+            403, 'Cổng tạo vận đơn GHN Staging của nhiệm vụ chưa được phép.');
+        $cod = $payload['cod_amount'] ?? null;
+        abort_unless(is_int($cod) && $cod >= 0 && $cod <= app(\App\Services\Payments\VipCodPolicy::class)->carrierLimit(),
+            422, 'COD vượt trần cấu hình của GHN Staging hoặc không hợp lệ.');
+        return $this->request('post', '/v2/shipping-order/create', $payload);
+    }
+
+    public function cancelTaskStagingOrder(string $code): void
+    {
+        GhnStagingEnvironment::authorize(requireCreate: false);
+        abort_unless(preg_match('/^[A-Za-z0-9-]{1,50}$/D', $code), 422, 'Mã GHN không hợp lệ.');
+        $result = $this->request('post', '/v2/switch-status/cancel', ['order_codes' => [$code]]);
+        abort_unless(($result[0]['order_code'] ?? null) === $code && ($result[0]['result'] ?? false) === true,
+            409, 'GHN chưa xác nhận hủy vận đơn.');
+    }
+
+    public function stagingOrderFee(string $code): int
+    {
+        return $this->stagingOrderFeeDetails($code)['total'];
+    }
+
+    public function stagingPrintUrl(string $code): string
+    {
+        GhnStagingEnvironment::authorize(requireCreate: false);
+        abort_unless(preg_match('/^[A-Za-z0-9-]{1,50}$/D', $code), 422, 'Mã GHN không hợp lệ.');
+        $token = (string) ($this->request('post', '/v2/a5/gen-token', ['order_codes' => [$code]])['token'] ?? '');
+        abort_unless(preg_match('/^[A-Za-z0-9_-]{1,128}$/D', $token), 502, 'GHN chưa cấp mã in vận đơn.');
+        return 'https://dev-online-gateway.ghn.vn/a5/public-api/printA5?token='.rawurlencode($token);
+    }
+
+    public function stagingOrderFeeDetails(string $code): array
+    {
+        GhnStagingEnvironment::authorize(requireCreate: false);
+        $data = $this->request('get', '/v2/shipping-order/soc', ['order_code' => $code]);
+        if (($data['order_code'] ?? '') !== $code || ! is_array($data['detail'] ?? null)) {
+            throw new HttpException(502, 'Cước tra cứu không khớp vận đơn GHN Staging.');
+        }
+        $detail = $data['detail'];
+        if (! array_key_exists('total', $detail)) {
+            $components = ['main_service', 'insurance', 'cod_fee', 'station_do', 'station_pu', 'return', 'r2s',
+                'return_again', 'coupon', 'document_return', 'double_check', 'double_check_deliver',
+                'pick_remote_areas_fee', 'deliver_remote_areas_fee', 'pick_remote_areas_fee_return',
+                'deliver_remote_areas_fee_return', 'cod_failed_fee', 'change_to_address_fee', 'change_return_address_fee'];
+            $total = 0;
+            if (! array_key_exists('main_service', $detail)) {
+                throw new HttpException(502, 'GHN Staging chưa trả thành phần cước SOC hợp lệ.');
+            }
+            foreach ($detail as $name => $value) {
+                $amount = filter_var($value, FILTER_VALIDATE_INT);
+                if (! in_array($name, $components, true) || $amount === false || ($amount < 0 && $name !== 'coupon')) {
+                    throw new HttpException(502, 'GHN Staging trả thành phần cước SOC chưa được hỗ trợ.');
+                }
+                $total += $amount;
+            }
+            if ($total < 0) {
+                throw new HttpException(502, 'Tổng các thành phần cước SOC không hợp lệ.');
+            }
+            return ['total' => $total, 'basis' => 'components'];
+        }
+        $total = filter_var($detail['total'], FILTER_VALIDATE_INT);
+        if ($total === false || $total < 0) {
+            throw new HttpException(502, 'GHN Staging chưa trả tổng cước SOC hợp lệ.');
+        }
+        return ['total' => $total, 'basis' => 'reported_total'];
+    }
+
+    private function request(string $method, string $path, array $payload = [], bool $includeShop = true): array
+    {
+        $test = config('services.ghn.mode') === 'test';
         try {
-            $response = $this->http()->{$method}($path, $payload);
+            $response = $this->http($includeShop)->{$method}($path, $payload);
         } catch (ConnectionException $exception) {
+            if ($test) {
+                throw new HttpException(504, 'Không thể kết nối GHN Staging.');
+            }
             throw new HttpException(504, 'Không thể kết nối GHN. Vui lòng thử lại.', $exception);
+        }
+
+        if ($test && ($response->failed() || (int) $response->json('code') !== 200)) {
+            $status = $response->status();
+            $carrierCode = $response->json('code_message');
+            if ($path === '/v2/shipping-order/create' && $carrierCode === 'COD_IS_OVER_LIMIT') {
+                throw new HttpException(422, 'GHN Staging từ chối khoản thu hộ vì vượt hạn mức của hãng (COD_IS_OVER_LIMIT).');
+            }
+            if (str_contains($path, '/detail') && in_array($status, [400, 404], true)
+                && ($response->json('code_message') === 'ORDER_NOT_FOUND'
+                    || in_array($response->json('message'), ['Đơn hàng không tồn tại', 'Order not found'], true))) {
+                throw new HttpException(404, 'GHN Staging chưa tìm thấy vận đơn.');
+            }
+            if (in_array($status, [401, 403], true)) {
+                throw new HttpException(403, 'GHN Staging từ chối Token hoặc quyền của cửa hàng.');
+            }
+            if (in_array($status, [400, 422], true) || ($response->successful() && (int) $response->json('code') === 400)) {
+                $suffix = $path === '/v2/shipping-order/create' && is_string($carrierCode) && preg_match('/^[A-Z][A-Z_]{2,63}$/D', $carrierCode)
+                    ? ' ('.$carrierCode.')' : '';
+                throw new HttpException(422, 'GHN Staging từ chối dữ liệu hoặc không tìm thấy vận đơn'.$suffix.'.');
+            }
+            throw new HttpException(502, 'GHN Staging trả phản hồi không hợp lệ hoặc tạm thời không khả dụng.');
         }
 
         if (! $response->successful()) {
@@ -82,7 +253,7 @@ class GhnClient
         return is_array($body['data'] ?? null) ? $body['data'] : [];
     }
 
-    private function http(): PendingRequest
+    private function http(bool $includeShop): PendingRequest
     {
         $mode = strtolower(trim((string) config('services.ghn.mode', 'preview')));
         if (! in_array($mode, ['preview', 'test', 'production'], true)) {
@@ -92,14 +263,21 @@ class GhnClient
         $token = trim((string) config('services.ghn.token'));
         $shopId = trim((string) config('services.ghn.shop_id'));
 
-        if ($baseUrl === '' || $token === '' || $shopId === '') {
+        if ($mode === 'test' && $baseUrl !== self::STAGING_URL) {
+            throw new HttpException(503, 'GHN_MODE=test chỉ cho phép địa chỉ GHN Staging chính thức.');
+        }
+        if ($mode === 'test') {
+            GhnStagingEnvironment::authorize(requireCreate: false);
+        }
+        if ($baseUrl === '' || $token === '' || ($includeShop && $shopId === '')) {
             throw new HttpException(503, 'GHN chưa được cấu hình đầy đủ trên máy chủ.');
         }
 
         return Http::baseUrl($baseUrl)
             ->acceptJson()
             ->asJson()
-            ->withHeaders(['Token' => $token, 'ShopId' => $shopId])
+            ->withHeaders(['Token' => $token] + ($includeShop ? ['ShopId' => $shopId] : []))
+            ->withoutRedirecting()
             ->connectTimeout(5)
             ->timeout(15);
     }

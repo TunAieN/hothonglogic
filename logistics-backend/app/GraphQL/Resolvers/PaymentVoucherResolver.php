@@ -14,6 +14,7 @@ use App\Services\Payments\CustomerNotificationService;
 use App\Services\Payments\DepositPaymentAutomationService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Validator;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class PaymentVoucherResolver
@@ -125,6 +126,14 @@ class PaymentVoucherResolver
     public function create($_, array $args)
     {
         return $this->service->create($args['input'] ?? []);
+    }
+
+    public function notifyPickupWarehouseChange($_, array $args): bool
+    {
+        Validator::make($args, ['package_ids' => 'required|array|min:1|max:100'])->validate();
+        $this->service->notifyPickupWarehouseChange($args['package_ids']);
+
+        return true;
     }
 
     public function createDeposit($_, array $args)

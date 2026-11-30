@@ -1,4 +1,5 @@
-import { Button, Card, Col, DatePicker, Form, Input, Row, Select, Space } from "antd";
+import { Button, Col, DatePicker, Form, Input, Row, Select, Space } from "antd";
+import { ManagementFilterPanel } from "../../../shared/components/ManagementFilterPanel";
 import { ReloadOutlined, SearchOutlined } from "@ant-design/icons";
 import type { VietnamWarehouseFilterValues, VietnamWarehouseStatus } from "../types";
 
@@ -7,6 +8,7 @@ type Props = {
   customerOptions: string[];
   receiverOptions: string[];
   activeTab: string;
+  activeFilterCount: number;
   onSearch: (values: VietnamWarehouseFilterValues) => void;
   onReset: () => void;
 };
@@ -24,11 +26,12 @@ export const VietnamWarehouseFilters = ({
   customerOptions,
   receiverOptions,
   activeTab,
+  activeFilterCount,
   onSearch,
   onReset,
 }: Props) => {
   return (
-    <Card title="Bộ lọc tìm kiếm">
+    <ManagementFilterPanel activeFilterCount={activeFilterCount}>
       <Form<VietnamWarehouseFilterValues> form={form} layout="vertical" onFinish={onSearch}>
         <Row gutter={[16, 0]}>
           <Col xs={24} md={12} xl={8}>
@@ -104,6 +107,6 @@ export const VietnamWarehouseFilters = ({
           </Button>
         </Space>
       </Form>
-    </Card>
+    </ManagementFilterPanel>
   );
 };

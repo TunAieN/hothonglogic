@@ -1,14 +1,7 @@
 import Header from "../components/layout/Header.jsx";
 import Footer from "../components/layout/Footer.jsx";
 import HeroSection from "../components/home/HeroSection.jsx";
-import BenefitsBar from "../components/home/BenefitsBar.jsx";
-import PlatformsSection from "../components/home/PlatformsSection.jsx";
-import ServicesSection from "../components/home/ServicesSection.jsx";
-import SolutionsCarousel from "../components/home/SolutionsCarousel.jsx";
-import ProcessSection from "../components/home/ProcessSection.jsx";
-import TrackingSection from "../components/home/TrackingSection.jsx";
-import WhyChooseUs from "../components/home/WhyChooseUs.jsx";
-import FAQSection from "../components/home/FAQSection.jsx";
+import { HomeSections } from "../components/home/HomeSections.jsx";
 import ServicesPage from "../pages/ServicesPage.jsx";
 import PricingPage from "../pages/PricingPage.jsx";
 import AboutPage from "../pages/AboutPage.jsx";
@@ -18,13 +11,17 @@ import FloatingSupport from "../components/layout/FloatingSupport.jsx";
 import LoginPage from "../pages/LoginPage.jsx";
 import RegisterPage from "../pages/RegisterPage.jsx";
 import CustomerPortalPage from "../pages/customer/CustomerPortalPage.jsx";
+import portalStyles from "../components/customer/CustomerPortal.module.css";
 import AuthRecoveryPage from "../pages/AuthRecoveryPage.jsx";
+import CustomerSessionProvider from "../components/auth/CustomerSessionProvider.jsx";
+import { isCustomerPortalDemoPath } from "../config/customerPortal.js";
 
 export default function App() {
   const pathname = window.location.pathname.replace(/\/+$/, "") || "/";
+  const isPortal = pathname === "/tai-khoan" || pathname.startsWith("/tai-khoan/");
   let page;
 
-  if (pathname === "/tai-khoan" || pathname.startsWith("/tai-khoan/")) {
+  if (isPortal) {
     page = <CustomerPortalPage />;
   } else if (pathname === "/dich-vu") {
     page = <ServicesPage />;
@@ -43,8 +40,14 @@ export default function App() {
   } else if (pathname === "/quen-mat-khau" || pathname === "/dat-lai-mat-khau") {
     page = <AuthRecoveryPage reset={pathname === "/dat-lai-mat-khau"} />;
   } else {
-    page = <><Header /><main><HeroSection /><BenefitsBar /><PlatformsSection /><ServicesSection /><SolutionsCarousel /><ProcessSection /><TrackingSection /><WhyChooseUs /><FAQSection /></main><Footer /></>;
+    page = <><Header /><main><HeroSection /><HomeSections /></main><Footer /></>;
   }
 
-  return <>{page}<FloatingSupport /></>;
+  const content = isPortal
+    ? <div className={portalStyles.theme}>{page}<FloatingSupport /></div>
+    : <div className="publicSite">{page}<FloatingSupport /></div>;
+  const authPage = ["/dang-nhap", "/dang-ky", "/quen-mat-khau", "/dat-lai-mat-khau"].includes(pathname);
+  return authPage || isCustomerPortalDemoPath(pathname)
+    ? content
+    : <CustomerSessionProvider>{content}</CustomerSessionProvider>;
 }

@@ -16,11 +16,13 @@ use App\Models\Role;
 use App\Models\ShippingRate;
 use App\Models\ShippingRateDetail;
 use App\Models\ShippingTask;
+use App\Models\TaobaoPurchaseOrder;
 use App\Models\User;
 use App\Models\VnBatchReceipt;
 use App\Models\VnPackage;
 use App\Models\VnWarehouse;
 use App\Services\Customers\CustomerAddressService;
+use App\Services\Orders\ChinaPurchaseShipping;
 use App\Services\Payments\PaymentVoucherService;
 use App\Services\Shipping\GhnService;
 use App\Services\Shipping\ShipmentService;
@@ -186,6 +188,47 @@ class PaymentVoucherAmountsTest extends TestCase
         $this->assertSame(40000.0, $preview['weight_shipping_total']);
         $this->assertSame(30000.0, $preview['deposit_applied']);
         $this->assertSame(310000.0, $preview['remaining_amount']);
+    }
+
+    public function test_mysql_china_fee_can_be_reissued_after_safe_cancellation_without_duplicate_product_or_deposit(): void
+    {
+        $this->assertApprovedMysqlTestConnection();
+        if (! ChinaPurchaseShipping::available()) {
+            $this->markTestSkipped('Apply migration 066 on the isolated MySQL QA database.');
+        }
+        $this->setShippingFee(10000);
+        $order = $this->createOrder(100000, 30000);
+        $purchase = TaobaoPurchaseOrder::query()->create([
+            'order_id' => $order->id, 'external_order_code' => 'QA-'.Str::uuid(), 'status' => 'confirmed',
+        ]);
+        $purchase->forceFill([
+            'china_shipping_status' => 'confirmed', 'china_shipping_cny' => '8.00',
+            'china_shipping_rate' => '3600.000000', 'china_shipping_vnd' => 28800,
+        ])->save();
+        $packages = [$this->createPackage($order), $this->createPackage($order), $this->createPackage($order)];
+        $first = $this->createVoucher(array_slice($packages, 0, 2));
+        $this->assertSame(118800.0, $first->total_amount);
+        $this->assertSame(30000.0, $first->deposit_applied);
+        $this->assertSame(1, $first->items()->where('item_type', ChinaPurchaseShipping::ITEM_TYPE)->count());
+        $this->assertSame($first->id, (int) $purchase->refresh()->china_shipping_voucher_id);
+        foreach ([fn () => $this->preview([$packages[2]]), fn () => $this->createVoucher([$packages[2]])] as $attempt) {
+            try {
+                $attempt();
+                $this->fail('A second voucher could repeat the full order amount');
+            } catch (HttpException $exception) {
+                $this->assertSame(409, $exception->getStatusCode());
+            }
+        }
+        $cancelled = app(PaymentVoucherService::class)->cancel($first->id, 'QA: gom đủ ba kiện');
+        $this->assertSame(PaymentVoucher::STATUS_CANCELLED, $cancelled->status);
+        $this->assertSame(118800.0, $cancelled->total_amount);
+        $this->assertNull($purchase->refresh()->china_shipping_voucher_id);
+        $this->assertSame(128800.0, $this->preview($packages)['total_amount']);
+        $second = $this->createVoucher($packages);
+        $this->assertSame(128800.0, $second->total_amount);
+        $this->assertSame(1, $second->items()->where('item_type', ChinaPurchaseShipping::ITEM_TYPE)->count());
+        $this->assertSame($second->id, (int) $purchase->refresh()->china_shipping_voucher_id);
+        $this->assertSame(1, $first->items()->where('item_type', ChinaPurchaseShipping::ITEM_TYPE)->count());
     }
 
     public function test_order_without_deposit_has_no_deposit_deduction(): void

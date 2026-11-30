@@ -178,6 +178,7 @@ class CnPackageReconciliationTest extends TestCase
     public function test_dispatch_revalidates_review_and_records_only_one_handover(): void
     {
         (require database_path('migrations/2026_11_28_000058_add_cn_batch_destination_warehouse.php'))->up();
+        (require database_path('migrations/2026_11_28_000059_add_cn_batch_dispatch_progress.php'))->up();
         foreach (['departed_at', 'handed_over_at', 'handed_over_by', 'packaging_type', 'transport_container_count',
             'actual_batch_weight', 'package_material_weight', 'actual_length', 'actual_width', 'actual_height',
             'actual_volume', 'carrier_name', 'transport_code', 'route_name', 'vehicle_plate', 'driver_name',
@@ -198,43 +199,94 @@ class CnPackageReconciliationTest extends TestCase
         $this->assertSame([], $review['packages'][0]['issues']);
         $this->assertNotEmpty($review['packages'][0]['warnings']);
         $this->assertFalse($review['destination_ready']);
-        $input = [
-            'review_version' => $review['version'], 'reviewed_package_ids' => [7], 'review_confirmed' => true,
-            'destination_warehouse_id' => 1, 'shipping_type' => 'normal', 'packaging_type' => 'bag',
-            'transport_container_count' => 1, 'actual_batch_weight' => 2, 'actual_length' => 25,
-            'actual_width' => 25, 'actual_height' => 25, 'carrier_name' => 'Fixture carrier',
-            'departed_at' => now()->subMinute()->toDateTimeString(),
-            'expected_arrival_at' => now()->addDays(3)->toDateTimeString(),
+        $this->assertNull($review['progress']);
+        $saveInput = [
+            'expected_revision' => 0, 'review_version' => $review['version'], 'reviewed_package_ids' => [7],
+            'review_checks' => ['reviewedList', 'reviewedIssues', 'reviewedRoute'], 'step' => 1, 'complete' => true,
+            'fields' => ['destination_warehouse_id' => 1, 'shipping_type' => 'normal', 'packaging_type' => 'bag'],
         ];
-        foreach ([
-            [11, [], 'không có quyền'],
-            [10, ['review_version' => 'stale'], 'đã thay đổi'],
-            [10, ['review_confirmed' => false], 'xác nhận danh sách kiện'],
-            [10, ['reviewed_package_ids' => []], 'rà soát từng kiện'],
-            [10, ['destination_warehouse_id' => 999], 'Kho nhận Việt Nam'],
-        ] as [$id, $override, $expected]) {
+        $save = fn (array $override = []) => $resolver->saveDispatchProgress(null, [
+            'id' => 10, 'input' => array_replace($saveInput, $override),
+        ]);
+        $assertRejected = function (callable $action, string $expected): void {
             try {
-                $resolver->dispatch(null, ['id' => $id, 'input' => array_replace($input, $override)]);
-                $this->fail('Dispatch must validate current data and account scope.');
+                $action();
+                $this->fail('The operation should be rejected.');
             } catch (CnPackageInputException $failure) {
                 $this->assertStringContainsString($expected, $failure->getMessage());
             }
-        }
-        DB::table('roles')->insert(['id' => 2, 'permissions' => '["cn_batches.read"]']);
+        };
+        $assertRejected(fn () => $save(['step' => 2]), 'hoàn thành lại bước trước');
+        $first = $save();
+        $this->assertSame(1, $first['completed_through']);
+        $this->assertSame('1', $first['saved_by']);
+        $assertRejected(fn () => $save(), 'người khác cập nhật');
+
+        DB::table('roles')->insert(['id' => 2, 'permissions' => '["cn_batches.read","cn_batches.update"]']);
         DB::table('users')->where('id', 2)->update(['role_id' => 2]);
+        config(['cn_warehouse.batch_warehouse_assignments' => [1 => [7], 2 => [7]]]);
         Sanctum::actingAs(User::query()->findOrFail(2), ['*'], 'api');
+        $this->assertSame(1, $resolver->dispatchReview(null, ['id' => 10])['progress']['completed_through']);
+        $packing = $saveInput['fields'] + ['transport_container_count' => 1, 'actual_batch_weight' => 2,
+            'actual_length' => 25, 'actual_width' => 25, 'actual_height' => 25];
         $this->postJson('/graphql', [
-            'query' => 'mutation($input: DispatchCnBatchInput!) { dispatchCnBatch(id: "10", input: $input) { status } }',
-            'variables' => ['input' => $input],
+            'query' => 'mutation($input: SaveCnBatchDispatchProgressInput!) { saveCnBatchDispatchProgress(id: "10", input: $input) { revision completed_through saved_by } }',
+            'variables' => ['input' => array_replace($saveInput, ['step' => 2, 'expected_revision' => 1, 'fields' => $packing])],
+        ])->assertOk()->assertJsonPath('data.saveCnBatchDispatchProgress.revision', 2)
+            ->assertJsonPath('data.saveCnBatchDispatchProgress.completed_through', 2)
+            ->assertJsonPath('data.saveCnBatchDispatchProgress.saved_by', '2');
+        $draftFields = $packing + ['route_name' => 'Fixture route', 'dispatch_note' => 'Retain draft', 'departed_at' => now()->utc()->subMinute()->toDateTimeString()];
+        $draft = $save(['step' => 3, 'complete' => false, 'expected_revision' => 2, 'fields' => $draftFields]);
+        $this->assertSame(2, $draft['completed_through']);
+        $this->assertSame(3, $draft['last_step']);
+        $this->assertDatabaseHas('cn_batches', ['id' => 10, 'status' => 'pending', 'departed_at' => null,
+            'handed_over_at' => null, 'actual_batch_weight' => null, 'destination_warehouse_id' => null]);
+        $this->postJson('/graphql', [
+            'query' => '{ cnBatchDispatchReview(id: "10") { progress { revision completed_through review_checks fields { route_name departed_at } } } }',
+        ])->assertOk()->assertJsonPath('data.cnBatchDispatchReview.progress.revision', 3)
+            ->assertJsonPath('data.cnBatchDispatchReview.progress.completed_through', 2)
+            ->assertJsonPath('data.cnBatchDispatchReview.progress.fields.route_name', 'Fixture route')
+            ->assertJsonPath('data.cnBatchDispatchReview.progress.fields.departed_at', $draftFields['departed_at']);
+        $this->postJson('/graphql', [
+            'query' => 'mutation { dispatchCnBatch(id: "10", input: {progress_revision: 3}) { status } }',
         ])->assertOk()->assertJsonPath('errors.0.message', 'Bạn không có quyền thực hiện thao tác này.');
+
         Sanctum::actingAs(User::query()->findOrFail(1), ['*'], 'api');
+        $assertRejected(fn () => $resolver->dispatch(null, ['id' => 11, 'input' => ['progress_revision' => 3]]), 'không có quyền');
+        $assertRejected(fn () => $resolver->dispatch(null, ['id' => 10, 'input' => ['progress_revision' => 3]]), 'hoàn thành ba bước');
+        DB::table('cn_package_items')->where('cn_package_id', 7)->update(['quantity' => 2]);
+        $stale = $resolver->dispatchReview(null, ['id' => 10])['progress'];
+        $this->assertTrue($stale['needs_review']);
+        $this->assertSame(0, $stale['completed_through']);
+        $this->assertSame([], $stale['review_checks']);
+        $this->assertSame('Retain draft', $stale['fields']['dispatch_note']);
+        $assertRejected(fn () => $save(['expected_revision' => 3]), 'Dữ liệu lô đã thay đổi');
+        $fresh = $resolver->dispatchReview(null, ['id' => 10])['version'];
+        $assertRejected(fn () => $save(['expected_revision' => 3, 'review_version' => $fresh, 'step' => 2,
+            'fields' => $draftFields]), 'hoàn thành lại bước trước');
+        $rechecked = $save(['expected_revision' => 3, 'review_version' => $fresh, 'fields' => $draftFields]);
+        $this->assertSame(1, $rechecked['completed_through']);
+        $repacked = $save(['expected_revision' => $rechecked['revision'], 'review_version' => $fresh,
+            'step' => 2, 'fields' => $draftFields]);
+        $this->assertSame(2, $repacked['completed_through']);
+
+        $transport = $draftFields + ['carrier_name' => 'Fixture carrier',
+            'expected_arrival_at' => now()->utc()->addDays(3)->toDateTimeString()];
+        $ready = $save(['step' => 3, 'expected_revision' => $repacked['revision'], 'review_version' => $fresh, 'fields' => $transport]);
+        $this->assertSame(3, $ready['completed_through']);
+        $assertRejected(fn () => $resolver->dispatch(null, ['id' => 10, 'input' => ['progress_revision' => 3]]), 'tiến độ mới nhất');
+        $input = ['progress_revision' => $ready['revision']];
+        $this->assertDatabaseCount('audit_logs', 6);
+        DB::table('cn_package_items')->where('cn_package_id', 7)->update(['quantity' => 3]);
+        $assertRejected(fn () => $resolver->dispatch(null, ['id' => 10, 'input' => $input]), 'Dữ liệu lô đã thay đổi');
+        DB::table('cn_package_items')->where('cn_package_id', 7)->update(['quantity' => 2]);
         DB::unprepared("CREATE TRIGGER reject_dispatch_audit BEFORE INSERT ON audit_logs BEGIN SELECT RAISE(ABORT, 'fixture audit failure'); END");
         try {
             $resolver->dispatch(null, ['id' => 10, 'input' => $input]);
             $this->fail('A failed audit must roll back the handover.');
         } catch (QueryException) {
             $this->assertDatabaseHas('cn_batches', ['id' => 10, 'status' => 'pending', 'handed_over_at' => null]);
-            $this->assertDatabaseCount('audit_logs', 0);
+            $this->assertDatabaseCount('audit_logs', 6);
         }
         DB::statement('DROP TRIGGER reject_dispatch_audit');
         $saved = $resolver->dispatch(null, ['id' => 10, 'input' => $input]);
@@ -243,6 +295,8 @@ class CnPackageReconciliationTest extends TestCase
         $this->assertNotNull($saved->handed_over_at);
         $this->assertSame(['7'], $saved->dispatch_snapshot['item_reviewed_package_ids']);
         $this->assertDatabaseHas('audit_logs', ['user_id' => 1, 'action' => 'cn_batch_dispatched', 'entity_id' => 10]);
+        $assertRejected(fn () => $save(['expected_revision' => $ready['revision']]), 'Chỉ lô chờ xuất kho');
+        $this->assertSame($ready['revision'], $resolver->dispatchReview(null, ['id' => 10])['progress']['revision']);
         $this->assertDatabaseCount('vn_packages', 0);
         $this->assertDatabaseCount('cn_batch_packages', 1);
         $this->expectExceptionMessage('Chỉ lô đang chờ xuất kho');

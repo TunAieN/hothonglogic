@@ -47,6 +47,17 @@ describe("real customer logistics pages", () => {
   });
   afterEach(() => vi.useRealTimers());
 
+  it("displays a Staging label separately from the physical shipment", async () => {
+    portalApi.getCustomerOrderShipments.mockResolvedValue({
+      ...trackingResponse,
+      staging_labels: [{ order_code: "FIXTUREGHN", carrier_status: "delivered", timeline: [{ status: "delivered" }] }],
+    });
+    render(<OrderShipmentPanel orderId={91} routes={routes} />);
+    expect(await screen.findByText("FIXTUREGHN")).toBeInTheDocument();
+    expect(screen.getByText(/Trạng thái bàn giao được theo dõi riêng/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Xem hành trình" })).toHaveAttribute("href", "/tai-khoan/tra-cuu?code=YT123456");
+  });
+
   it("renders real package statistics and server-side list actions", async () => {
     const user = userEvent.setup();
     render(<RealConsignmentsPage routes={routes} />);

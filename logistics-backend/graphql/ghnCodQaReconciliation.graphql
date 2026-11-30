@@ -1,0 +1,96 @@
+type GhnCodQaBatch {
+  id: ID!
+  shop_id: Int!
+  statement_reference: String!
+  period_from: String!
+  period_to: String!
+  expected_vnd: Int!
+  received_vnd: Int
+  bank_reference: String
+  statement_evidence: String!
+  bank_evidence: String
+  reviewed_by: ID
+  review_reason: String
+  status: String!
+  lines: [GhnCodQaBatchLine!]
+}
+
+type GhnCodQaBatchLine {
+  payment_transaction_id: ID
+  dispatch_id: ID!
+  gross_vnd: Int!
+  fee_vnd: Int!
+  adjustment_vnd: Int!
+  adjustment_reason: String
+  net_vnd: Int!
+}
+
+type GhnCodQaDispatch {
+  id: ID!
+  order_code: String!
+  carrier_status: String
+  carrier_cod_state: String
+  cod_vnd: Int!
+  settlement_status: String
+}
+
+type GhnCodQaOverview {
+  enabled: Boolean!
+  can_post_payments: Boolean!
+  batches: [GhnCodQaBatch!]!
+  dispatches: [GhnCodQaDispatch!]!
+  held: [GhnCodQaHold!]!
+}
+
+type GhnCodQaHold {
+  id: ID!
+  voucher_code: String!
+  approved_vnd: Int!
+  shipping_task_id: ID
+}
+
+input GhnCodQaStatementLine {
+  dispatch_id: Int!
+  gross_vnd: Int!
+  fee_vnd: Int!
+  adjustment_vnd: Int!
+  adjustment_reason: String
+}
+
+input GhnCodQaStatementInput {
+  shop_id: Int!
+  statement_reference: String!
+  statement_evidence: String!
+  period_from: String!
+  period_to: String!
+  lines: [GhnCodQaStatementLine!]!
+}
+
+input GhnCodQaBankInput {
+  bank_reference: String!
+  bank_evidence: String!
+  bank_received_at: String!
+  received_vnd: Int!
+}
+
+extend type Query {
+  ghnCodQaReconciliation: GhnCodQaOverview!
+    @guard(with: ["api"])
+    @permission(requires: "payments.read")
+    @field(resolver: "App\\GraphQL\\Resolvers\\GhnCodQaReconciliationResolver@overview")
+}
+
+extend type Mutation {
+  recordGhnCodQaStatement(input: GhnCodQaStatementInput!): GhnCodQaBatch!
+    @guard(with: ["api"])
+    @permission(requires: "payments.confirm")
+    @field(resolver: "App\\GraphQL\\Resolvers\\GhnCodQaReconciliationResolver@statement")
+  recordGhnCodQaBank(id: ID!, input: GhnCodQaBankInput!): GhnCodQaBatch!
+    @guard(with: ["api"])
+    @permission(requires: "payments.confirm")
+    @field(resolver: "App\\GraphQL\\Resolvers\\GhnCodQaReconciliationResolver@bank")
+  approveGhnCodQaSettlement(id: ID!, reason: String!): GhnCodQaBatch!
+    @guard(with: ["api"])
+    @permission(requires: "payments.confirm")
+    @field(resolver: "App\\GraphQL\\Resolvers\\GhnCodQaReconciliationResolver@approve")
+}

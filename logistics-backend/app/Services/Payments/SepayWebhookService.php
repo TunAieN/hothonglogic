@@ -133,11 +133,19 @@ class SepayWebhookService
                     $intent->update(['status' => 'completed', 'completed_at' => now(), 'ledger_id' => $ledger->id]);
                 } elseif ($intent->type === 'voucher_payment' && $intent->payment_voucher_id) {
                     $voucher = $intent->voucher()->lockForUpdate()->first();
+                    if ($voucher && \App\Models\GhnStagingDispatch::paymentHeld($voucher->id, lock: true)) {
+                        return $this->reconcile($event, 'ghn_staging_cod_held');
+                    }
                     if ($voucher?->voucher_type === 'deposit' && config('sepay.deposit_auto_confirmation_enabled') !== true) {
                         return $this->reconcile($event, 'deposit_auto_confirmation_disabled');
                     }
                     if ($voucher?->voucher_type !== 'deposit' && config('sepay.direct_voucher_payment_enabled') !== true) {
                         return $this->reconcile($event, 'direct_voucher_payment_disabled');
+                    }
+                    $vipCodPrepayment = (bool) ($intent->metadata['vip_cod_prepayment'] ?? false);
+                    if ($vipCodPrepayment && (! $voucher
+                        || app(VipCodPolicy::class)->prepaymentAmount($voucher, lock: true) !== (int) $intent->amount_vnd)) {
+                        return $this->reconcile($event, 'vip_cod_prepayment_changed');
                     }
                     $result = $this->vouchers->confirmExactCustomerPayment(
                         $intent->payment_voucher_id, (int) $event->amount_vnd, 'bank_transfer',
@@ -152,12 +160,13 @@ class SepayWebhookService
                             'verified_bank_code' => $event->bank_code,
                             'amount_vnd' => (int) $event->amount_vnd,
                         ],
+                        vipCodPrepayment: $vipCodPrepayment,
                     );
                     $intent->update(['status' => 'completed', 'completed_at' => now(),
                         'payment_transaction_id' => $result['transaction']->id]);
                     if ($result['voucher']->voucher_type === 'deposit') {
                         $this->notifications->depositPaid($result['voucher'], $result['transaction']);
-                    } else {
+                    } elseif ($result['voucher']->status === PaymentVoucher::STATUS_PAID) {
                         $this->notifications->voucherPaid($result['voucher'], $result['transaction']);
                     }
                 } else {

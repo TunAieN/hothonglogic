@@ -49,6 +49,7 @@ type RawCnBatch = {
   id: string | number;
   batch_code: string;
   destination_warehouse_name?: string | null;
+  destination_warehouse_id?: string | number | null;
   total_packages?: number | null;
   total_weight?: number | null;
   status: string;
@@ -68,6 +69,7 @@ type RawCnBatch = {
 };
 
 type RawReceipt = {
+  vn_warehouse_id?: string | number | null;
   id: string | number;
   status: string;
   confirmed_at?: string | null;
@@ -195,6 +197,7 @@ const RECEIPT_PAYLOAD_FIELDS = `
     id
     batch_code
     destination_warehouse_name
+    destination_warehouse_id
     total_packages
     total_weight
     status
@@ -213,6 +216,7 @@ const RECEIPT_PAYLOAD_FIELDS = `
   }
   receipt {
     id
+    vn_warehouse_id
     status
     confirmed_at
     received_at
@@ -559,6 +563,7 @@ const mapBatch = (batch: RawCnBatch, receipt?: RawReceipt | null): VietnamWareho
   id: String(batch.id),
   batchCode: batch.batch_code,
   destinationWarehouseName: batch.destination_warehouse_name ?? "Kho Việt Nam",
+  destinationWarehouseId: batch.destination_warehouse_id == null ? undefined : String(batch.destination_warehouse_id),
   totalPackages: batch.total_packages ?? 0,
   totalWeight: Number(receipt?.actual_batch_weight ?? batch.total_weight ?? 0),
   originWarehouseName: batch.warehouse?.name ?? "Kho Trung Quốc",
@@ -755,6 +760,7 @@ const mapReceipt = (receipt: RawReceipt | null): VietnamWarehouseReceiptRecord |
 
   return {
     id: String(receipt.id),
+    warehouseId: receipt.vn_warehouse_id == null ? undefined : String(receipt.vn_warehouse_id),
     status: normalizeReceiptStatus(receipt.status),
     confirmedAt: receipt.confirmed_at,
     receivedAt: receipt.received_at,
@@ -823,6 +829,22 @@ export const fetchVietnamWarehouseReceipt = async (batchCode: string) => {
   >(query, { batchCode });
 
   return mapReceiptPayload(response.vietnamWarehouseReceipt);
+};
+
+export const fetchReceiptWarehouseOptions = async () => {
+  const response = await requestGraphql<{ vietnamReceiptWarehouseOptions: { id: string; name: string; address?: string }[] }, Record<string, never>>(
+    `query ReceiptWarehouseOptions { vietnamReceiptWarehouseOptions { id name address } }`, {},
+  );
+  return response.vietnamReceiptWarehouseOptions;
+};
+
+export const correctConfirmedReceiptWarehouse = async (receiptId: string, warehouseId: string, reason: string) => {
+  const response = await requestGraphql<{ correctConfirmedReceiptWarehouse: { vn_warehouse_id: string } }, {
+    receiptId: string; warehouseId: string; reason: string;
+  }>(`mutation CorrectConfirmedReceiptWarehouse($receiptId: ID!, $warehouseId: ID!, $reason: String!) {
+    correctConfirmedReceiptWarehouse(receipt_id: $receiptId, warehouse_id: $warehouseId, reason: $reason) { vn_warehouse_id }
+  }`, { receiptId, warehouseId, reason });
+  return response.correctConfirmedReceiptWarehouse.vn_warehouse_id;
 };
 
 export const fetchVietnamWarehousePackages = async (
@@ -915,6 +937,7 @@ export const startVietnamWarehouseReceipt = async (values: BatchInfoFormValues) 
     {
       input: {
         batch_code: string;
+        vn_warehouse_id?: string;
         actual_container_count: number;
         actual_batch_weight: number;
         actual_length?: number;
@@ -929,6 +952,7 @@ export const startVietnamWarehouseReceipt = async (values: BatchInfoFormValues) 
   >(mutation, {
     input: {
       batch_code: values.batchCode,
+      vn_warehouse_id: values.confirmWarehouse ? values.warehouseId : undefined,
       actual_container_count: values.actualContainerCount,
       actual_batch_weight: values.actualBatchWeight,
       actual_length: values.remeasureDimensions ? values.length : undefined,
@@ -1198,6 +1222,8 @@ export const buildBatchInfoDefaults = (
   payload: VietnamWarehouseReceiptData,
 ): BatchInfoFormValues => ({
   batchCode: payload.batch.batchCode,
+  warehouseId: payload.receipt?.warehouseId ?? payload.batch.destinationWarehouseId,
+  confirmWarehouse: false,
   actualBatchWeight: payload.receipt?.actualBatchWeight || payload.batch.dispatchWeight || 0,
   actualContainerCount: payload.receipt?.actualContainerCount || payload.batch.transportContainerCount || 1,
   outerCondition: payload.receipt?.outerCondition || "normal",

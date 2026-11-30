@@ -667,7 +667,9 @@
 .shipping-create-financial__total { margin-top: 5px; padding-top: 14px !important; color: #0f172a !important; font-weight: 650; border-top: 1px solid var(--shipping-border); border-bottom: 0 !important; }
 .shipping-create-financial__total strong { color: #1677ff; font-size: 16px; }
 
-.shipping-create-step-footer { grid-column: 1 / -1; }
+.shipping-create-step-footer, .shipping-create-preflight { grid-column: 1 / -1; }
+.shipping-create-preflight > .ant-card-body { display: grid; gap: 12px; }
+.shipping-create-step-footer { gap: 12px; flex-wrap: wrap; }
 .shipping-confirm-notice { margin-bottom: 16px; border-color: #bfdbfe; border-radius: 9px; background: #eff6ff; }
 .shipping-create-confirm-grid { display: grid; grid-template-columns: minmax(285px, 1.08fr) minmax(540px, 1.78fr) minmax(290px, .95fr); align-items: stretch; gap: 14px; }
 .shipping-create-confirm-grid > .ant-card { height: 100%; }

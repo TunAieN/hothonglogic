@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { ManagementFilterPanel } from "../../shared/components/ManagementFilterPanel";
+import { countAppliedTableFilters } from "../../shared/components/filter-count";
 import { useCreate, useDelete, useGetIdentity, useList, useUpdate } from "@refinedev/core";
 import type { Dayjs } from "dayjs";
 import dayjs from "dayjs";
@@ -857,7 +859,8 @@ export const EmployeesPage = () => {
         ))}
       </Row>
 
-      <Card className="employees-page__filter-card" style={{ marginBottom: 20 }}>
+      <ManagementFilterPanel style={{ marginBottom: 20 }} cardProps={{ className: "employees-page__filter-card" }}
+        activeFilterCount={countAppliedTableFilters(apiFilters, ["created_from", "created_to"])}>
         <Row gutter={[16, 16]}>
           <Col xs={24} md={12} xl={8}>
             <Typography.Text className="employees-page__field-label">Tìm kiếm</Typography.Text>
@@ -962,7 +965,7 @@ export const EmployeesPage = () => {
             </div>
           </Col>
         </Row>
-      </Card>
+      </ManagementFilterPanel>
 
       <Card className="employees-page__table-card">
         <Table

@@ -92,8 +92,11 @@ export default function HeroSlider({ children }) {
       <div className={styles.content}>{children}</div>
       <button className={`${styles.arrow} ${styles.previous}`} type="button" onClick={showPrevious} aria-label="Xem ảnh logistics trước"><ChevronLeft aria-hidden="true" /></button>
       <button className={`${styles.arrow} ${styles.next}`} type="button" onClick={showNext} aria-label="Xem ảnh logistics tiếp theo"><ChevronRight aria-hidden="true" /></button>
-      <div className={styles.pagination} aria-label="Chọn ảnh logistics">{heroSlides.map((slide, index) => <button key={slide.id} type="button" className={`${styles.dot} ${index === activeIndex ? styles.activeDot : ""}`} onClick={() => goTo(index)} aria-label={`Hiển thị ảnh ${index + 1} trong ${heroSlides.length}`} aria-current={index === activeIndex ? "true" : undefined} />)}</div>
-      <button className={styles.autoplay} type="button" onClick={() => setUserPaused((value) => !value)} disabled={reducedMotion} aria-label={reducedMotion ? "Tự động chuyển ảnh đã tắt theo cài đặt giảm chuyển động" : userPaused ? "Phát tự động" : "Tạm dừng tự động"} title={reducedMotion ? "Đã tắt theo tùy chọn giảm chuyển động của thiết bị" : undefined}>{userPaused || reducedMotion ? <Play aria-hidden="true" /> : <Pause aria-hidden="true" />}<span>{userPaused || reducedMotion ? "Phát tự động" : "Tạm dừng"}</span></button>
+      <div className={styles.controls}>
+        <div className={styles.pagination} aria-label="Chọn ảnh logistics">{heroSlides.map((slide, index) => <button key={slide.id} type="button" className={`${styles.dot} ${index === activeIndex ? styles.activeDot : ""}`} onClick={() => goTo(index)} aria-label={`Hiển thị ảnh ${index + 1} trong ${heroSlides.length}`} aria-current={index === activeIndex ? "true" : undefined} />)}</div>
+        <div className={styles.meta} aria-live="polite"><strong>{String(activeIndex + 1).padStart(2, "0")} <small>/ {String(heroSlides.length).padStart(2, "0")}</small></strong><i aria-hidden="true"/><span>{heroSlides[activeIndex].caption}</span></div>
+        <button className={styles.autoplay} type="button" onClick={() => setUserPaused((value) => !value)} disabled={reducedMotion} aria-label={reducedMotion ? "Tự động chuyển ảnh đã tắt theo cài đặt giảm chuyển động" : userPaused ? "Phát tự động" : "Tạm dừng tự động"} title={reducedMotion ? "Đã tắt theo tùy chọn giảm chuyển động của thiết bị" : undefined}>{userPaused || reducedMotion ? <Play aria-hidden="true" /> : <Pause aria-hidden="true" />}<span>{userPaused || reducedMotion ? "Phát tự động" : "Tạm dừng"}</span></button>
+      </div>
     </div>
   );
 }

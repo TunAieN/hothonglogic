@@ -6,6 +6,7 @@ import { Alert, Breadcrumb, Button, Card, DatePicker, Empty, Form, Input, InputN
 import { ArrowLeftOutlined, BankOutlined, CalendarOutlined, CheckCircleOutlined, CloseOutlined, CloseCircleOutlined, DollarOutlined, FileTextOutlined, InfoCircleOutlined, PrinterOutlined, SafetyCertificateOutlined, SendOutlined, UserOutlined } from "@ant-design/icons";
 import type { ColumnsType } from "antd/es/table";
 import { cancelPaymentVoucher, confirmPaymentTransaction, fetchPaymentVoucher, getPaymentErrorMessage } from "./api";
+import { PaymentCollectionPanel } from "./PaymentCollectionPanel";
 import type { PaymentTransaction, PaymentVoucher, PaymentVoucherRelatedOrder } from "./types";
 import "./payment-vouchers.css";
 
@@ -24,6 +25,7 @@ const statusLabels: Record<string, { text: string; tone: "warning" | "info" | "s
 const voucherTypeLabels: Record<string, string> = {
   deposit: "Đặt cọc đơn hàng",
   shipment: "Thanh toán vận đơn",
+  shipping: "Thanh toán vận đơn",
   shipment_payment: "Thanh toán vận đơn",
   order_payment: "Thanh toán đơn hàng",
 };
@@ -42,6 +44,7 @@ const formatPercent = (value?: number | null) => (value === null || value === un
 const paymentMethodLabel = (value?: string | null) => {
   if (value === "cash") return "Tiền mặt";
   if (value === "bank_transfer") return "Chuyển khoản";
+  if (value === "ghn_cod_qa") return "Thu hộ GHN · QA";
   if (value === "mixed") return "Kết hợp";
   return value || EMPTY_VALUE;
 };
@@ -183,8 +186,11 @@ const VoucherInfoCard = ({ voucher, isDeposit }: { voucher: PaymentVoucher; isDe
           { label: "Mã phiếu", value: <span className="payment-vouchers__code">{voucher.voucher_code}</span> },
           { label: "Ngày tạo", value: formatDateTime(voucher.created_at) },
           { label: "Ngày thanh toán", value: formatDateTime(confirmedTransaction?.received_at) },
-          { label: isDeposit ? "Loại phiếu" : "Loại thanh toán", value: getVoucherTypeLabel(voucher) },
-          { label: "Phương thức thanh toán", value: paymentMethodLabel(voucher.payment_method_expected) },
+          { label: "Loại phiếu", value: getVoucherTypeLabel(voucher) },
+          ...(voucher.deliveryRequest?.checkout_method === "cod" ? [
+            { label: "Phương án thu tiền", value: "COD khi giao tận nơi" },
+            { label: "Thanh toán bổ sung dự kiến", value: paymentMethodLabel(voucher.payment_method_expected) },
+          ] : [{ label: "Phương thức thanh toán", value: paymentMethodLabel(voucher.payment_method_expected) }]),
           { label: "Kho hàng", value: isDeposit ? undefined : voucher.warehouse?.name },
           { label: "Tài khoản nhận", value: hasBankSnapshot ? voucher.bank_account_number_snapshot : undefined },
           { label: "Ngân hàng / Đơn vị nhận", value: hasBankSnapshot ? [voucher.bank_name_snapshot, voucher.bank_account_holder_snapshot].filter(Boolean).join(" - ") : undefined, full: true },
@@ -234,12 +240,14 @@ const DepositSummaryCard = ({ voucher }: { voucher: PaymentVoucher }) => {
 const ShipmentPaymentSummaryCard = ({ voucher }: { voucher: PaymentVoucher }) => {
   const weightShippingTotal = itemTotal(voucher, "weight_fee");
   const deliveryFeeTotal = itemTotal(voucher, "domestic_shipping");
+  const chinaShippingItems = voucher.items?.filter((item) => item.item_type === "china_domestic_shipping") ?? [];
   const additionalChargeTotal = itemTotal(voucher, "surcharge");
 
   return (
     <DetailCard title="Tổng quan thanh toán" className="payment-vouchers-show__summary-card">
       <div className="payment-vouchers-show__summary-list">
         <SummaryLine label="Tổng giá trị đơn hàng" value={money(voucher.base_amount_vnd)} />
+        {chinaShippingItems.map((item) => <SummaryLine key={item.id} label={item.description} value={money(Number(item.amount))} />)}
         <SummaryLine label="Phí cân nặng / vận chuyển" value={money(weightShippingTotal)} />
         <SummaryLine label="Phí vận chuyển nội địa Việt Nam" value={money(deliveryFeeTotal)} />
         <SummaryLine label="Phụ phí khác" value={money(additionalChargeTotal)} />
@@ -498,6 +506,7 @@ export const PaymentVoucherShow = () => {
       </div>
 
       <NotesCard voucher={voucher} />
+      {!isDeposit && <PaymentCollectionPanel voucherId={voucher.id} customerId={voucher.customer.id} paymentStatus={voucher.status} />}
 
       <Modal
         className="payment-vouchers-show__payment-modal"

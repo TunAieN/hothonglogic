@@ -30,6 +30,7 @@ class ShippingTask extends Model
         'status',
         'note',
         'transport_note',
+        'staging_cargo_description',
         'created_by',
     ];
 

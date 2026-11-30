@@ -9,7 +9,7 @@ export const guides = [
   {
     id: "ordering-tool", slug: "cong-cu-dat-hang", status: "published", category: "getting-started", categoryLabel: "Bắt đầu mua hàng",
     title: "Làm quen với công cụ đặt hàng", description: "Tổng quan phạm vi hỗ trợ hiện có của Extension VietTrung Order.",
-    keywords: ["extension", "cài công cụ", "cong cu", "taobao", "tmall", "giỏ hàng", "side panel"], thumbnail: null,
+    keywords: ["extension", "cài công cụ", "cong cu", "taobao", "tmall", "giỏ hàng", "side panel"], thumbnail: "/images/solutions/sourcing.jpg",
     highlights: ["Nhận diện trang sản phẩm được hỗ trợ", "Lưu sản phẩm vào giỏ cục bộ", "Chuẩn bị dữ liệu cho luồng tạo đơn"],
     steps: [
       { title: "Kiểm tra phạm vi hỗ trợ", description: "Extension hiện khai báo hỗ trợ trang sản phẩm Taobao và Tmall. Các nguồn khác chỉ được bổ sung sau khi tích hợp được xác minh.", image: null, imageAlt: "Ảnh phạm vi hỗ trợ công cụ", status: "published" },
@@ -20,7 +20,7 @@ export const guides = [
   {
     id: "purchase-request", slug: "chuan-bi-yeu-cau-mua-ho", status: "published", category: "ordering", categoryLabel: "Quy trình đặt hộ",
     title: "Chuẩn bị yêu cầu mua hộ", description: "Những thông tin nên kiểm tra trước khi gửi yêu cầu về sản phẩm.",
-    keywords: ["tạo đơn hàng", "tao don", "mua hộ", "link sản phẩm", "số lượng", "thuộc tính"], thumbnail: null,
+    keywords: ["tạo đơn hàng", "tao don", "mua hộ", "link sản phẩm", "số lượng", "thuộc tính"], thumbnail: "/images/solutions/ordering-payment.jpg",
     highlights: ["Chuẩn bị link sản phẩm", "Ghi rõ thuộc tính và số lượng", "Kiểm tra lại nội dung yêu cầu"],
     steps: [
       { title: "Chuẩn bị nguồn sản phẩm", description: "Lưu link sản phẩm và thông tin nhà cung cấp để bộ phận xử lý có đủ căn cứ kiểm tra yêu cầu.", image: null, imageAlt: "Ảnh link sản phẩm", status: "published" },
@@ -31,10 +31,10 @@ export const guides = [
   {
     id: "order-tracking", slug: "theo-doi-trang-thai-don", status: "published", category: "ordering", categoryLabel: "Quy trình đặt hộ",
     title: "Hiểu khu vực theo dõi đơn", description: "Cách sử dụng an toàn giao diện tra cứu trong giai đoạn chờ kết nối dữ liệu.",
-    keywords: ["theo dõi đơn hàng", "tracking", "trạng thái", "mã đơn", "tra cứu"], thumbnail: null,
+    keywords: ["theo dõi đơn hàng", "tracking", "trạng thái", "mã đơn", "tra cứu"], thumbnail: "/images/solutions/order-tracking.jpg",
     highlights: ["Nhập mã đơn hợp lệ", "Nhận biết dữ liệu minh họa", "Chờ kết nối API khách hàng"],
     steps: [
-      { title: "Mở khu vực tra cứu", description: "Khu vực theo dõi đơn hiện có trên trang chủ và kiểm tra định dạng mã trước khi gửi yêu cầu.", image: null, imageAlt: "Ảnh khu vực tra cứu", status: "published" },
+      { title: "Mở khu vực tra cứu", description: "Khu vực theo dõi đơn hiện có trên trang chủ và kiểm tra định dạng mã trước khi gửi yêu cầu.", image: "/images/guide-tracking-ui.jpg", imageAlt: "Form tra cứu chưa nhập mã và hành trình có nhãn Dữ liệu minh họa", status: "published" },
       { title: "Phân biệt dữ liệu minh họa", description: "Timeline đang hiển thị nhãn dữ liệu minh họa và không được xem là trạng thái thực tế của một đơn hàng.", image: null, imageAlt: "Ảnh timeline minh họa", status: "published" },
       { title: "Tra cứu dữ liệu thực", description: "API khách hàng chưa được kết nối ở giao diện hiện tại. Kết quả thật sẽ chỉ xuất hiện sau khi hợp đồng API và quyền truy cập được hoàn thiện.", image: null, imageAlt: "Ảnh kết quả tra cứu", status: "pending" },
     ],

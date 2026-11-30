@@ -10,6 +10,15 @@ export type PaymentCustomer = {
   email?: string | null;
 };
 
+export type VoucherCheckout = {
+  checkout_method: "prepaid" | "cod" | "pickup" | null;
+  checkout_version?: number | null;
+  checkout_warehouse?: { id: string; name: string; address: string } | null;
+  delivery_method: "pickup_at_warehouse" | "delivery";
+  delivery_note?: string | null;
+  address?: CustomerAddress | null;
+};
+
 export type EligiblePaymentPackage = {
   id: string;
   tracking_number_snapshot?: string | null;
@@ -34,6 +43,7 @@ export type EligiblePaymentPackage = {
       deposit_amount_vnd?: number | null;
       deposit_paid_amount_vnd?: number | null;
       deposit_remaining_amount_vnd?: number | null;
+      deliveryRequest?: VoucherCheckout | null;
       customer: PaymentCustomer;
     } | null;
   } | null;
@@ -121,6 +131,9 @@ export type VoucherPreview = {
   product_total: number;
   weight_shipping_total: number;
   delivery_fee_total: number;
+  china_domestic_shipping_total: number;
+  china_domestic_shipping_pending: string[];
+  china_domestic_shipping_items: { purchase_id: string; purchase_code: string; amount_cny: string; refund_cny: string; exchange_rate: string | null; amount_vnd: number }[];
   additional_charge_total: number;
   gross_total: number;
   deposit_applied: number;
@@ -230,6 +243,8 @@ export type PaymentVoucher = {
   }>;
   deliveryRequest?: {
     id: string;
+    checkout_method?: VoucherCheckout["checkout_method"];
+    checkout_warehouse?: VoucherCheckout["checkout_warehouse"];
     delivery_method: "pickup_at_warehouse" | "delivery";
     preferred_carrier?: string | null;
     delivery_note?: string | null;

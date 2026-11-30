@@ -18,6 +18,8 @@ class PaymentVoucher extends Model
 
     public const STATUS_CANCELLED = PaymentVoucherStatus::CANCELLED->value;
 
+    public const REMAINING_VND_SQL = 'ROUND(payment_vouchers.total_amount) - ROUND(payment_vouchers.paid_amount)';
+
     public const ACTIVE_STATUSES = [
         PaymentVoucherStatus::DRAFT->value,
         PaymentVoucherStatus::WAITING_PAYMENT->value,
@@ -204,6 +206,11 @@ class PaymentVoucher extends Model
     public function deliveryRequest()
     {
         return $this->hasOne(DeliveryRequest::class);
+    }
+
+    public function collectionAuthorization()
+    {
+        return $this->hasOne(PaymentCollectionAuthorization::class);
     }
 
     public function transactions()

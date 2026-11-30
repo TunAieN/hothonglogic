@@ -4,7 +4,7 @@ export const serviceArticles = [
     category: "Chủ đề dự kiến",
     title: "Kinh nghiệm tìm nguồn hàng",
     summary: "Khu vực dành cho hướng dẫn đánh giá nguồn hàng khi nội dung được biên tập.",
-    image: null,
+    image: "/images/solutions/sourcing.jpg",
     status: "draft",
   },
   {
@@ -12,7 +12,7 @@ export const serviceArticles = [
     category: "Chủ đề dự kiến",
     title: "Hướng dẫn đặt hàng",
     summary: "Nội dung sẽ được kết nối với bài viết hoặc CMS trong giai đoạn tiếp theo.",
-    image: null,
+    image: "/images/solutions/ordering-payment.jpg",
     status: "draft",
   },
   {
@@ -20,7 +20,7 @@ export const serviceArticles = [
     category: "Chủ đề dự kiến",
     title: "Kiến thức logistics",
     summary: "Vị trí dành cho kiến thức kho vận và tối ưu chi phí đã được xác minh.",
-    image: null,
+    image: "/images/cargo-port.jpg",
     status: "draft",
   },
 ];

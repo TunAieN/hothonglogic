@@ -281,29 +281,6 @@
     gap: 16px;
 }
 
-.customer-coverage-box {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    padding: 12px;
-    border: 1px solid #dbeafe;
-    border-radius: 10px;
-    background: #f8fbff;
-}
-
-.customer-timeline {
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-}
-
-.customer-timeline__item {
-    display: grid;
-    grid-template-columns: 28px minmax(0, 1fr);
-    gap: 10px;
-    align-items: start;
-}
-
 .customer-timeline__dot {
     display: inline-flex;
     align-items: center;
@@ -339,6 +316,123 @@
     color: #475569;
     line-height: 1.6;
     overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+.customer-detail-below {
+    grid-area: below;
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(320px, 1fr);
+    gap: 16px;
+    min-width: 0;
+}
+
+.customer-detail-below--no-policy .customer-delivery-card,
+.customer-detail-below .customer-activity-card {
+    grid-column: 1 / -1;
+}
+
+.customer-detail-page .customer-detail-below > .ant-card > .ant-card-head {
+    min-height: 46px;
+    padding-inline: 16px;
+}
+
+.customer-detail-page .customer-detail-below > .ant-card > .ant-card-body {
+    padding: 16px;
+}
+
+.customer-coverage-fields { margin: 0; }
+.customer-coverage-fields > div { min-width: 0; padding-block: 8px; }
+.customer-coverage-fields > div + div { border-top: 1px solid #e7eef7; }
+.customer-coverage-fields dt { color: var(--detail-muted); font-size: 12px; }
+.customer-coverage-fields dd { margin: 3px 0 0; font-weight: 600; overflow-wrap: anywhere; }
+
+.customer-activity-list {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px 16px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.customer-activity-list li {
+    display: grid;
+    grid-template-columns: 28px minmax(0, 1fr);
+    gap: 8px;
+    align-items: start;
+    padding: 8px;
+    border-radius: 8px;
+    background: #f5f8fd;
+}
+.customer-activity-list__type { display: block; font-size: 12px; color: var(--detail-muted); }
+.customer-activity-list__reference {
+    display: block;
+    width: fit-content;
+    max-width: 100%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-weight: 600;
+}
+.customer-activity-card > .ant-card-body > .ant-btn { margin-top: 8px; }
+.customer-additional-card .ant-tabs-tab { white-space: nowrap; }
+.customer-additional-card .customer-additional-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 16px; }
+
+.customer-policy-content { display: grid; gap: 14px; }
+.customer-policy-content h3 { margin: 0 0 6px; color: var(--detail-ink); font-size: 14px; }
+.customer-policy-badges { display: flex; flex-wrap: wrap; gap: 6px; }
+.customer-policy-badges .ant-tag { margin-inline-end: 0; white-space: normal; }
+.customer-policy-context { margin: 6px 0 0; color: var(--detail-muted); font-size: 12px; }
+.customer-policy-metrics {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+    margin: 8px 0 0;
+}
+.customer-policy-metrics > div { min-width: 0; background: #f5f8fd; border-radius: 8px; padding: 8px; }
+.customer-policy-metrics dt { font-size: 12px; color: var(--detail-muted); }
+.customer-policy-metrics dd { margin: 3px 0 0; font-weight: 650; overflow-wrap: anywhere; }
+.customer-policy-form-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+    gap: 8px 12px;
+    align-items: start;
+}
+.customer-policy-form-grid .ant-form-item,
+.customer-policy-exception-form .ant-form-item { min-width: 0; margin-bottom: 0; }
+.customer-policy-form-grid .ant-input-number,
+.customer-policy-exception-form .ant-input-number { width: 100%; }
+.customer-policy-form-grid .ant-form-item-label,
+.customer-policy-exception-form .ant-form-item-label { padding-bottom: 4px; }
+.customer-policy-form-grid .ant-form-item-label > label,
+.customer-policy-exception-form .ant-form-item-label > label { white-space: normal; }
+.customer-policy-form-grid :is(button[type="submit"], .ant-btn[type="submit"]) { margin-top: 26px; justify-self: start; }
+.customer-policy-exception-form { display: grid; gap: 10px; }
+.customer-policy-exception-form > .ant-btn { justify-self: start; }
+.customer-policy-exception-form__fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
+.customer-policy-exception-form__reason { grid-column: 1 / -1; }
+.customer-policy-exception-form p { margin: 0; }
+
+@container (max-width: 1050px) {
+    .customer-policy-form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .customer-activity-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 900px) {
+    .customer-policy-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 1023px) {
+    .customer-detail-below { grid-template-columns: minmax(0, 1fr); }
+}
+@container (max-width: 720px) {
+    .customer-detail-below { grid-template-columns: minmax(0, 1fr); }
+}
+@container (max-width: 520px) {
+    .customer-activity-list,
+    .customer-additional-card .customer-additional-grid,
+    .customer-policy-exception-form__fields { grid-template-columns: minmax(0, 1fr); }
+    .customer-policy-form-grid > .ant-form-item:first-child,
+    .customer-policy-form-grid > .ant-btn { grid-column: 1 / -1; }
+    .customer-policy-form-grid .ant-btn[type="submit"] { margin-top: 0; }
 }
 
 .customer-side-card .ant-empty,

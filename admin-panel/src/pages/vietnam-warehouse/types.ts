@@ -57,6 +57,7 @@ export type VietnamWarehouseBatch = {
   id: string;
   batchCode: string;
   destinationWarehouseName: string;
+  destinationWarehouseId?: string;
   totalPackages: number;
   totalWeight: number;
   originWarehouseName: string;
@@ -98,6 +99,8 @@ export type PackageItemDetail = {
 
 export type BatchInfoFormValues = {
   batchCode: string;
+  warehouseId?: string;
+  confirmWarehouse?: boolean;
   actualBatchWeight: number;
   actualContainerCount: number;
   outerCondition: string;
@@ -252,6 +255,7 @@ export type VietnamWarehousePackagePage = {
 
 export type VietnamWarehouseReceiptRecord = {
   id: string;
+  warehouseId?: string;
   status: VietnamWarehouseReceiptStatus;
   confirmedAt?: string | null;
   actualBatchWeight?: number;

@@ -30,7 +30,7 @@ class CustomerFinanceService
         return $this->ledger->balance($customerId);
     }
 
-    public function createSepayIntent(int $customerId, string $type, int $amountVnd, string $idempotencyKey, ?int $voucherId = null): CustomerPaymentIntent
+    public function createSepayIntent(int $customerId, string $type, int $amountVnd, string $idempotencyKey, ?int $voucherId = null, bool $vipCodPrepayment = false): CustomerPaymentIntent
     {
         BusinessWriteGuard::assertFinancialEnabled(__METHOD__);
         if (! config('sepay.enabled')) {
@@ -40,13 +40,14 @@ class CustomerFinanceService
             throw new HttpException(422, 'Số tiền phải là số nguyên VND trong giới hạn an toàn.');
         }
 
-        return DB::transaction(function () use ($customerId, $type, $amountVnd, $idempotencyKey, $voucherId) {
+        return DB::transaction(function () use ($customerId, $type, $amountVnd, $idempotencyKey, $voucherId, $vipCodPrepayment) {
             Customer::query()->lockForUpdate()->findOrFail($customerId);
             $existing = CustomerPaymentIntent::query()->where('customer_id', $customerId)
                 ->where('idempotency_key', $idempotencyKey)->lockForUpdate()->first();
             if ($existing) {
                 if ($existing->type !== $type || (int) $existing->amount_vnd !== $amountVnd
-                    || (int) ($existing->payment_voucher_id ?? 0) !== (int) ($voucherId ?? 0)) {
+                    || (int) ($existing->payment_voucher_id ?? 0) !== (int) ($voucherId ?? 0)
+                    || (bool) ($existing->metadata['vip_cod_prepayment'] ?? false) !== $vipCodPrepayment) {
                     throw new HttpException(409, 'Khóa idempotency đã được dùng với dữ liệu khác.');
                 }
 
@@ -56,7 +57,8 @@ class CustomerFinanceService
             $voucher = null;
             if ($voucherId) {
                 $voucher = PaymentVoucher::query()->where('customer_id', $customerId)->lockForUpdate()->findOrFail($voucherId);
-                $remaining = $this->voucherRemaining($voucher);
+                \App\Models\GhnStagingDispatch::assertDirectPaymentAvailable($voucher->id);
+                $remaining = $vipCodPrepayment ? app(VipCodPolicy::class)->prepaymentAmount($voucher, lock: true) : $this->voucherRemaining($voucher);
                 if (! in_array($voucher->status, [PaymentVoucher::STATUS_WAITING_PAYMENT, PaymentVoucher::STATUS_PARTIAL_PAID], true)
                     || $remaining <= 0 || $remaining !== $amountVnd) {
                     throw new HttpException(422, 'Phiếu không còn số tiền hợp lệ để thanh toán.');
@@ -70,17 +72,20 @@ class CustomerFinanceService
             }
 
             if ($voucher) {
-                $reusable = CustomerPaymentIntent::query()->where('customer_id', $customerId)
+                $pending = CustomerPaymentIntent::query()->where('customer_id', $customerId)
                     ->where('payment_voucher_id', $voucher->id)->where('type', $type)
-                    ->where('payment_account_id', $account->id)->where('amount_vnd', $amountVnd)
                     ->where('status', 'pending')->where('expires_at', '>', now())
-                    ->lockForUpdate()->latest('id')->first();
+                    ->lockForUpdate()->latest('id')->get();
+                $reusable = $pending->first(fn ($row) => (int) $row->payment_account_id === (int) $account->id
+                    && (int) $row->amount_vnd === $amountVnd && (bool) ($row->metadata['vip_cod_prepayment'] ?? false) === $vipCodPrepayment);
                 if ($reusable) {
                     if ($voucher->voucher_type !== 'deposit') {
-                        $this->notifications->voucherPaymentRequested($voucher, $reusable->reference);
+                        $this->notifications->voucherPaymentRequested($voucher, $reusable->reference, $vipCodPrepayment ? $amountVnd : null);
                     }
                     return $reusable;
                 }
+                abort_if($pending->isNotEmpty() && ($vipCodPrepayment || $pending->contains(fn ($row) => $row->metadata['vip_cod_prepayment'] ?? false)),
+                    409, 'Phiếu đang có giao dịch ngân hàng chờ xác nhận.');
                 CustomerPaymentIntent::query()->where('payment_voucher_id', $voucher->id)
                     ->where('status', 'pending')->where('expires_at', '<=', now())
                     ->update(['status' => 'expired']);
@@ -94,26 +99,30 @@ class CustomerFinanceService
                 'expires_at' => now()->addMinutes(max(5, (int) config('sepay.intent_ttl_minutes', 30))),
                 'metadata' => ['sepay_account_id' => $mapping['sepay_account_id'],
                     'verified_bank_code' => $mapping['bank_code'],
-                    'verified_account_number' => $mapping['account_number']],
+                    'verified_account_number' => $mapping['account_number'],
+                    ...($vipCodPrepayment ? ['vip_cod_prepayment' => true] : [])],
             ]);
             if ($voucher && $voucher->voucher_type !== 'deposit') {
-                $this->notifications->voucherPaymentRequested($voucher, $intent->reference);
+                $this->notifications->voucherPaymentRequested($voucher, $intent->reference, $vipCodPrepayment ? $amountVnd : null);
             }
 
             return $intent;
         });
     }
 
-    public function payVoucherFromWallet(int $customerId, int $voucherId, string $idempotencyKey): CustomerPaymentIntent
+    public function payVoucherFromWallet(int $customerId, int $voucherId, string $idempotencyKey, ?int $expectedVipCodPrepayment = null): CustomerPaymentIntent
     {
         BusinessWriteGuard::assertFinancialEnabled(__METHOD__);
 
-        return DB::transaction(function () use ($customerId, $voucherId, $idempotencyKey) {
+        return DB::transaction(function () use ($customerId, $voucherId, $idempotencyKey, $expectedVipCodPrepayment) {
+            $vipCodPrepayment = $expectedVipCodPrepayment !== null;
             Customer::query()->lockForUpdate()->findOrFail($customerId);
             $existing = CustomerPaymentIntent::query()->where('customer_id', $customerId)
                 ->where('idempotency_key', $idempotencyKey)->lockForUpdate()->first();
             if ($existing) {
-                if ($existing->type !== 'wallet_voucher_payment' || (int) $existing->payment_voucher_id !== $voucherId) {
+                if ($existing->type !== 'wallet_voucher_payment' || (int) $existing->payment_voucher_id !== $voucherId
+                    || (bool) ($existing->metadata['vip_cod_prepayment'] ?? false) !== $vipCodPrepayment
+                    || ($vipCodPrepayment && (int) $existing->amount_vnd !== $expectedVipCodPrepayment)) {
                     throw new HttpException(409, 'Khóa idempotency đã được dùng với dữ liệu khác.');
                 }
 
@@ -121,7 +130,9 @@ class CustomerFinanceService
             }
 
             $voucher = PaymentVoucher::query()->where('customer_id', $customerId)->lockForUpdate()->findOrFail($voucherId);
-            $amount = $this->voucherRemaining($voucher);
+            \App\Models\GhnStagingDispatch::assertDirectPaymentAvailable($voucher->id);
+            $amount = $vipCodPrepayment ? app(VipCodPolicy::class)->prepaymentAmount($voucher, lock: true) : $this->voucherRemaining($voucher);
+            abort_if($vipCodPrepayment && $amount !== $expectedVipCodPrepayment, 409, 'Khoản thanh toán bổ sung COD đã thay đổi. Vui lòng tải lại phiếu.');
             if ($amount <= 0 || ! in_array($voucher->status, [PaymentVoucher::STATUS_WAITING_PAYMENT, PaymentVoucher::STATUS_PARTIAL_PAID], true)) {
                 throw new HttpException(422, 'Phiếu không còn số tiền cần thanh toán.');
             }
@@ -132,6 +143,8 @@ class CustomerFinanceService
 
             $superseded = CustomerPaymentIntent::query()->where('payment_voucher_id', $voucher->id)
                 ->where('provider', 'sepay')->where('status', 'pending')->lockForUpdate()->get();
+            abort_if($superseded->contains(fn ($row) => $row->expires_at?->isFuture() && ($vipCodPrepayment || ($row->metadata['vip_cod_prepayment'] ?? false))),
+                409, 'Phiếu đang có giao dịch ngân hàng chờ xác nhận.');
             foreach ($superseded as $oldIntent) {
                 $oldIntent->update(['status' => 'cancelled', 'metadata' => [
                     ...(is_array($oldIntent->metadata) ? $oldIntent->metadata : []),
@@ -144,9 +157,11 @@ class CustomerFinanceService
                 'type' => 'wallet_voucher_payment', 'provider' => 'internal_wallet',
                 'reference' => $this->uniqueReference('VW'), 'amount_vnd' => $amount,
                 'idempotency_key' => $idempotencyKey, 'status' => 'pending', 'expires_at' => now()->addMinutes(5),
+                ...($vipCodPrepayment ? ['metadata' => ['vip_cod_prepayment' => true]] : []),
             ]);
             $result = $this->vouchers->confirmExactCustomerPayment(
                 $voucher->id, $amount, 'customer_balance', 'WALLET-'.$intent->reference, null, now(),
+                vipCodPrepayment: $vipCodPrepayment,
             );
             $ledger = $this->ledger->debit(
                 $customerId, $amount, 'debit', 'Thanh toán phiếu '.$voucher->voucher_code.' từ số dư ví.',
@@ -156,7 +171,7 @@ class CustomerFinanceService
                 'payment_transaction_id' => $result['transaction']->id, 'ledger_id' => $ledger->id]);
             if ($result['voucher']->voucher_type === 'deposit') {
                 $this->notifications->depositPaid($result['voucher'], $result['transaction']);
-            } else {
+            } elseif ($result['voucher']->status === PaymentVoucher::STATUS_PAID) {
                 $this->notifications->voucherPaid($result['voucher'], $result['transaction']);
             }
 

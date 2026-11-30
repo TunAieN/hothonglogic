@@ -31,7 +31,7 @@ import {
 } from "antd";
 import type { ImageProps } from "antd";
 import type { ColumnsType } from "antd/es/table";
-import { client, syncGraphqlAuthToken } from "../../providers/graphqlClient";
+import { BACKEND_API_URL, client, getGraphqlAuthHeaders, syncGraphqlAuthToken } from "../../providers/graphqlClient";
 import {
   CheckCircleOutlined,
   ClockCircleOutlined,
@@ -68,6 +68,7 @@ import {
   type TaobaoPurchase,
   type TaobaoPurchaseProgress,
 } from "./components/TaobaoPurchaseConfirmationModal";
+import { purchaseMultipart, purchaseMutationRows } from "./components/taobaoPurchaseDraft";
 import { getOrderPrimaryAction } from "./orderDetailState";
 import {
   formatCny,
@@ -1283,8 +1284,9 @@ export const OrderShow = () => {
       const result = await client.request<{ taobaoPurchaseProgress: TaobaoPurchaseProgress }>(
         `query TaobaoPurchaseProgress($order_id: ID!) {
           taobaoPurchaseProgress(order_id: $order_id) {
-            order_id order_status ordered_quantity purchased_quantity remaining_quantity purchase_order_count is_complete
-            purchases { id external_order_code shop_id shop_name purchased_at note shop_exception_reason status
+            order_id order_status ordered_quantity purchased_quantity remaining_quantity purchase_order_count is_complete china_purchase_shipping_available china_purchase_upload_limit
+            purchases { id platform external_order_code shop_id shop_name purchased_at note shop_exception_reason status
+              china_shipping_status china_shipping_cny china_shipping_refund_cny china_shipping_version evidence_count
               items { id order_item_id quantity order_item { id product_name quantity shop_id shop_name seller size color product_image } }
               trackings { id tracking_number }
             }
@@ -1319,40 +1321,54 @@ export const OrderShow = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [record?.id]);
 
-  const submitTaobaoPurchases = async (purchases: TaobaoPurchase[], confirm: boolean) => {
-    if (!record?.id) return;
+  const submitTaobaoPurchases = async (purchases: TaobaoPurchase[], confirm: boolean, requestId: string) => {
+    if (!record?.id) throw new Error("Không xác định được đơn VietTrung.");
     syncGraphqlAuthToken();
     const field = confirm ? "confirmTaobaoPurchases" : "saveTaobaoPurchaseProgress";
-    const result = await client.request<Record<string, TaobaoPurchaseProgress>>(
-      `mutation SaveTaobaoPurchases($order_id: ID!, $input: TaobaoPurchaseProgressInput!) {
-        ${field}(order_id: $order_id, input: $input) {
-          order_id order_status ordered_quantity purchased_quantity remaining_quantity purchase_order_count is_complete
-          purchases { id external_order_code shop_id shop_name purchased_at note shop_exception_reason status
-            items { id order_item_id quantity order_item { id product_name quantity shop_id shop_name seller size color product_image } }
-            trackings { id tracking_number }
+    let saved: TaobaoPurchaseProgress;
+    if (taobaoPurchaseProgress?.china_purchase_shipping_available) {
+      const response = await fetch(`${BACKEND_API_URL}/api/orders/${record.id}/china-purchases`, {
+        method: "POST", body: purchaseMultipart(purchases, confirm, requestId), headers: { Accept: "application/json", ...getGraphqlAuthHeaders() },
+      }).catch(() => {
+        throw new Error("Mất kết nối khi lưu đơn mua. Phí và ảnh đã chọn vẫn còn trong form, hãy thử lại.");
+      });
+      if (response.status === 401) throw new Error("Phiên đăng nhập đã hết hạn. Form chưa xác nhận lưu.");
+      if (response.status === 403) throw new Error("Bạn không có quyền lưu hoặc xác nhận đơn mua.");
+      if (response.status === 413) throw new Error("Tổng dung lượng ảnh quá lớn. Hãy giảm số ảnh trong lần gửi này.");
+      const result = await response.json().catch(() => null);
+      if (!response.ok || !result) {
+        const fieldError = Object.values(result?.errors ?? {}).flat()[0];
+        if (response.status >= 500 || !result) throw new Error("Chưa xác minh được kết quả lưu. Dữ liệu trong form vẫn còn, hãy thử lại.");
+        throw new Error(String(fieldError || result.message || "Không thể lưu đơn mua."));
+      }
+      if (String(result.order_id) !== String(record.id) || !Array.isArray(result.purchases) || typeof result.order_status !== "string"
+        || (confirm && result.order_status === "purchasing")) {
+        throw new Error("Chưa xác minh được kết quả lưu. Dữ liệu trong form vẫn còn, hãy thử lại.");
+      }
+      saved = result;
+    } else {
+      const result = await client.request<Record<string, TaobaoPurchaseProgress>>(
+        `mutation SaveTaobaoPurchases($order_id: ID!, $input: TaobaoPurchaseProgressInput!) {
+          ${field}(order_id: $order_id, input: $input) {
+            order_id order_status ordered_quantity purchased_quantity remaining_quantity purchase_order_count is_complete china_purchase_shipping_available
+            purchases { id platform external_order_code shop_id shop_name purchased_at note shop_exception_reason status
+              items { id order_item_id quantity order_item { id product_name quantity shop_id shop_name seller size color product_image } }
+              trackings { id tracking_number }
+            }
           }
-        }
-      }`,
-      {
-        order_id: record.id,
-        input: {
-          purchases: purchases.map((purchase) => ({
-            id: purchase.id,
-            external_order_code: purchase.external_order_code.trim(),
-            shop_id: purchase.shop_id || null,
-            shop_name: purchase.shop_name || null,
-            purchased_at: purchase.purchased_at || null,
-            note: purchase.note?.trim() || null,
-            shop_exception_reason: purchase.shop_exception_reason?.trim() || null,
-            items: purchase.items.filter((line) => line.quantity > 0).map((line) => ({ order_item_id: line.order_item_id, quantity: line.quantity })),
-          })),
-        },
-      },
-    );
-    setTaobaoPurchaseProgress(result[field]);
-    messageApi.success(confirm ? "Đã xác nhận đặt đủ hàng và chuyển sang chờ mã vận đơn." : "Đã lưu tiến độ mua hàng; trạng thái đơn vẫn là Đang đặt hàng.");
-    await query.refetch();
-    if (confirm) setIsTaobaoPurchaseModalOpen(false);
+        }`,
+        { order_id: record.id, input: { purchases: purchaseMutationRows(purchases) } },
+      );
+      saved = result[field];
+    }
+    setTaobaoPurchaseProgress(saved);
+    messageApi.success(confirm ? "Đã xác nhận đặt đủ hàng." : "Đã lưu bản nháp đơn mua.");
+    if (saved.china_purchase_shipping_available && purchases.some((purchase) => purchase.draftImages?.length)) {
+      messageApi.success("Đã lưu ảnh minh chứng. Khách hàng có thể xem trong chi tiết đơn hàng.");
+    }
+    if (confirm || saved.order_status !== "purchasing") setIsTaobaoPurchaseModalOpen(false);
+    const refreshed = await query.refetch().catch(() => null);
+    if (!refreshed || refreshed.isError) messageApi.warning("Đã lưu đơn mua. Hãy tải lại trang để cập nhật trạng thái hiển thị.");
   };
 
   const handleSaveAllTrackings = () => {

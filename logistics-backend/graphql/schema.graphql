@@ -7,6 +7,9 @@
 #import shippingRates.graphql
 #import exchangeRates.graphql
 #import payments.graphql
+#import paymentCollection.graphql
+#import ghnStaging.graphql
+#import ghnCodQaReconciliation.graphql
 #import ghn.graphql
 #import invoices.graphql
 #import reports.graphql
@@ -311,6 +314,10 @@ type Query {
     @guard(with: ["api"])
     @permission(requires: "revenue_report.read")
     @field(resolver: "App\\GraphQL\\Resolvers\\RevenueReportResolver@warehouses")
+  vietnamReceiptWarehouseOptions: [VnWarehouse!]!
+    @guard(with: ["api"])
+    @permission(requires: "vn_warehouse.resolve_discrepancy")
+    @field(resolver: "App\\GraphQL\\Resolvers\\VietnamWarehouseResolver@receiptWarehouseOptions")
 
   # =========================
   # Shipping / Exports
@@ -331,6 +338,18 @@ type Query {
     @guard(with: ["api"])
     @permission(requires: "shipping_tasks.create")
     @field(resolver: "App\\GraphQL\\Resolvers\\ShippingTaskResolver@ghnPreview")
+  shippingDispatchDraft(order_ids: [ID!]!): ShippingDispatchDraft
+    @guard(with: ["api"])
+    @permission(requires: "shipping_tasks.create")
+    @field(resolver: "App\\GraphQL\\Resolvers\\ShippingTaskResolver@dispatchDraft")
+  shippingTaskCreationResult(confirmation_key: String!): CreateShippingTaskPayload
+    @guard(with: ["api"])
+    @permission(requires: "shipping_tasks.create")
+    @field(resolver: "App\\GraphQL\\Resolvers\\ShippingTaskResolver@recoveredCreation")
+  shippingTaskContext(order_ids: [ID!]!): ShippingTaskContext!
+    @guard(with: ["api"])
+    @permission(requires: "shipping_tasks.create")
+    @field(resolver: "App\\GraphQL\\Resolvers\\ShippingTaskResolver@shippingContext")
   shippingTasks(page: Int = 1, first: Int = 10, filter: ShippingTaskFilterInput): ShippingTaskPage!
     @guard(with: ["api"])
     @permission(requires: "shipping_tasks.read")
@@ -515,6 +534,10 @@ type Mutation {
     @guard(with: ["api"])
     @permission(requires: "cn_batches.dispatch")
     @field(resolver: "App\\GraphQL\\Resolvers\\CnBatchResolver@dispatch")
+  saveCnBatchDispatchProgress(id: ID!, input: SaveCnBatchDispatchProgressInput!): CnBatchDispatchProgress!
+    @guard(with: ["api"])
+    @permission(requires: "cn_batches.read")
+    @field(resolver: "App\\GraphQL\\Resolvers\\CnBatchResolver@saveDispatchProgress")
   createVietnamInboundTask(input: CreateVietnamInboundTaskInput!): VietnamInboundTaskPayload!
     @guard(with: ["api"])
     @permission(requires: "cn_batches.dispatch")
@@ -528,6 +551,10 @@ type Mutation {
     @guard(with: ["api"])
     @permission(requires: "vn_warehouse.receive")
     @field(resolver: "App\\GraphQL\\Resolvers\\VietnamWarehouseResolver@startVietnamWarehouseReceipt")
+  correctConfirmedReceiptWarehouse(receipt_id: ID!, warehouse_id: ID!, reason: String!): VnBatchReceipt!
+    @guard(with: ["api"])
+    @permission(requires: "vn_warehouse.resolve_discrepancy")
+    @field(resolver: "App\\GraphQL\\Resolvers\\VietnamWarehouseResolver@correctConfirmedReceiptWarehouse")
   scanVietnamPackage(input: ScanVietnamPackageInput!): VietnamWarehouseReceiptPayload!
     @guard(with: ["api"])
     @permission(requires: "vn_warehouse.scan")
@@ -569,6 +596,10 @@ type Mutation {
     @guard(with: ["api"])
     @permission(requires: "payment_vouchers.create")
     @field(resolver: "App\\GraphQL\\Resolvers\\PaymentVoucherResolver@create")
+  notifyPickupWarehouseChange(package_ids: [ID!]!): Boolean!
+    @guard(with: ["api"])
+    @permission(requires: "payment_vouchers.create")
+    @field(resolver: "App\\GraphQL\\Resolvers\\PaymentVoucherResolver@notifyPickupWarehouseChange")
   createDepositPaymentVoucher(order_id: ID!, deposit_percent: Float): PaymentVoucher!
     @guard(with: ["api"])
     @permission(requires: "payment_vouchers.create")
@@ -630,6 +661,22 @@ type Mutation {
     @guard(with: ["api"])
     @permission(requires: "shipping_tasks.create")
     @field(resolver: "App\\GraphQL\\Resolvers\\ShippingTaskResolver@create")
+  issueShippingDispatchDraft(input: CreateShippingTaskInput!): ShippingDispatchDraft!
+    @guard(with: ["api"])
+    @permission(requires: "shipping_tasks.create")
+    @field(resolver: "App\\GraphQL\\Resolvers\\ShippingTaskResolver@issueDispatchDraft")
+  finishShippingDispatchDraft(id: ID!, planned_date: String): CreateShippingTaskPayload!
+    @guard(with: ["api"])
+    @permission(requires: "shipping_tasks.create")
+    @field(resolver: "App\\GraphQL\\Resolvers\\ShippingTaskResolver@finishDispatchDraft")
+  cancelShippingDispatchDraft(id: ID!): ShippingDispatchDraft!
+    @guard(with: ["api"])
+    @permission(requires: "shipping_tasks.create")
+    @field(resolver: "App\\GraphQL\\Resolvers\\ShippingTaskResolver@cancelDispatchDraft")
+  recoverLegacyDispatchLabel(task_id: ID!, action: String!, confirmed: Boolean!, company_pays_difference: Boolean): GhnTaskStagingLabel!
+    @guard(with: ["api"])
+    @permission(requires: "shipping_tasks.update")
+    @field(resolver: "App\\GraphQL\\Resolvers\\ShippingTaskResolver@recoverLegacyDispatchLabel")
   updateShippingTaskStatus(id: ID!, status: String!): ShippingTask!
     @guard(with: ["api"])
     @permission(requires: "shipping_tasks.update")

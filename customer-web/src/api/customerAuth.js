@@ -25,13 +25,17 @@ async function request(path, options = {}) {
   if (method !== "GET") await csrf();
   const response = await fetch(`${apiBase}/customer-auth/${path}`, { ...options, method, credentials: "include", headers: { Accept: "application/json", "Content-Type": "application/json", "X-XSRF-TOKEN": cookie("XSRF-TOKEN"), ...options.headers } });
   const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new CustomerAuthError(body.code || (response.status === 401 ? "UNAUTHENTICATED" : "REQUEST_FAILED"), body.message || "Yêu cầu không thành công.", body.errors);
+  if (!response.ok) {
+    const error = new CustomerAuthError(body.code || (response.status === 401 ? "UNAUTHENTICATED" : "REQUEST_FAILED"), body.message || "Yêu cầu không thành công.", body.errors);
+    error.status = response.status;
+    throw error;
+  }
   return body;
 }
 
 export const loginCustomer = (input) => request("login", { method: "POST", body: JSON.stringify(input) });
 export const registerCustomer = (input) => request("register", { method: "POST", body: JSON.stringify(input) });
-export const getCustomerSession = () => request("me");
+export const getCustomerSession = (signal) => request("me", { signal, cache: "no-store" });
 export const logoutCustomer = () => request("logout", { method: "POST", body: "{}" });
 export const resendCustomerVerification = (email) => request("resend-verification", { method: "POST", body: JSON.stringify({ email }) });
 export const forgotCustomerPassword = (email) => request("forgot-password", { method: "POST", body: JSON.stringify({ email }) });

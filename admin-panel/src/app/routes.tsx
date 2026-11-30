@@ -94,10 +94,13 @@ const ShippingQueuePage = lazy(() =>
   import("../pages/shipping/QueuePage").then((module) => ({ default: module.ShippingQueuePage })),
 );
 const CreateShippingTaskPage = lazy(() =>
-  import("../pages/shipping/CreateTaskPage").then((module) => ({ default: module.CreateShippingTaskPage })),
+  import("../pages/shipping/QueuePage").then((module) => ({ default: module.ShippingDispatchRoute })),
 );
 const ShippingTaskListPage = lazy(() =>
   import("../pages/shipping/ListPages").then((module) => ({ default: module.ShippingTaskListPage })),
+);
+const GhnSandboxPage = lazy(() =>
+  import("../pages/shipping/GhnSandboxPage").then((module) => ({ default: module.GhnSandboxPage })),
 );
 const ShippingTaskDetailPage = lazy(() =>
   import("../pages/shipping/TaskDetailPage").then((module) => ({ default: module.ShippingTaskDetailPage })),
@@ -174,6 +177,7 @@ export const AppRoutes = () => (
         <Route path="/shipping/queue" element={allow("shipping_queue.read", <ShippingQueuePage />)} />
         <Route path="/shipping/create" element={allow("shipping_tasks.create", <CreateShippingTaskPage />)} />
         <Route path="/shipping/tasks" element={allow("shipping_tasks.read", <ShippingTaskListPage />)} />
+        <Route path="/shipping/ghn-staging" element={allow("ghn_staging.simulate", <GhnSandboxPage />)} />
         <Route path="/shipping/tasks/:id" element={allow("shipping_tasks.read", <ShippingTaskDetailPage />)} />
         <Route path="/shipping/slips" element={allow("export_slips.read", <ExportSlipListPage />)} />
         <Route path="/shipping/slips/:id" element={allow("export_slips.read", <ExportSlipDetailPage />)} />

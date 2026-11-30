@@ -138,6 +138,7 @@ export const ORDER_FIELDS = {
     }
     deliveryRequest {
       id
+      checkout_method checkout_warehouse { id name address }
       delivery_note
       address { source_customer_address_id receiver_name receiver_phone country_code country_name province_code province_name district_code district_name ward_code ward_name address_line full_address }
     }
@@ -357,6 +358,7 @@ export const ORDER_FIELDS = {
     }
     deliveryRequest {
       id
+      checkout_method checkout_warehouse { id name address }
       delivery_note
       address { source_customer_address_id receiver_name receiver_phone country_code country_name province_code province_name district_code district_name ward_code ward_name address_line full_address }
     }

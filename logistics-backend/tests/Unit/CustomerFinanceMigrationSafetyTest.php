@@ -47,8 +47,14 @@ class CustomerFinanceMigrationSafetyTest extends TestCase
     {
         $routes = file_get_contents(__DIR__.'/../../routes/web.php');
 
-        $this->assertSame(3, substr_count($routes, "throttle:10,1,customer-finance-write:"));
-        $this->assertStringContainsString("Route::get('finance/payment-intents/{reference}'", $routes);
+        preg_match_all("/Route::post\('([^']+)'[^\r\n]+throttle:10,1,customer-finance-write:/", $routes, $writes);
+        $this->assertSame([
+            'finance/top-up-intents',
+            'finance/payment-vouchers/wallet-checkout',
+            'finance/payment-vouchers/{voucher}/sepay-intents',
+            'finance/payment-vouchers/{voucher}/wallet-payments',
+        ], $writes[1]);
+        $this->assertMatchesRegularExpression("/Route::get\('finance\/payment-intents\/\{reference\}'(?![^\r\n]*customer-finance-write:)/", $routes);
     }
 
     public function test_customer_payment_intent_history_is_scoped_and_expiration_is_scheduled_safely(): void

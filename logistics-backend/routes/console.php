@@ -17,3 +17,14 @@ use Illuminate\Support\Facades\Artisan;
 Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
+
+Artisan::command('ghn:verify-staging-shop', function () {
+    try {
+        $shop = app(\App\Services\Shipping\GhnClient::class)->verifyStagingShop();
+        $this->info('GHN Staging: Token được chấp nhận. Shop '.(int) $shop['_id'].' đang hoạt động, địa chỉ lấy hàng khớp cấu hình.');
+        return 0;
+    } catch (\Symfony\Component\HttpKernel\Exception\HttpException $failure) {
+        $this->error($failure->getMessage());
+        return 1;
+    }
+})->purpose('Verify the configured GHN Staging credentials and pickup shop');

@@ -2,12 +2,14 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AuditLog;
 use App\Models\CustomerPurchaseDraft;
 use App\Models\CustomerPurchaseDraftItem;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Services\Orders\CustomerPurchaseRequestService;
 use App\Services\Orders\OrderPricingService;
+use App\Services\Orders\PurchaseCheckout;
 use App\Support\Utf8ValueNormalizer;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -25,7 +27,7 @@ class CustomerPurchaseController extends Controller
     {
         $validator = Validator::make($request->all(), [
             'idempotency_key' => ['required', 'uuid'], 'note' => ['nullable', 'string', 'max:2000'],
-            'customer_address_id' => ['required', 'integer', 'min:1'],
+            ...PurchaseCheckout::rules(),
             'items' => ['required', 'array', 'min:1', 'max:50'],
             'items.*.local_item_id' => ['required', 'string', 'max:100'],
             'items.*.product_url' => ['required', 'url:http,https', 'max:4000'],
@@ -59,6 +61,23 @@ class CustomerPurchaseController extends Controller
         $order = $result['order']->load($this->orderRelations());
 
         return response()->json(['order' => $this->orderPayload($order, true), 'idempotent_replay' => ! $result['created']], $result['created'] ? 201 : 200);
+    }
+
+    public function checkoutOptions(Request $request, PurchaseCheckout $checkout): JsonResponse
+    {
+        return response()->json($checkout->options($this->customerId($request)))->header('Cache-Control', 'no-store');
+    }
+
+    public function updateCheckout(Request $request, int $order, PurchaseCheckout $checkout): JsonResponse
+    {
+        $data = $request->validate([
+            ...PurchaseCheckout::rules(),
+            'delivery_method' => ['required', 'in:delivery,pickup_at_warehouse'],
+            'version' => ['required', 'integer', 'min:1'],
+        ]);
+        $checkout->update($this->ordersQuery($request)->findOrFail($order), (int) $request->user('customer')->getAuthIdentifier(), $data);
+
+        return $this->showOrder($request, $order);
     }
 
     public function workspace(Request $request): JsonResponse
@@ -304,8 +323,37 @@ class CustomerPurchaseController extends Controller
     public function showOrder(Request $request, int $order): JsonResponse
     {
         $owned = $this->ordersQuery($request)->findOrFail($order);
+        $payload = $this->orderPayload($owned, true);
+        if (\App\Services\Orders\ChinaPurchaseShipping::available()) {
+            $shipping = app(\App\Services\Orders\ChinaPurchaseShipping::class);
+            $purchases = $owned->taobaoPurchaseOrders()->where(fn ($query) => $query->where('status', 'confirmed')
+                ->orWhere(fn ($drafts) => $drafts->where('status', 'recorded')->whereHas('evidence', fn ($evidence) => $evidence->published())))
+                ->with(['evidence' => fn ($query) => $query->published()->orderBy('id')])
+                ->orderBy('id')
+                ->get();
+            $purchases->where('status', 'confirmed')->load('items.orderItem');
+            $payload['purchases'] = $purchases->map(function ($purchase) use ($shipping) {
+                $result = [
+                    ...$purchase->only(['id', 'platform', 'status']),
+                    'evidence' => $purchase->evidence->map(fn ($row) => [
+                        ...$row->only(['id', 'evidence_type', 'published_at', 'created_at']),
+                        'is_demo' => $row->isDemoCopy(),
+                    ]),
+                ];
+                if ($purchase->status === 'recorded') {
+                    return $result;
+                }
+                return [
+                    ...$result,
+                    ...$purchase->only(['external_order_code', 'shop_name',
+                        'china_shipping_status', 'china_shipping_cny', 'china_shipping_vnd', 'china_shipping_rate', 'china_shipping_refund_cny']),
+                    ...$shipping->purchaseCost($purchase),
+                    'purchased_at' => $purchase->purchased_at?->toIso8601String(),
+                ];
+            });
+        }
 
-        return response()->json(['order' => $this->orderPayload($owned, true)]);
+        return response()->json(['order' => $payload])->header('Cache-Control', 'private, no-store');
     }
 
     public function orderHistory(Request $request, int $order): JsonResponse
@@ -578,6 +626,8 @@ class CustomerPurchaseController extends Controller
                     'name' => Utf8ValueNormalizer::string($manager->name, 'users', (int) $manager->id, 'name')] : null,
                 'payment' => $this->paymentPayload($order),
                 'shipping_address' => $this->shippingAddressPayload($order),
+                'checkout' => ($selection = PurchaseCheckout::present($order->deliveryRequest))
+                    ? $selection + ['editable' => app(PurchaseCheckout::class)->editable($order, $order->deliveryRequest)] : null,
             ];
         }
 
@@ -613,6 +663,18 @@ class CustomerPurchaseController extends Controller
     private function historyPayload(Order $order): array
     {
         $events = collect([['type' => 'created', 'status' => 'pending', 'occurred_at' => $order->created_at?->toISOString()]]);
+        if ($order->deliveryRequest?->checkout_selection) {
+            $changes = AuditLog::query()->where('entity_type', 'DeliveryRequest')->where('entity_id', $order->deliveryRequest->id)
+                ->where('action', 'purchase_checkout_updated')->orderBy('id')->get();
+            foreach ($changes as $change) {
+                $events->push(['type' => 'purchase_checkout_updated', 'status' => $order->status, 'occurred_at' => $change->created_at?->toISOString()]);
+            }
+            $notices = AuditLog::query()->where('entity_type', 'Order')->where('entity_id', $order->id)
+                ->where('action', 'request_pickup_warehouse_confirmation')->orderBy('id')->get();
+            foreach ($notices as $notice) {
+                $events->push(['type' => 'request_pickup_warehouse_confirmation', 'status' => $order->status, 'occurred_at' => $notice->created_at?->toISOString()]);
+            }
+        }
         if ($order->updated_at && ! $order->updated_at->equalTo($order->created_at)) {
             $events->push(['type' => 'order_updated', 'status' => Utf8ValueNormalizer::string($order->status, 'orders', (int) $order->id, 'status'), 'occurred_at' => $order->updated_at->toISOString()]);
         }

@@ -29,6 +29,10 @@ type Customer {
 }
 
 type VipTier {
+  cod_enabled: Boolean
+  cod_total_limit_vnd: Int
+  cod_shipment_limit_vnd: Int
+  cod_effective_at: DateTime
   id: ID!
   code: String!
   name: String!
@@ -41,6 +45,20 @@ type VipTier {
   is_active: Boolean!
   customers_count: Int!
   updated_at: DateTime
+}
+
+input VipCodTierInput {
+  cod_enabled: Boolean!
+  cod_total_limit_vnd: Int!
+  cod_shipment_limit_vnd: Int!
+  cod_effective_at: DateTime
+}
+
+extend type Mutation {
+  updateVipCodTier(id: ID!, input: VipCodTierInput!): VipTier!
+    @guard(with: ["api"])
+    @permission(requires: "vip_policies.manage")
+    @field(resolver: "App\\GraphQL\\Resolvers\\VipPolicyResolver@updateCodTier")
 }
 
 type CustomerVipHistory {

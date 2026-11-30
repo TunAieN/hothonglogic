@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { ManagementFilterPanel } from "../../shared/components/ManagementFilterPanel";
+import { countAppliedFilters } from "../../shared/components/filter-count";
 import dayjs, { type Dayjs } from "dayjs";
 import {
   Button, Card, DatePicker, Dropdown, Empty, Input, Modal, Pagination, Select, Skeleton, Space, Table, Tooltip,
@@ -166,8 +168,6 @@ export const ShippingTaskListPage = () => {
     <div className="shipping-page__header">
       <div><Typography.Title level={2} className="shipping-page__title">Danh sách nhiệm vụ xuất hàng</Typography.Title><span className="shipping-page__subtitle">Quản lý và theo dõi các nhiệm vụ xuất hàng đã được tạo</span></div>
       <div className="shipping-page__actions">
-        <Input className="shipping-page__search" prefix={<SearchOutlined />} value={keyword} placeholder="Tìm mã nhiệm vụ, phiếu xuất, nhân viên..." allowClear onChange={(event) => setKeyword(event.target.value)} onPressEnter={applyFilters} />
-        <Button icon={<FilterOutlined />} onClick={applyFilters}>Bộ lọc</Button>
         <Button type="primary" icon={<PlusOutlined />} onClick={() => navigate("/shipping/queue")}>Tạo nhiệm vụ xuất hàng</Button>
       </div>
     </div>
@@ -180,7 +180,12 @@ export const ShippingTaskListPage = () => {
       <TaskStat icon={<CloseCircleOutlined />} label="Đã hủy" value={data.stats.cancelled} total={total} tone="red" />
     </div>
 
-    <Card className="shipping-panel shipping-task-filter" styles={{ body: { padding: 14 } }}>
+    <ManagementFilterPanel cardProps={{ className: "shipping-task-filter", styles: { body: { padding: 14 } } }}
+      activeFilterCount={countAppliedFilters(filters.search, filters.status, filters.carrier_code, filters.delivery_staff_id, filters.date_from || filters.date_to)}>
+      <Space wrap style={{ marginBottom: 12 }}>
+        <Input className="shipping-page__search" prefix={<SearchOutlined />} value={keyword} placeholder="Tìm mã nhiệm vụ, phiếu xuất, nhân viên..." allowClear onChange={(event) => setKeyword(event.target.value)} onPressEnter={applyFilters} />
+        <Button icon={<FilterOutlined />} onClick={applyFilters}>Bộ lọc</Button>
+      </Space>
       <div className="shipping-task-filter__grid">
         <DatePicker.RangePicker value={dateRange} format="DD/MM/YYYY" placeholder={["Từ ngày", "Đến ngày"]} onChange={(value) => setDateRange(value)} />
         <Select allowClear value={status} placeholder="Tất cả trạng thái" options={statusOptions} onChange={setStatus} />
@@ -188,7 +193,7 @@ export const ShippingTaskListPage = () => {
         <Select allowClear showSearch optionFilterProp="label" value={staff} placeholder="Tất cả nhân viên" options={options.deliveryStaff.map((item) => ({ value: item.id, label: item.name }))} onChange={setStaff} />
         <Space><Button type="primary" icon={<FilterOutlined />} onClick={applyFilters}>Áp dụng</Button><Button icon={<ReloadOutlined />} loading={loading} onClick={resetFilters}>Làm mới</Button></Space>
       </div>
-    </Card>
+    </ManagementFilterPanel>
 
     <Card className="shipping-panel shipping-task-table-card" styles={{ body: { padding: 0 } }}>
       <Table<ShippingTask>
@@ -283,8 +288,6 @@ export const ExportSlipListPage = () => {
     <div className="shipping-page__header">
       <div><Typography.Title level={2} className="shipping-page__title">Phiếu xuất hàng</Typography.Title><span className="shipping-page__subtitle">Quản lý và theo dõi các phiếu xuất hàng</span></div>
       <div className="shipping-page__actions">
-        <Input className="shipping-page__search" prefix={<SearchOutlined />} value={keyword} placeholder="Tìm mã phiếu, nhiệm vụ, nhân viên..." allowClear onChange={(event) => setKeyword(event.target.value)} onPressEnter={applyFilters} />
-        <Button icon={<FilterOutlined />} onClick={applyFilters}>Bộ lọc</Button>
         <Button type="primary" icon={<PlusOutlined />} onClick={() => navigate("/shipping/queue")}>Tạo nhiệm vụ xuất hàng</Button>
       </div>
     </div>
@@ -294,7 +297,12 @@ export const ExportSlipListPage = () => {
       <TaskStat loading={loading} icon={<ColumnHeightOutlined />} label="Tổng khối lượng" value={data.stats.total_weight} total={data.stats.total_slips} tone="purple" unit="kg" formattedValue={new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 }).format(data.stats.total_weight)} />
       <TaskStat loading={loading} icon={<DollarCircleOutlined />} label="Tổng giá trị" value={data.stats.total_value} total={data.stats.total_slips} tone="orange" unit="VND" formattedValue={new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 }).format(data.stats.total_value)} />
     </div>
-    <Card className="shipping-panel shipping-task-filter" styles={{ body: { padding: 14 } }}>
+    <ManagementFilterPanel cardProps={{ className: "shipping-task-filter", styles: { body: { padding: 14 } } }}
+      activeFilterCount={countAppliedFilters(filters.search, filters.status, filters.carrier_code, filters.delivery_staff_id, filters.date_from || filters.date_to)}>
+      <Space wrap style={{ marginBottom: 12 }}>
+        <Input className="shipping-page__search" prefix={<SearchOutlined />} value={keyword} placeholder="Tìm mã phiếu, nhiệm vụ, nhân viên..." allowClear onChange={(event) => setKeyword(event.target.value)} onPressEnter={applyFilters} />
+        <Button icon={<FilterOutlined />} onClick={applyFilters}>Bộ lọc</Button>
+      </Space>
       <div className="shipping-task-filter__grid">
         <DatePicker.RangePicker value={dateRange} format="DD/MM/YYYY" placeholder={["Từ ngày", "Đến ngày"]} onChange={(value) => setDateRange(value)} />
         <Select allowClear value={status} placeholder="Tất cả trạng thái" options={statusOptions} onChange={setStatus} />
@@ -302,7 +310,7 @@ export const ExportSlipListPage = () => {
         <Select allowClear showSearch optionFilterProp="label" value={staff} placeholder="Tất cả nhân viên" options={options.deliveryStaff.map((item) => ({ value: item.id, label: item.name }))} onChange={setStaff} />
         <Space><Button type="primary" icon={<FilterOutlined />} onClick={applyFilters}>Áp dụng</Button><Button icon={<ReloadOutlined />} loading={loading} onClick={resetFilters}>Làm mới</Button></Space>
       </div>
-    </Card>
+    </ManagementFilterPanel>
     <Card className="shipping-panel shipping-task-table-card" styles={{ body: { padding: 0 } }}>
       <Table<ExportSlip> rowKey="id" className="shipping-table shipping-task-table" columns={columns} dataSource={data.data} loading={loading} pagination={false} scroll={{ x: 1490 }}
         rowSelection={{ selectedRowKeys: selectedKeys, onChange: setSelectedKeys }}

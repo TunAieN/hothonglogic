@@ -1,0 +1,173 @@
+enum CollectionMethod {
+  cod
+  deposit_cod
+  postpaid
+  pickup
+}
+
+enum CollectionDecision {
+  approve
+  reject
+  revoke
+}
+
+enum CollectionDeliveryException {
+  failure
+  return
+}
+
+type PaymentCollectionAuthorization {
+  vip_cod_approval: VipCodAssessment
+  vip_cod_released_at: String
+  method: CollectionMethod!
+  status: String!
+  requested_vnd: Float!
+  approved_vnd: Float
+  approved_by: ID
+  approved_at: String
+  decision_reason: String
+  approval_expires_at: String
+  approval_expired: Boolean!
+  shipping_task_id: ID
+  handed_over_at: String
+  delivered_at: String
+  failed_at: String
+  returned_at: String
+  receipt_confirmed_at: String
+  due_at: String
+  overdue: Boolean!
+}
+
+type PaymentCollectionView {
+  vip_cod: VipCodAssessment
+  voucher_id: ID!
+  voucher_code: String!
+  customer_name: String
+  payment_status: String!
+  remaining_vnd: Float!
+  available_methods: [CollectionMethod!]!
+  authorization: PaymentCollectionAuthorization
+  can_request: Boolean!
+  can_decide: Boolean!
+  can_handover: Boolean!
+  can_report_failure: Boolean!
+  can_receive_return: Boolean!
+  features_enabled: Boolean!
+  dispatch_readiness: String!
+  checkout_method: String
+  can_recheck_checkout: Boolean!
+  cod_block_reason: String
+  cod_block_reasons: [String!]!
+  history: [PaymentCollectionHistoryEvent!]!
+  policy: CustomerCollectionPolicy
+}
+
+type PaymentCollectionHistoryEvent {
+  id: ID!
+  action: String!
+  time: String
+  actor: String
+}
+
+type CustomerCollectionPolicyView {
+  vip_cod_exception_history: [VipCodExceptionEvent!]!
+  vip_cod: VipCodAssessment
+  vip_cod_policy_installed: Boolean!
+  vip_cod_carrier_limit_vnd: Int!
+  installed: Boolean!
+  cod_available: Boolean!
+  cod_checkout_reason: String
+  cod_limit_vnd: Float!
+  cod_customer_active: Boolean!
+  postpaid_enabled: Boolean!
+  policy: CustomerCollectionPolicy
+}
+
+type VipCodExceptionEvent {
+  id: ID!
+  actor_id: ID
+  at: DateTime
+  limit_vnd: Int
+  reason: String
+}
+
+type CustomerCollectionPolicy {
+  cod_exception_vnd: Int
+  cod_exception_until: DateTime
+  cod_allowed: Boolean!
+  credit_limit_vnd: Float!
+  payment_term_days: Int!
+}
+
+type VipCodAssessment {
+  tier: String
+  tier_limit_vnd: Int
+  tier_shipment_limit_vnd: Int
+  limit_vnd: Int!
+  shipment_limit_vnd: Int!
+  exposure_vnd: Float!
+  available_vnd: Int!
+  max_cod_vnd: Int!
+  required_prepayment_vnd: Float!
+  reason: String
+}
+
+type PaymentCollectionReview {
+  voucher_id: ID!
+  voucher_code: String!
+  customer_name: String
+  remaining_vnd: Float!
+  method: CollectionMethod!
+  status: String!
+  due_at: String
+}
+
+type PaymentCollectionReviewPage {
+  enabled: Boolean!
+  rows: [PaymentCollectionReview!]!
+  total: Int!
+}
+
+extend type Query {
+  customerCollectionPolicy(customer_id: ID!): CustomerCollectionPolicyView!
+    @guard(with: ["api"])
+    @permission(requires: "payment_collection.manage_credit")
+    @field(resolver: "App\\GraphQL\\Resolvers\\PaymentCollectionResolver@customerPolicy")
+  paymentCollectionReviews(page: Int, method: CollectionMethod, status: String, overdue: Boolean): PaymentCollectionReviewPage!
+    @guard(with: ["api"])
+    @permission(requires: "payment_vouchers.read")
+    @field(resolver: "App\\GraphQL\\Resolvers\\PaymentCollectionResolver@reviews")
+  paymentCollection(voucher_id: ID!): PaymentCollectionView!
+    @guard(with: ["api"])
+    @permission(requires: "payment_vouchers.read")
+    @field(resolver: "App\\GraphQL\\Resolvers\\PaymentCollectionResolver@show")
+}
+
+extend type Mutation {
+  setCustomerVipCodException(customer_id: ID!, limit_vnd: Int, until: DateTime, reason: String!): Boolean!
+    @guard(with: ["api"])
+    @permission(requires: "payment_collection.manage_credit")
+    @field(resolver: "App\\GraphQL\\Resolvers\\PaymentCollectionResolver@setVipCodException")
+  requestPaymentCollection(voucher_id: ID!, method: CollectionMethod!): PaymentCollectionView!
+    @guard(with: ["api"])
+    @permission(requires: "payment_collection.request")
+    @field(resolver: "App\\GraphQL\\Resolvers\\PaymentCollectionResolver@request")
+  decidePaymentCollection(voucher_id: ID!, action: CollectionDecision!, reason: String!): PaymentCollectionView!
+    @guard(with: ["api"])
+    @field(resolver: "App\\GraphQL\\Resolvers\\PaymentCollectionResolver@decide")
+  recheckCheckoutCod(voucher_id: ID!): PaymentCollectionView!
+    @guard(with: ["api"])
+    @permission(requires: "payment_collection.approve_cod")
+    @field(resolver: "App\\GraphQL\\Resolvers\\PaymentCollectionResolver@recheckCheckoutCod")
+  setCustomerCollectionPolicy(customer_id: ID!, cod_allowed: Boolean!, credit_limit_vnd: Float!, payment_term_days: Int!): Boolean!
+    @guard(with: ["api"])
+    @permission(requires: "payment_collection.manage_credit")
+    @field(resolver: "App\\GraphQL\\Resolvers\\PaymentCollectionResolver@policy")
+  handoverCollectionPickup(voucher_id: ID!, code: String!, recipient: String!, evidence: String!): PaymentCollectionView!
+    @guard(with: ["api"])
+    @permission(requires: "payment_collection.handover_pickup")
+    @field(resolver: "App\\GraphQL\\Resolvers\\PaymentCollectionResolver@pickup")
+  recordCollectionDeliveryException(voucher_id: ID!, action: CollectionDeliveryException!, evidence: String!): PaymentCollectionView!
+    @guard(with: ["api"])
+    @field(resolver: "App\\GraphQL\\Resolvers\\PaymentCollectionResolver@exception")
+}

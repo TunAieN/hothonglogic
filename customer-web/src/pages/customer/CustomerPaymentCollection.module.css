@@ -1,0 +1,130 @@
+.collection {
+  display: grid;
+  gap: 14px;
+  margin-block: 14px;
+}
+
+.delivery,
+.request,
+.confirmation {
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid var(--portal-primary-border);
+  border-radius: 12px;
+  background: var(--color-primary-soft);
+}
+
+.collection h3,
+.collection p,
+.request dl,
+.request dd {
+  margin: 0;
+}
+
+.delivery small,
+.option small,
+.timeline time,
+.request dt {
+  color: var(--color-text-muted);
+}
+
+.request header,
+.request dl > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.request dl {
+  display: grid;
+  gap: 7px;
+}
+
+.request dd {
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+
+.status {
+  border-radius: 999px;
+  padding: 4px 9px;
+  color: var(--color-primary);
+  background: #fff;
+}
+
+.methods {
+  display: grid;
+  min-inline-size: 0;
+  gap: 9px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.methods legend {
+  padding: 0 0 9px;
+  font-weight: 700;
+}
+
+.option {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: start;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.option:has(input:checked) {
+  border-color: var(--color-primary);
+  background: var(--color-primary-soft);
+}
+
+.option input {
+  accent-color: var(--color-primary);
+}
+
+.option span {
+  display: grid;
+  gap: 4px;
+}
+
+.option b {
+  text-align: end;
+  white-space: nowrap;
+}
+
+.methods button {
+  justify-self: start;
+}
+
+.timeline {
+  display: grid;
+  gap: 8px;
+  margin: 4px 0 0;
+  padding-inline-start: 20px;
+}
+
+.timeline time {
+  display: block;
+  font-size: 0.85em;
+}
+
+.error {
+  color: var(--color-danger, #b42318);
+}
+
+@media (max-width: 500px) {
+  .option {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .option b {
+    grid-column: 2;
+    text-align: start;
+  }
+}

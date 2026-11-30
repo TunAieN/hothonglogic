@@ -1,49 +1,31 @@
 import { useRef, useState } from "react";
-import { Alert, Button, Checkbox, Col, DatePicker, Descriptions, Form, Input, InputNumber, Modal, Row, Select, Space, Spin, Steps, Typography } from "antd";
-import { SendOutlined } from "@ant-design/icons";
+import { Alert, Button, Checkbox, Col, DatePicker, Form, Input, InputNumber, Modal, Row, Select, Space, Spin, Steps, Tag, Typography } from "antd";
+import {
+  AuditOutlined, CheckOutlined, CheckSquareFilled, ClockCircleOutlined, EditOutlined, HomeOutlined,
+  InboxOutlined, LockOutlined, ProfileOutlined, SafetyCertificateOutlined, SendOutlined, TagOutlined, TruckOutlined,
+} from "@ant-design/icons";
 import dayjs, { type Dayjs } from "dayjs";
 import type { CnPackage } from "../../shared/types";
 import { BatchFacts, BatchHeading, BatchPackageItems, BatchPackagesTable, BatchReviewAlerts } from "./BatchWorkspaceParts";
-import type { BatchDispatchReview, BatchViewModel } from "./types";
+import type { BatchDispatchReview, BatchViewModel, DispatchFields } from "./types";
+import { saveDispatchProgress } from "./dispatchProgress";
 import { useBatchWorkspace } from "./useBatchWorkspace";
 import "./batch-workspace.css";
 
-type Shipping = "fast" | "normal";
-type Packaging = "bag" | "carton" | "cardboard" | "wood";
+export type DispatchBatchInput = { progress_revision: number };
 
-export type DispatchBatchInput = {
-  reviewed_package_ids: string[];
-  review_version: string;
-  review_confirmed: boolean;
-  destination_warehouse_id: string;
-  shipping_type: Shipping;
-  packaging_type: Packaging;
-  transport_container_count: number;
-  actual_batch_weight: number;
-  package_material_weight: number;
-  actual_length: number;
-  actual_width: number;
-  actual_height: number;
-  carrier_name: string;
-  transport_code?: string;
-  route_name?: string;
-  vehicle_plate?: string;
-  driver_name?: string;
-  driver_phone?: string;
-  freight_cost?: number;
-  departed_at: string;
-  expected_arrival_at: string;
-  dispatch_note?: string;
+type Values = Omit<DispatchFields, "departed_at" | "expected_arrival_at"> & {
+  departedAt?: Dayjs; expectedArrivalAt?: Dayjs;
+  reviewedList?: boolean; reviewedIssues?: boolean; reviewedRoute?: boolean;
 };
 
-type Values = Pick<DispatchBatchInput, "destination_warehouse_id" | "shipping_type" | "packaging_type" | "transport_container_count"
-  | "actual_batch_weight" | "package_material_weight" | "actual_length" | "actual_width" | "actual_height" | "carrier_name"
-  | "transport_code" | "route_name" | "vehicle_plate" | "driver_name" | "driver_phone" | "freight_cost" | "dispatch_note"> & {
-  departedAt: Dayjs; expectedArrivalAt: Dayjs; reviewedList: boolean; reviewedIssues: boolean; reviewedRoute: boolean;
+type Props = {
+  batch: BatchViewModel; loading?: boolean; canDispatch: boolean;
+  onCancel: () => void; onSubmit: (input: DispatchBatchInput) => Promise<void>;
 };
-
-type Props = { batch: BatchViewModel; loading?: boolean; onCancel: () => void; onSubmit: (input: DispatchBatchInput) => Promise<void> };
-const toUtc = (value: Dayjs) => value.toISOString().slice(0, 19).replace("T", " ");
+const toUtc = (value?: Dayjs) => value?.isValid() ? value.toISOString().slice(0, 19).replace("T", " ") : null;
+const fromUtc = (value?: string | null) => value ? dayjs(value.replace(" ", "T") + "Z") : undefined;
+const stepTitles = ["Kiểm tra lô", "Đóng gói", "Vận chuyển", "Bàn giao"];
 const packaging = [{ value: "bag", label: "Bao tải" }, { value: "carton", label: "Thùng carton" },
   { value: "cardboard", label: "Nẹp bìa" }, { value: "wood", label: "Đóng gỗ" }];
 const shipping = [{ value: "normal", label: "Thường" }, { value: "fast", label: "Nhanh" }];
@@ -69,29 +51,33 @@ const checks = [
   { name: "reviewedRoute", label: "Thông tin kho nhận và vận chuyển đã chính xác." },
 ] as const;
 
-export function DispatchBatchModal({ batch: summary, loading, onCancel, onSubmit }: Props) {
+export function DispatchBatchModal({ batch: summary, loading, canDispatch, onCancel, onSubmit }: Props) {
   const workspace = useBatchWorkspace(summary.id);
-  if (workspace.batch && workspace.review) return <DispatchBatchWizard batch={workspace.batch} review={workspace.review}
-    loading={loading} onCancel={onCancel} onSubmit={onSubmit} onReload={workspace.reload} />;
+  if (workspace.batch?.status === "pending" && workspace.review) return <DispatchBatchWizard batch={workspace.batch} review={workspace.review}
+    loading={loading} canDispatch={canDispatch} onCancel={onCancel} onSubmit={onSubmit} onReload={workspace.reload} />;
   return <Modal open centered width="min(94vw, 1120px)" rootClassName="cn-batch-workspace" onCancel={onCancel}
     title={<BatchHeading title={`Xuất kho Trung Quốc — ${summary.batchCode}`} code={summary.batchCode} dispatch />}
     footer={<Button onClick={onCancel}>Đóng</Button>}>
     {workspace.loading && <div className="cn-workspace-loading"><Spin /></div>}
-    {workspace.error && <Alert showIcon type="error" message="Không thể tải dữ liệu rà soát lô."
+    {workspace.batch && workspace.batch.status !== "pending" && <Alert showIcon type="info" message="Lô đã rời trạng thái chờ xuất. Tiến độ được khóa." />}
+    {workspace.error && <Alert showIcon type="error" message="Không thể tải dữ liệu rà soát lô." description={workspace.error}
       action={<Button onClick={workspace.reload} size="small">Tải lại</Button>} />}
   </Modal>;
 }
 
-function DispatchBatchWizard({ batch, review, loading, onCancel, onSubmit, onReload }: Props & {
+function DispatchBatchWizard({ batch, review, loading, canDispatch, onCancel, onSubmit, onReload }: Props & {
   review: BatchDispatchReview; onReload: () => void;
 }) {
   const [form] = Form.useForm<Values>();
-  const [step, setStep] = useState(0);
+  const [progress, setProgress] = useState(review.progress);
+  const [step, setStep] = useState(review.progress?.completed_through ?? 0);
+  const [dirty, setDirty] = useState(false);
+  const [closeWarning, setCloseWarning] = useState(false);
   const [inspected, setInspected] = useState<CnPackage>();
-  const [reviewed, setReviewed] = useState<string[]>([]);
+  const [reviewed, setReviewed] = useState<string[]>(review.progress?.reviewed_package_ids ?? []);
   const [error, setError] = useState<string>();
   const lock = useRef(false);
-  const [saving, setSaving] = useState(false);
+  const [actionInFlight, setActionInFlight] = useState<"draft" | "next" | "dispatch">();
   const destinationId = Form.useWatch("destination_warehouse_id", form);
   const carrier = Form.useWatch("carrier_name", form);
   const checkedList = Form.useWatch("reviewedList", form);
@@ -102,64 +88,105 @@ function DispatchBatchWizard({ batch, review, loading, onCancel, onSubmit, onRel
   const blocked = review.issues.length > 0 || review.packages.some(({ issues }) => issues.length > 0);
   const reviewedAll = batch.packages.length > 0 && batch.packages.every(({ id }) => reviewed.includes(id));
   const canContinue = !blocked && reviewedAll && destination && checkedList && checkedIssues && checkedRoute;
+  const handoverCountsConfirmed = reviewedAll && Boolean(checkedList);
+  const handoverDestinationConfirmed = Boolean(destination && checkedRoute);
+  const handoverReviewed = handoverCountsConfirmed && !blocked && Boolean(checkedIssues);
+  const handoverCount = `${reviewed.length}/${batch.packages.length} kiện`;
   const inspectedReview = review.packages.find(({ id }) => id === inspected?.id);
-  const close = () => { if (!lock.current && !loading) onCancel(); };
-  const working = saving || Boolean(loading);
+  const working = Boolean(actionInFlight || loading);
+  const close = () => {
+    if (lock.current || working) return;
+    if (dirty) setCloseWarning(true);
+    else onCancel();
+  };
 
-  const next = async () => {
-    if (step === 0 && !canContinue) return;
+  const savedFields = review.progress?.fields;
+  const initialValues = savedFields ? {
+    ...Object.fromEntries(Object.entries(savedFields).filter(([, value]) => value !== null)),
+    destination_warehouse_id: review.destinations.find(({ id }) => id === savedFields.destination_warehouse_id)?.id,
+    departedAt: fromUtc(savedFields.departed_at),
+    expectedArrivalAt: fromUtc(savedFields.expected_arrival_at),
+    ...Object.fromEntries(checks.map(({ name }) => [name, review.progress?.review_checks.includes(name)])),
+  } : {
+    destination_warehouse_id: installedDestination?.id, shipping_type: batch.shippingType, packaging_type: batch.packagingType ?? "bag",
+    transport_container_count: batch.transportContainerCount ?? 1, actual_batch_weight: batch.actualBatchWeight,
+    package_material_weight: batch.packageMaterialWeight ?? 0, departedAt: dayjs(),
+    expectedArrivalAt: dayjs().add(batch.shippingType === "fast" ? 3 : 7, "day"),
+  };
+
+  const persist = async (complete: boolean) => {
+    const { departedAt, expectedArrivalAt, reviewedList, reviewedIssues, reviewedRoute, ...fields } = form.getFieldsValue(true);
+    const saved = await saveDispatchProgress(batch.id, {
+      expected_revision: progress?.revision ?? 0, review_version: review.version, step: step + 1, complete,
+      reviewed_package_ids: reviewed, review_checks: checks.filter(({ name }) => ({ reviewedList, reviewedIssues, reviewedRoute })[name]).map(({ name }) => name),
+      fields: { ...fields, departed_at: toUtc(departedAt), expected_arrival_at: toUtc(expectedArrivalAt) },
+    });
+    setProgress(saved);
+    setDirty(false);
+    return saved;
+  };
+
+  const run = async (action: "draft" | "next" | "dispatch", closeAfter = false) => {
+    if (lock.current || working || (action === "next" && step === 0 && !canContinue)) return;
+    if (action === "dispatch" && (!canDispatch || progress?.completed_through !== 3)) return;
+    lock.current = true;
+    setActionInFlight(action);
     setError(undefined);
     try {
-      if (step === 1) await form.validateFields(["packaging_type", ...packingNumbers.map(({ name }) => name)]);
-      if (step === 2) {
+      if (action === "next" && step === 1) await form.validateFields(["packaging_type", ...packingNumbers.map(({ name }) => name)]);
+      if (action === "next" && step === 2) {
         const values = await form.validateFields(["shipping_type", "carrier_name", "departedAt", "expectedArrivalAt"]);
-        if (!values.expectedArrivalAt.isAfter(values.departedAt)) {
+        if (values.expectedArrivalAt && !values.expectedArrivalAt.isAfter(values.departedAt)) {
           form.setFields([{ name: "expectedArrivalAt", errors: ["Ngày đến dự kiến phải sau thời gian xuất kho."] }]);
           return;
         }
       }
-      setStep((value) => Math.min(value + 1, 3));
-    } catch {
-      setError("Vui lòng kiểm tra các trường của bước này.");
-    }
-  };
-
-  const submit = async () => {
-    if (lock.current || working || !canContinue) return;
-    lock.current = true;
-    setSaving(true);
-    setError(undefined);
-    try {
-      const { departedAt, expectedArrivalAt, reviewedList, reviewedIssues, reviewedRoute, ...values } = await form.validateFields();
-      if (!reviewedList || !reviewedIssues || !reviewedRoute) return;
-      await onSubmit({ ...values, carrier_name: values.carrier_name.trim(), package_material_weight: values.package_material_weight ?? 0, review_confirmed: true,
-        reviewed_package_ids: reviewed, review_version: review.version, departed_at: toUtc(departedAt), expected_arrival_at: toUtc(expectedArrivalAt) });
+      const saved = action === "dispatch" && !dirty ? progress : await persist(action === "next");
+      if (action === "dispatch" && saved?.completed_through === 3) await onSubmit({ progress_revision: saved.revision });
+      if (action === "next" && saved && saved.completed_through >= step + 1) setStep(step + 1);
+      if (closeAfter) onCancel();
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "Vui lòng kiểm tra dữ liệu trước khi xác nhận xuất.");
+      setError(failure instanceof Error ? failure.message : "Vui lòng kiểm tra các trường của bước này.");
     } finally {
       lock.current = false;
-      setSaving(false);
+      setActionInFlight(undefined);
     }
   };
 
   return <Modal open centered maskClosable={false} width="min(94vw, 1120px)" rootClassName="cn-batch-workspace"
     title={<BatchHeading title={`Xuất kho Trung Quốc — ${batch.batchCode}`} code={batch.batchCode} dispatch />} onCancel={close}
-    footer={<div className="cn-workspace-footer">
-      <Button disabled={working} onClick={close}>Hủy</Button>
+    footer={closeWarning ? <Alert type="warning" showIcon className="cn-workspace-close-warning" message="Bạn muốn lưu thay đổi trước khi đóng?"
+      description={<Space wrap>
+        <Button disabled={working} onClick={() => setCloseWarning(false)}>Tiếp tục chỉnh sửa</Button>
+        <Button type="primary" loading={working} onClick={() => void run("draft", true)}>Lưu và đóng</Button>
+        <Button disabled={working} danger onClick={onCancel}>Bỏ thay đổi chưa lưu</Button>
+      </Space>} /> : <div className={step === 3 ? "cn-workspace-footer cn-handover-footer" : "cn-workspace-footer"}>
+      <Button disabled={working} onClick={close}>Đóng</Button>
       <Space wrap>{step > 0 && <Button disabled={working} onClick={() => { setError(undefined); setStep(step - 1); }}>Quay lại</Button>}
-        {step < 3 ? <Button type="primary" icon={<SendOutlined />} disabled={step === 0 && !canContinue} onClick={() => void next()}>Tiếp tục</Button>
-          : <Button type="primary" icon={<SendOutlined />} loading={working} onClick={() => void submit()}>Xác nhận bàn giao và xuất kho</Button>}
+        <Button loading={actionInFlight === "draft"} disabled={working} onClick={() => void run("draft")}>Lưu tiến độ</Button>
+        {step < 3 ? <Button type="primary" icon={<SendOutlined />} loading={actionInFlight === "next"} disabled={working || (step === 0 && !canContinue)}
+          onClick={() => void run("next")}>Tiếp tục</Button>
+          : canDispatch && <Button className="cn-handover-submit" type="primary" icon={<SendOutlined />} loading={actionInFlight === "dispatch" || loading} disabled={working || progress?.completed_through !== 3}
+            onClick={() => void run("dispatch")}>Xác nhận bàn giao và xuất kho</Button>}
       </Space>
     </div>}>
     <Form<Values> form={form} name="cnDispatch" layout="vertical" disabled={working} className="cn-workspace-step-fields"
-      initialValues={{ destination_warehouse_id: installedDestination?.id, shipping_type: batch.shippingType, packaging_type: batch.packagingType ?? "bag",
-        transport_container_count: batch.transportContainerCount ?? 1, actual_batch_weight: batch.actualBatchWeight,
-        package_material_weight: batch.packageMaterialWeight ?? 0, departedAt: dayjs(),
-        expectedArrivalAt: dayjs().add(batch.shippingType === "fast" ? 3 : 7, "day") }}>
+      initialValues={initialValues} onValuesChange={() => setDirty(true)}>
       <div className="cn-workspace-stack" style={{ marginBottom: 14 }}>
-        <Steps current={step} size="small" items={["Kiểm tra lô", "Đóng gói", "Vận chuyển", "Bàn giao"].map((title) => ({ title }))} />
+        <Steps current={step} size="small" items={stepTitles.map((title, index) => ({
+          title, status: index < (progress?.completed_through ?? 0) ? "finish" : index === step ? "process" : "wait",
+          description: index < (progress?.completed_through ?? 0) ? "Đã hoàn thành"
+            : progress?.needs_review && index < 2 ? "Cần kiểm tra lại"
+              : progress?.last_step === index + 1 ? "Đã lưu nháp" : index === step ? "Đang thực hiện" : "Chưa thực hiện",
+        }))} />
+        {progress && <Typography.Text type="secondary">
+          {progress.completed_through}/4 bước hoàn thành · Đã lưu tiến độ lúc {fromUtc(progress.saved_at)?.format("DD/MM/YYYY HH:mm")}
+        </Typography.Text>}
+        {progress?.needs_review && <Alert showIcon type="warning" message="Dữ liệu lô đã thay đổi. Hãy kiểm tra lại từ bước đầu." />}
         <BatchFacts batch={batch} />
-        {error && <Alert showIcon type="error" message={error} action={<Button size="small" disabled={working} onClick={onReload}>Tải lại lô</Button>} />}
+        {error && <Alert showIcon type="error" message={error} action={<Button size="small" disabled={working} onClick={onReload}>
+          {dirty ? "Bỏ sửa và tải lại" : "Tải lại tiến độ"}
+        </Button>} />}
       </div>
       <div className={step === 0 ? "cn-workspace-stack" : undefined} hidden={step !== 0}>
         <Typography.Title level={4}>Kiểm tra trước khi xuất kho</Typography.Title>
@@ -172,6 +199,7 @@ function DispatchBatchWizard({ batch, review, loading, onCancel, onSubmit, onRel
         {inspected && <BatchPackageItems pkg={inspected} warnings={inspectedReview?.warnings ?? []} onClose={() => setInspected(undefined)}
           onReview={inspectedReview?.issues.length === 0 ? () => {
             setReviewed((ids) => ids.includes(inspected.id) ? ids : [...ids, inspected.id]);
+            setDirty(true);
             setInspected(undefined);
           } : undefined} />}
         <Form.Item label="Kho nhận Việt Nam" name="destination_warehouse_id" rules={[{ required: true, message: "Vui lòng chọn kho nhận." }]}
@@ -217,16 +245,64 @@ function DispatchBatchWizard({ batch, review, loading, onCancel, onSubmit, onRel
           </Form.Item></Col>
         </Row>
       </section>
-      <section className={step === 3 ? "cn-workspace-panel cn-workspace-stack" : undefined} hidden={step !== 3}>
-        <Typography.Title level={4}>Xác nhận bàn giao</Typography.Title>
-        <Alert type="warning" showIcon message="Xác nhận bàn giao sẽ khóa danh sách kiện và chuyển lô sang Đang vận chuyển." />
-        <Descriptions bordered column={{ xs: 1, sm: 2 }} size="small">
-          <Descriptions.Item label="Mã lô">{batch.batchCode}</Descriptions.Item>
-          <Descriptions.Item label="Đã rà soát">{reviewed.length}/{batch.packages.length} kiện</Descriptions.Item>
-          <Descriptions.Item label="Kho nhận">{destination?.name}</Descriptions.Item>
-          <Descriptions.Item label="Đơn vị vận chuyển">{carrier}</Descriptions.Item>
-        </Descriptions>
-        <Form.Item label="Ghi chú bàn giao" name="dispatch_note"><Input.TextArea rows={3} /></Form.Item>
+      <section className={step === 3 ? "cn-workspace-panel cn-workspace-stack cn-handover" : undefined} hidden={step !== 3} aria-labelledby="cn-handover-title">
+        <div className="cn-handover-heading">
+          <span aria-hidden className="cn-handover-heading-icon"><InboxOutlined /></span>
+          <div>
+            <Typography.Title level={4} id="cn-handover-title">Xác nhận bàn giao</Typography.Title>
+            <p>Hoàn tất xác nhận bàn giao để xuất kho và chuyển lô sang giai đoạn vận chuyển.</p>
+          </div>
+        </div>
+        <Alert className="cn-handover-warning" type="warning" showIcon
+          message="Xác nhận bàn giao sẽ khóa danh sách kiện và chuyển lô sang Đang vận chuyển." />
+        {!canDispatch && <Alert showIcon type="info" message="Cần người có quyền xuất lô để xác nhận bàn giao." />}
+        <div className="cn-handover-grid">
+          <div className="cn-handover-card">
+            <Typography.Title level={5} className="cn-handover-card-heading"><ProfileOutlined /> Thông tin lô xuất kho</Typography.Title>
+            <dl className="cn-handover-facts">
+              {[
+                { label: "Mã lô", icon: <TagOutlined />, value: batch.batchCode },
+                {
+                  label: "Trạng thái kiểm", icon: <SafetyCertificateOutlined />,
+                  value: handoverReviewed
+                    ? <Tag color="success" icon={<CheckOutlined />}>Đã rà soát</Tag>
+                    : <Tag color="warning" icon={<ClockCircleOutlined />}>Chưa rà soát đủ</Tag>,
+                },
+                { label: "Số lượng kiện", icon: <InboxOutlined />, value: handoverCount },
+                { label: "Kho nhận", icon: <HomeOutlined />, value: destination?.name ?? "Chưa chọn" },
+                { label: "Đơn vị vận chuyển", icon: <TruckOutlined />, value: carrier?.trim() || "Chưa nhập" },
+              ].map(({ label, icon, value }) => (
+                <div key={label}>
+                  <dt><span aria-hidden>{icon}</span>{label}</dt>
+                  <dd>{value}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+          <div className="cn-handover-side">
+            <div className="cn-handover-card cn-handover-checks">
+              <Typography.Title level={5} className="cn-handover-card-heading"><AuditOutlined /> Xác nhận trước khi bàn giao</Typography.Title>
+              <ul>
+                <li>
+                  {handoverCountsConfirmed ? <CheckSquareFilled aria-hidden /> : <ClockCircleOutlined aria-hidden />}
+                  <span>{handoverCountsConfirmed ? "Đã đối soát số kiện" : "Chưa đối soát đủ số kiện"} ({handoverCount})</span>
+                </li>
+                <li>
+                  {handoverDestinationConfirmed ? <CheckSquareFilled aria-hidden /> : <ClockCircleOutlined aria-hidden />}
+                  <span>{handoverDestinationConfirmed ? "Đã xác nhận kho nhận" : "Chưa xác nhận kho nhận"}{destination && ` (${destination.name})`}</span>
+                </li>
+                <li><LockOutlined aria-hidden /><span>Danh sách kiện sẽ được khóa sau khi bàn giao.</span></li>
+              </ul>
+            </div>
+            <div className="cn-handover-card cn-handover-note">
+              <Typography.Title level={5} className="cn-handover-card-heading" id="cn-handover-note"><EditOutlined /> Ghi chú bàn giao</Typography.Title>
+              <Form.Item name="dispatch_note">
+                <Input.TextArea rows={3} aria-labelledby="cn-handover-note" placeholder="Nhập ghi chú bàn giao nếu có..."
+                  count={{ max: 4000, show: true, strategy: (value) => Array.from(value).length }} />
+              </Form.Item>
+            </div>
+          </div>
+        </div>
       </section>
     </Form>
   </Modal>;

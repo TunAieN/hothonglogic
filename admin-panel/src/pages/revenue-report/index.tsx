@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { ManagementFilterPanel } from "../../shared/components/ManagementFilterPanel";
+import { countAppliedFilters } from "../../shared/components/filter-count";
 import {
   Alert,
   Button,
@@ -363,6 +365,8 @@ export const RevenueReportPage = () => {
     void loadReport();
   }, [loadReport]);
 
+  const defaultRange = getRangeByPreset("30d");
+  const customRange = !range.every((date, index) => date.isSame(defaultRange[index], "day"));
   const serviceOptions = useMemo(
     () => [
       { label: "Tất cả", value: "all" },
@@ -484,7 +488,8 @@ export const RevenueReportPage = () => {
         </div>
       </div>
 
-      <Card className="revenue-report__filter-card">
+      <ManagementFilterPanel cardProps={{ className: "revenue-report__filter-card" }}
+        activeFilterCount={countAppliedFilters(warehouseId, revenueType, customRange ? range : undefined)}>
         <Select value={warehouseId ?? "all"} options={warehouseOptions} onChange={(value) => setWarehouseId(value === "all" ? null : value)} />
         <Select
           value={rangePreset}
@@ -516,7 +521,7 @@ export const RevenueReportPage = () => {
         >
           Đặt lại
         </Button>
-      </Card>
+      </ManagementFilterPanel>
 
       {error ? (
         <Alert className="revenue-report__error" type="error" showIcon message="Không thể tải báo cáo doanh thu." description={error} action={<Button onClick={loadReport}>Thử lại</Button>} />

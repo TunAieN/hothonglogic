@@ -9,6 +9,7 @@ input ShippingQueueFilterInput {
   date_from: String
   date_to: String
   order_ids: [ID!]
+  dispatch_method: String
 }
 
 input ShippingTaskFilterInput {
@@ -47,9 +48,13 @@ input CreateShippingTaskInput {
   estimated_shipping_fee: Float
   cod_amount: Float
   transport_note: String
+  staging_cargo_description: String
+  ghn_confirmation_key: String
+  company_pays_ghn_difference: Boolean
 }
 
 input ShippingTaskGhnPreviewInput {
+  check_only: Boolean
   order_ids: [ID!]!
   service_id: Int
 }
@@ -81,6 +86,8 @@ type ShippingTaskDeliveryAddress {
 
 type ShippingTaskGhnPreview {
   mode: String!
+  can_create_ghn_order: Boolean!
+  ghn_blocking_reasons: [String!]!
   validation_status: String!
   carrier_code: String!
   carrier_name: String!
@@ -102,7 +109,32 @@ type ShippingTaskGhnPreview {
   fee_difference: Float!
   fee_status: String!
   cod_amount: Float!
-  estimated_delivery_at: DateTime!
+  estimated_delivery_at: DateTime
+}
+
+type ShippingTaskContext {
+  warehouse: ShippingTaskGhnWarehouse
+  warehouse_error: String
+  shop_id: ID
+  payments: [ShippingTaskPaymentContext!]!
+  packages: [ShippingPackage!]!
+  package_count: Int!
+  total_weight: Float!
+}
+
+type ShippingTaskPaymentContext {
+  voucher_code: String!
+  voucher_status: String!
+  method: String
+  status: String!
+  remaining_vnd: Float!
+  approved_cod_vnd: Float
+  paid_vnd: Float!
+  held_cod_vnd: Float
+  reason: String
+  delivery_method: String
+  address: ShippingTaskDeliveryAddress
+  domestic_fee_vnd: Float!
 }
 
 type ShippingPaginatorInfo {
@@ -124,6 +156,13 @@ type ShippingQueueStats {
 type ShippingPackage {
   id: ID!
   tracking_number: String
+  payment_status: String
+  dispatch_method: String
+  remaining_vnd: Float
+  payment_voucher_id: ID
+  cod_held_vnd: Float
+  dispatch_reason: String
+  dispatch_warehouse: String
   order_id: ID
   order_code: String
   customer_name: String
@@ -363,4 +402,36 @@ type ExportSlipStats {
 type CreateShippingTaskPayload {
   task: ShippingTask!
   message: String!
+  ghn_order_code: String
+  ghn_error: String
+  ghn_label: GhnTaskStagingLabel
+}
+
+type ShippingDispatchDraft {
+  id: ID!
+  state: String!
+  task_id: ID
+  client_order_code: String!
+  order_code: String
+  carrier_status: String
+  created_at: String
+  create_fee_vnd: Float
+  soc_fee_vnd: Float
+  fee_difference_vnd: Float
+  cod_vnd: Float
+  weight: Int
+  chargeable_weight_g: Int
+  length: Int
+  width: Int
+  height: Int
+  expected_delivery_at: String
+  error: String
+  input: String!
+  shop_id: ID!
+  pickup_address: String
+  recipient_name: String
+  recipient_phone: String
+  recipient_address: String
+  recipient_district: String
+  recipient_ward: String
 }

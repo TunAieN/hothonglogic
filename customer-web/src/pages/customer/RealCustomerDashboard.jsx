@@ -132,7 +132,7 @@ export default function RealCustomerDashboard({ account, routes }) {
   const attentionCount = countStatuses(statistics, DASHBOARD_STATUS_GROUPS.attention);
   const trendFor = (statuses = null) => analytics?.monthly?.map((entry) => statuses ? countStatuses({ by_status: entry.by_status }, statuses) : Number(entry.order_count || 0));
   const statCards = [
-    ["Tổng đơn mua hộ", statistics?.total, ShoppingBag, "orange", routes.orders, trendFor()],
+    ["Tổng đơn mua hộ", statistics?.total, ShoppingBag, "primary", routes.orders, trendFor()],
     ["Chờ tiếp nhận / xử lý", countStatuses(statistics, DASHBOARD_STATUS_GROUPS.processing), FileClock, "blue", routes.orders, trendFor(DASHBOARD_STATUS_GROUPS.processing)],
     ["Đang mua hàng", countStatuses(statistics, DASHBOARD_STATUS_GROUPS.purchasing), ShoppingCart, "amber", routes.orders, trendFor(DASHBOARD_STATUS_GROUPS.purchasing)],
     ["Đang vận chuyển", countStatuses(statistics, DASHBOARD_STATUS_GROUPS.shipping), Package, "violet", routes.orders, trendFor(DASHBOARD_STATUS_GROUPS.shipping)],

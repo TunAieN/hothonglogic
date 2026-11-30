@@ -5,6 +5,7 @@ namespace App\Services\Customer;
 use App\Models\CnPackage;
 use App\Models\Order;
 use App\Models\OrderTracking;
+use App\Services\Payments\PaymentCollectionService;
 use App\Support\Utf8ValueNormalizer;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -26,13 +27,18 @@ class CustomerLogisticsService
 
     public function packageRelations(): array
     {
-        return [
+        $relations = [
             'warehouse', 'order.items', 'order.shippingTasks',
             'orderTracking.order.shippingTasks', 'orderTracking.trackingItems.orderItem',
             'packageItems.orderItem.order.shippingTasks',
             'currentBatchPackage.batch.vnBatchReceipt.warehouse',
             'vnPackages.receipt.warehouse',
         ];
+        if (app(PaymentCollectionService::class)->installed()) {
+            $relations[] = 'vnPackages.paymentVoucher.collectionAuthorization';
+        }
+
+        return $relations;
     }
 
     public function applyPackageFilters(Builder $query, array $filters): Builder
@@ -120,6 +126,20 @@ class CustomerLogisticsService
                 'domestic_delivery' => $this->domesticDeliveryPayload($order),
                 'timeline' => $this->timeline($package, $tracking, $batchLink, $batch, $vnPackages),
             ];
+            $voucher = $latestVn && $latestVn->relationLoaded('paymentVoucher') ? $latestVn->paymentVoucher : null;
+            $authorization = $voucher && (int) $voucher->customer_id === (int) $order?->customer_id
+                ? $voucher->collectionAuthorization : null;
+            if ($authorization) {
+                $payload['collection'] = [
+                    'method' => $authorization->method,
+                    'approval_status' => $authorization->status,
+                    'delivery_status' => $latestVn->delivery_status,
+                    'payment_status' => $voucher->status,
+                    'remaining_vnd' => $voucher->remaining_amount,
+                    'due_at' => $authorization->due_at?->toIso8601String(),
+                    'ghn_staging' => \App\Models\GhnStagingDispatch::customerSummary($voucher->id),
+                ];
+            }
         }
 
         return $payload;

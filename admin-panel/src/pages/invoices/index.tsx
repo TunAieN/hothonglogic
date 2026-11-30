@@ -1,5 +1,7 @@
 ﻿import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
+import { ManagementFilterPanel } from "../../shared/components/ManagementFilterPanel";
+import { countAppliedFilters } from "../../shared/components/filter-count";
 import dayjs from "dayjs";
 import { Button, Card, DatePicker, Dropdown, Input, Select, Space, Table, Tag, Tooltip, Typography, message } from "antd";
 import type { ColumnsType, TablePaginationConfig } from "antd/es/table";
@@ -277,7 +279,8 @@ export const InvoiceListPage = () => {
         {stats.map((stat) => <InvoiceStatCard stat={stat} key={stat.key} />)}
       </div>
 
-      <Card className="invoice-filter-card">
+      <ManagementFilterPanel cardProps={{ className: "invoice-filter-card" }} activeFilterCount={countAppliedFilters(filters.search,
+        filters.status === "all" ? undefined : filters.status, filters.paymentMethod === "all" ? undefined : filters.paymentMethod, filters.dateRange)}>
         <div className="invoice-filter-grid">
           <Input
             allowClear
@@ -311,7 +314,7 @@ export const InvoiceListPage = () => {
             <Button icon={<ReloadOutlined />} onClick={handleResetFilters} aria-label="Làm mới bộ lọc" />
           </Tooltip>
         </div>
-      </Card>
+      </ManagementFilterPanel>
 
       <Card className="invoice-table-card">
         <Table<Invoice>

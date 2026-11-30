@@ -7,6 +7,7 @@ use App\Models\Customer;
 use App\Models\CustomerAccount;
 use App\Models\Order;
 use App\Models\User;
+use App\Models\VnWarehouse;
 use App\Services\Orders\OrderPricingService;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -247,6 +248,16 @@ class CustomerPurchasePortalTest extends TestCase
             ->assertStatus(423)->assertJsonPath('code', 'BUSINESS_WRITES_LOCKED');
     }
 
+    public function test_cart_with_legacy_payload_is_rejected_at_checkout_before_order_creation(): void
+    {
+        $account = $this->authenticate('legacy-checkout');
+        $payload = $this->payload();
+        unset($payload['delivery_method'], $payload['collection_method'], $payload['vn_warehouse_id'], $payload['warehouse_confirmed']);
+        $this->postJson('/customer-portal/purchase-requests', $payload)
+            ->assertUnprocessable()->assertJsonValidationErrors('customer_address_id');
+        $this->assertDatabaseMissing('orders', ['customer_id' => $account->customer_id]);
+    }
+
     public function test_order_and_items_are_rolled_back_when_pricing_fails_inside_transaction(): void
     {
         $account = $this->authenticate('rollback');
@@ -321,7 +332,11 @@ class CustomerPurchasePortalTest extends TestCase
 
     private function payload(): array
     {
-        return ['idempotency_key' => (string) Str::uuid(), 'note' => 'Kiểm hàng trước khi mua', 'items' => [[
+        $warehouse = VnWarehouse::query()->create(['code' => 'QA-'.Str::upper(Str::random(8)), 'name' => 'Kho nhận QA', 'address' => 'Địa chỉ kiểm thử']);
+        $warehouse->forceFill(['status' => 'active'])->save();
+        return ['idempotency_key' => (string) Str::uuid(), 'note' => 'Kiểm hàng trước khi mua',
+            'delivery_method' => 'pickup_at_warehouse', 'collection_method' => 'prepaid',
+            'vn_warehouse_id' => $warehouse->id, 'warehouse_confirmed' => true, 'items' => [[
             'local_item_id' => 'local-'.Str::uuid(), 'product_url' => 'https://item.taobao.com/item.htm?id=123',
             'platform' => 'Taobao', 'title' => 'Sản phẩm kiểm thử QA', 'main_image' => 'https://img.example.test/product.jpg',
             'sku_id' => 'sku-red-l', 'selected_attributes' => ['Màu' => 'Đỏ', 'Kích thước' => 'L'],

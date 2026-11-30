@@ -1,4 +1,11 @@
 export type ShippingPackage = {
+  payment_status?: string | null;
+  dispatch_method?: string | null;
+  remaining_vnd?: number | null;
+  payment_voucher_id?: string | null;
+  cod_held_vnd?: number | null;
+  dispatch_reason?: string | null;
+  dispatch_warehouse?: string | null;
   id: string;
   tracking_number?: string | null;
   order_id?: string | null;
@@ -57,6 +64,7 @@ export type ShippingQueueFilter = {
   carrier?: string;
   date_from?: string;
   date_to?: string;
+  dispatch_method?: string;
 };
 
 export type ShippingTaskOptions = {
@@ -76,13 +84,41 @@ export type CreateShippingTaskInput = {
   service_type?: string;
   ghn_service_id?: number;
   ghn_service_type_id?: number;
+  ghn_confirmation_key?: string;
+  company_pays_ghn_difference?: boolean;
   delivery_method?: string;
   estimated_shipping_fee?: number;
   cod_amount?: number;
   transport_note?: string;
+  staging_cargo_description?: string;
+};
+
+export type ShippingTaskContext = {
+  warehouse: ShippingTaskGhnPreview["warehouse"] | null;
+  warehouse_error: string | null;
+  shop_id: string | null;
+  package_count: number;
+  total_weight: number;
+  packages: ShippingPackage[];
+  payments: Array<{
+    voucher_code: string;
+    voucher_status: string;
+    method: string | null;
+    status: string;
+    remaining_vnd: number;
+    approved_cod_vnd: number | null;
+    paid_vnd: number;
+    held_cod_vnd: number | null;
+    reason: string | null;
+    delivery_method: string | null;
+    address: ShippingTaskGhnPreview["address"] | null;
+    domestic_fee_vnd: number;
+  }>;
 };
 
 export type ShippingTaskGhnPreview = {
+  can_create_ghn_order: boolean;
+  ghn_blocking_reasons: string[];
   mode: "preview" | "test" | "production";
   validation_status: string;
   carrier_code: "ghn";
@@ -116,7 +152,7 @@ export type ShippingTaskGhnPreview = {
   fee_difference: number;
   fee_status: "matched" | "increased" | "decreased";
   cod_amount: number;
-  estimated_delivery_at: string;
+  estimated_delivery_at: string | null;
 };
 
 export type ShippingTask = {

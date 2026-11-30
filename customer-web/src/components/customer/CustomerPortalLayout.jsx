@@ -23,6 +23,7 @@ export default function CustomerPortalLayout({ children, profile, unreadCount = 
   const customerMenu = getCustomerMenu(pathname);
   const menuGroups = getCustomerMenuGroups(pathname);
   const demoMode = isCustomerPortalDemoPath(pathname);
+  const isOrderDetail = !demoMode && pathname.startsWith(`${portalRoutes.orders}/`);
   const [openGroups, setOpenGroups] = useState(() => new Set(DEFAULT_OPEN_GROUPS));
 
   useEffect(() => {
@@ -71,7 +72,12 @@ export default function CustomerPortalLayout({ children, profile, unreadCount = 
     <div className={styles.shell}>
       <header className={styles.topbar}>
         <button type="button" className={styles.menuButton} onClick={() => setDrawerOpen(true)} aria-expanded={drawerOpen} aria-controls="customer-sidebar" aria-label="Mở menu tài khoản"><Menu /></button>
-        <div className={styles.breadcrumb}><span>Tài khoản</span><ChevronRight aria-hidden="true" /><strong>{customerMenu.find((item) => isMenuActive(item, pathname))?.label || "Chi tiết đơn hàng"}</strong></div>
+        <div className={styles.breadcrumb}><span>Tài khoản</span><ChevronRight aria-hidden="true" />
+          {isOrderDetail ? <>
+            <span><a href={portalRoutes.orders}>Đơn hàng mua hộ</a></span>
+            <ChevronRight aria-hidden="true" /><strong aria-current="page">Chi tiết đơn hàng</strong>
+          </> : <strong>{customerMenu.find((item) => isMenuActive(item, pathname))?.label || "Chi tiết đơn hàng"}</strong>}
+        </div>
         <div className={styles.topActions}><a href={portalRoutes.notifications} aria-label="Xem thông báo"><Bell />{unreadCount > 0 && <span>{unreadCount}</span>}</a><a href={portalRoutes.settings} className={styles.avatar} aria-label="Mở cài đặt tài khoản">{profile.initials}</a></div>
       </header>
       <main className={styles.main}><DemoNotice />{children}</main>

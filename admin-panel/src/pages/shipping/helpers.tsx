@@ -16,6 +16,8 @@ export const taskStatusLabels: Record<string, string> = {
   pending: "Đã tạo",
   delivered: "Hoàn thành",
   returned: "Hoàn trả",
+  returning: "Đang hoàn trả",
+  delivery_failed: "Giao thất bại",
 };
 
 export const ShippingStatusTag = ({ status }: { status: string }) => {

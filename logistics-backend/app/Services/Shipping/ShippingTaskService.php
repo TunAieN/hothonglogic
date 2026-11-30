@@ -23,6 +23,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -34,6 +35,7 @@ class ShippingTaskService
         private readonly DeliveryRequestService $deliveryRequestService,
         private readonly ShippingTaskGhnPreviewService $ghnPreviewService,
         private readonly SettledPaymentSummaryService $settledPaymentSummaryService,
+        private readonly DispatchEligibilityService $dispatchEligibility,
     ) {}
 
     public const CARRIERS = [
@@ -50,10 +52,10 @@ class ShippingTaskService
     {
         $this->ensurePermission('shipping_queue.read');
         $query = $this->queueOrderQuery($filter);
-        $paginator = $query->paginate($first, ['orders.*'], 'page', $page);
-        $rows = collect($paginator->items())->map(fn (Order $order) => $this->queueOrderRow($order))->values();
+        $paginator = (clone $query)->paginate($first, ['orders.*'], 'page', $page);
+        $rows = collect($paginator->items())->map(fn (Order $order) => $this->queueOrderRow($order, $filter['dispatch_method'] ?? null))->values();
 
-        $allRows = $this->queueOrderQuery($filter)->get()->map(fn (Order $order) => $this->queueOrderRow($order));
+        $allRows = $query->get()->map(fn (Order $order) => $this->queueOrderRow($order, $filter['dispatch_method'] ?? null));
 
         return [
             'data' => $rows->all(),
@@ -122,7 +124,14 @@ class ShippingTaskService
         return $this->ghnPreviewService->preview($input);
     }
 
-    public function create(array $input): ShippingTask
+    public function shippingContext(array $orderIds): array
+    {
+        $this->ensurePermission('shipping_tasks.create');
+
+        return $this->ghnPreviewService->context($this->normalizeIds($orderIds));
+    }
+
+    public function create(array $input, ?array $draft = null): ShippingTask
     {
         BusinessWriteGuard::assertEnabled(__METHOD__);
 
@@ -143,14 +152,19 @@ class ShippingTaskService
             'estimated_shipping_fee' => ['nullable', 'numeric', 'min:0'],
             'cod_amount' => ['nullable', 'numeric', Rule::in([0])],
             'transport_note' => ['nullable', 'string', 'max:1000'],
+            'staging_cargo_description' => ['nullable', 'string', 'max:500'],
+            'ghn_confirmation_key' => ['nullable', 'uuid'],
+            'company_pays_ghn_difference' => ['nullable', 'boolean'],
         ])->validate();
 
         $orderIds = $this->normalizeIds($validated['order_ids']);
+        sort($orderIds);
 
-        return DB::transaction(function () use ($validated, $orderIds) {
+        return DB::transaction(function () use ($validated, $orderIds, $draft) {
             $orders = Order::query()
                 ->with('customer')
                 ->whereIn('id', $orderIds)
+                ->orderBy('id')
                 ->lockForUpdate()
                 ->get()
                 ->keyBy('id');
@@ -159,16 +173,60 @@ class ShippingTaskService
                 throw new HttpException(422, 'Một hoặc nhiều đơn hàng không còn tồn tại.');
             }
 
-            $packages = VnPackage::query()
-                ->with(['cnPackage.order.customer', 'receipt.warehouse', 'cnBatch.vnBatchReceipt.warehouse', 'paymentVoucher.invoice', 'paymentVoucher.warehouse', 'paymentVoucher.deliveryRequest.address', 'paymentVoucherPackage'])
-                ->whereHas('cnPackage', fn (Builder $query) => $query->whereIn('order_id', $orderIds))
-                ->where('payment_status', 'paid')
-                ->where('delivery_status', 'ready_for_delivery')
-                ->whereDoesntHave('exportItem')
-                ->lockForUpdate()
-                ->get();
+            $confirmation = [];
+            if (isset($validated['ghn_confirmation_key'])) {
+                $data = array_replace($validated, ['order_ids' => $orderIds]);
+                ksort($data);
+                $confirmation = [
+                    'ghn_confirmation_key' => $validated['ghn_confirmation_key'],
+                    'ghn_request_hash' => hash('sha256', json_encode($data, JSON_THROW_ON_ERROR)),
+                ];
+                $prior = $this->creationAudit($confirmation['ghn_confirmation_key'])->lockForUpdate()->first();
+                if ($prior) {
+                    abort_unless(($prior->after_data['ghn_request_hash'] ?? null) === $confirmation['ghn_request_hash'],
+                        409, 'Lần xác nhận này đã gắn với dữ liệu khác. Vui lòng tải lại danh sách nhiệm vụ.');
+                    return $this->loadTask((int) $prior->entity_id);
+                }
+            }
 
-            if (isset($validated['ghn_service_id'])) {
+            $packageQuery = VnPackage::query()
+                ->with(['cnPackage.order.customer', 'receipt.warehouse', 'cnBatch.vnBatchReceipt.warehouse', 'paymentVoucher.invoice', 'paymentVoucher.items', 'paymentVoucher.warehouse', 'paymentVoucher.deliveryRequest.address', 'paymentVoucherPackage'])
+                ->whereHas('cnPackage', fn (Builder $query) => $query->whereIn('order_id', $orderIds));
+            $this->dispatchEligibility->constrain($packageQuery);
+            $packages = $packageQuery->lockForUpdate()->get();
+            $drafts = app(ShippingDispatchDraft::class);
+            $drafts->assertUnreserved($packages, $draft['id'] ?? null);
+            $allocation = $this->dispatchEligibility->allocation($packages);
+            $isCod = $this->dispatchEligibility->isCod($allocation);
+            if (isset($validated['ghn_confirmation_key'])) {
+                abort_if($packages->isEmpty(), 422, 'Kiện không còn đủ điều kiện xuất.');
+                $packages->loadMissing('cnPackage.order.submittedByCustomerAccount');
+                $blocker = GhnStagingRecipientPolicy::blockingReason($packages);
+                abort_if($blocker !== null, 422, $blocker ?? '');
+                abort_if($allocation && ! $isCod, 422, 'Phiếu công nợ trả sau chưa đủ điều kiện gửi qua GHN.');
+                abort_if($isCod && (int) $allocation->approved_vnd > app(\App\Services\Payments\VipCodPolicy::class)->carrierLimit(),
+                    422, 'COD đã duyệt vượt trần cấu hình của GHN Staging.');
+                $confirmation += GhnTaskStagingLabel::feeDecision(
+                    $packages, (float) $validated['estimated_shipping_fee'], (bool) ($validated['company_pays_ghn_difference'] ?? false),
+                );
+                if ($draft !== null) {
+                    abort_unless(hash_equals($draft['fingerprint'], $drafts->fingerprint($packages, (int) ($allocation?->approved_vnd ?? 0))),
+                        409, 'Dữ liệu đã đổi sau khi cấp mã GHN. Hãy đối chiếu hoặc hủy vận đơn trước khi tạo lại.');
+                    $confirmation['ghn_label'] = array_intersect_key($draft, array_flip(['order_code', 'client_order_code',
+                        'created_at', 'create_fee_vnd', 'carrier_status', 'quoted_fee_vnd', 'fee_difference_vnd', 'cod_vnd', 'shop_id',
+                        'mode', 'snapshot', 'expected_delivery_at', 'attempted_at', 'weight', 'length', 'width', 'height', 'delivery_request_ids',
+                        'district_id', 'ward_code', 'chargeable_weight_g', 'soc_fee_vnd', 'timeline']));
+                }
+            }
+            $cargo = trim((string) ($validated['staging_cargo_description'] ?? ''));
+            if ($isCod && $cargo === '') {
+                throw new HttpException(422, 'Cần mô tả hàng hóa thực tế để tạo nhiệm vụ COD Staging.');
+            }
+            if ($allocation && ($validated['delivery_method'] ?? 'door_delivery') !== 'door_delivery') {
+                throw new HttpException(422, 'Nhiệm vụ trả sau đã duyệt chỉ áp dụng cho giao tận nơi.');
+            }
+
+            if ($allocation || isset($validated['ghn_service_id'])) {
                 $actualWarehouse = $this->ghnPreviewService->resolveWarehouse($packages);
                 if ((int) $actualWarehouse->id !== (int) $validated['vn_warehouse_id']) {
                     throw new HttpException(422, 'Kho xuất hàng không khớp với kho thực tế của kiện hàng.');
@@ -189,7 +247,7 @@ class ShippingTaskService
             foreach ($orderIds as $orderId) {
                 if (($packagesByOrder[$orderId] ?? collect())->isEmpty()) {
                     $code = $orders[$orderId]?->order_code ?? $orderId;
-                    throw new HttpException(422, "Đơn {$code} đã được tạo nhiệm vụ hoặc không còn ở trạng thái đã thanh toán.");
+                    throw new HttpException(422, "Đơn {$code} đã được tạo nhiệm vụ hoặc không còn đủ điều kiện xuất kho.");
                 }
             }
 
@@ -205,15 +263,20 @@ class ShippingTaskService
                 'service_type' => $validated['service_type'] ?? null,
                 'delivery_method' => $validated['delivery_method'] ?? null,
                 'estimated_shipping_fee' => $validated['estimated_shipping_fee'] ?? 0,
-                'cod_amount' => $validated['cod_amount'] ?? null,
+                'cod_amount' => $isCod ? (int) $allocation->approved_vnd : ($validated['cod_amount'] ?? null),
                 'status' => ShippingTask::STATUS_CREATED,
                 'note' => $validated['note'] ?? null,
                 'transport_note' => $validated['transport_note'] ?? null,
+                ...($isCod ? ['staging_cargo_description' => $cargo] : []),
                 'created_by' => Auth::id(),
             ]);
             $task->update(['task_code' => $this->datedCode('NVX', $task->id, $task->created_at)]);
             $voucherIds = $packages->pluck('payment_voucher_id')->filter()->unique()->map(fn ($id) => (int) $id)->values()->all();
-            $this->deliveryRequestService->attachShippingTask($task, $voucherIds);
+            if ($allocation) {
+                $this->dispatchEligibility->reserve($task, $allocation);
+            } else {
+                $this->deliveryRequestService->attachShippingTask($task, $voucherIds);
+            }
 
             foreach ($orderIds as $orderId) {
                 $orderPackages = $packagesByOrder[$orderId];
@@ -266,10 +329,26 @@ class ShippingTaskService
                 'order_ids' => $orderIds,
                 'vn_package_ids' => $packages->pluck('id')->all(),
                 'export_slip_id' => $slip->id,
-            ]);
+            ] + $confirmation);
 
             return $this->loadTask($task->id);
         }, 3);
+    }
+
+    public function creationTask(string $key): ?ShippingTask
+    {
+        $this->ensurePermission('shipping_tasks.create');
+        if (! Str::isUuid($key)) {
+            return null;
+        }
+        $audit = $this->creationAudit($key)->first();
+        return $audit ? $this->loadTask((int) $audit->entity_id) : null;
+    }
+
+    private function creationAudit(string $key): Builder
+    {
+        return AuditLog::query()->where('user_id', Auth::id())->where('action', 'create_shipping_task')
+            ->where('entity_type', 'ShippingTask')->where('after_data->ghn_confirmation_key', $key);
     }
 
     public function tasks(array $filter, int $page, int $first): array
@@ -356,11 +435,14 @@ class ShippingTaskService
                 throw new HttpException(422, 'Không thể chuyển nhiệm vụ từ trạng thái hiện tại sang trạng thái đã chọn.');
             }
 
+            $releasedDeliveryStatus = $this->dispatchEligibility->transition($task, $status);
             $task->update(['status' => $status]);
             $requestStatus = match ($status) {
                 ShippingTask::STATUS_IN_TRANSIT => 'shipped',
                 ShippingTask::STATUS_COMPLETED => 'delivered',
-                ShippingTask::STATUS_CANCELLED => DeliveryRequest::STATUS_READY_TO_SHIP,
+                ShippingTask::STATUS_CANCELLED => $releasedDeliveryStatus === 'waiting_payment'
+                    ? DeliveryRequest::STATUS_AWAITING_PAYMENT
+                    : DeliveryRequest::STATUS_READY_TO_SHIP,
                 default => DeliveryRequest::STATUS_PROCESSING,
             };
             $deliveryRequestIds = $task->deliveryRequests()->pluck('id');
@@ -385,7 +467,7 @@ class ShippingTaskService
                 ShippingTask::STATUS_PREPARING => 'export_preparing',
                 ShippingTask::STATUS_IN_TRANSIT => 'in_delivery',
                 ShippingTask::STATUS_COMPLETED => 'delivered',
-                ShippingTask::STATUS_CANCELLED => 'export_cancelled',
+                ShippingTask::STATUS_CANCELLED => $releasedDeliveryStatus ?? 'export_cancelled',
                 default => 'export_task_created',
             };
             if ($task->exportSlip) {
@@ -481,24 +563,47 @@ class ShippingTaskService
         return $this->slipRow($slip, true);
     }
 
-    public function presentTask(ShippingTask $task): array
+    public function presentTask(ShippingTask $task, bool $withDetails = false): array
     {
-        return $this->taskRow($task);
+        return $this->taskRow($withDetails ? $this->loadTask($task->id, true) : $task, $withDetails);
     }
 
     private function queueOrderQuery(array $filter): Builder
     {
         $packageConstraint = function ($query) use ($filter) {
-            $query->where('payment_status', 'paid')
-                ->where('delivery_status', 'ready_for_delivery')
-                ->whereDoesntHave('exportItem')
-                ->where(function (Builder $payment) {
-                    $payment->whereNull('payment_voucher_id')
-                        ->orWhereHas('paymentVoucher', fn (Builder $voucher) => $voucher
-                            ->where('status', PaymentVoucher::STATUS_PAID)
-                            ->whereColumn('paid_amount', '>=', 'total_amount'));
-                })
-                ->when($this->filled($filter, 'date_from'), fn ($q) => $q->whereHas(
+            $method = $filter['dispatch_method'] ?? null;
+            if (in_array($method, ['cod_pending', 'cod_review', 'cod_blocked'], true)) {
+                if (! Schema::hasTable('payment_collection_authorizations')) {
+                    $query->whereRaw('1 = 0');
+
+                    return;
+                }
+                $ready = VnPackage::query()->select('id');
+                $this->dispatchEligibility->constrain($ready, settledVoucherRequired: true);
+                $query->whereNotIn('vn_packages.id', $ready)->whereDoesntHave('exportItem')
+                    ->whereNotNull('received_at')->where('payment_status', '!=', 'paid')
+                    ->whereHas('paymentVoucher', fn (Builder $voucher) => $voucher
+                        ->whereIn('status', [PaymentVoucher::STATUS_WAITING_PAYMENT, PaymentVoucher::STATUS_PARTIAL_PAID])
+                        ->whereHas('collectionAuthorization', fn (Builder $case) => $case
+                            ->whereNull('shipping_task_id')->whereNull('handed_over_at')
+                            ->whereIn('method', DispatchEligibilityService::COD_METHODS)
+                            ->when($method !== 'cod_pending', fn (Builder $status) => $status
+                                ->where('status', $method === 'cod_review' ? '=' : '!=', 'requested'))));
+            } else {
+                $this->dispatchEligibility->constrain($query, settledVoucherRequired: true);
+            }
+            if ($method === 'prepaid') {
+                $query->where('payment_status', 'paid');
+            } elseif (in_array($method, ['cod', 'postpaid'], true)) {
+                if (! Schema::hasTable('payment_collection_authorizations')) {
+                    $query->whereRaw('1 = 0');
+                } else {
+                    $methods = $method === 'cod' ? DispatchEligibilityService::COD_METHODS : ['postpaid'];
+                    $query->where('payment_status', '!=', 'paid')->whereHas('paymentVoucher.collectionAuthorization',
+                        fn (Builder $case) => $case->whereIn('method', $methods));
+                }
+            }
+            $query->when($this->filled($filter, 'date_from'), fn ($q) => $q->whereHas(
                     'paymentVoucher.invoice',
                     fn (Builder $invoice) => $invoice->whereDate('issued_at', '>=', $filter['date_from'])
                 ))
@@ -514,7 +619,10 @@ class ShippingTaskService
                 $query->when($this->filled($filter, 'carrier'), fn ($q) => $q->where('carrier', $filter['carrier']))
                     ->with(['vnPackages' => function ($query) use ($packageConstraint) {
                         $packageConstraint($query);
-                        $query->with(['paymentVoucher.invoice', 'paymentVoucherPackage', 'receipt.warehouse']);
+                        $query->with(['paymentVoucher.invoice', 'paymentVoucher.warehouse', 'paymentVoucherPackage', 'receipt.warehouse', 'cnBatch.vnBatchReceipt.warehouse']);
+                        if (Schema::hasTable('payment_collection_authorizations')) {
+                            $query->with(['paymentVoucher.collectionAuthorization', 'paymentVoucher.deliveryRequest']);
+                        }
                     }]);
             }])
             ->whereHas('cnPackages', function (Builder $cnPackages) use ($packageConstraint, $filter) {
@@ -541,7 +649,7 @@ class ShippingTaskService
             ->latest('id');
     }
 
-    private function queueOrderRow(Order $order): array
+    private function queueOrderRow(Order $order, ?string $filterMethod = null): array
     {
         $cnPackages = $order->cnPackages;
         $packages = $cnPackages->flatMap->vnPackages->values();
@@ -565,12 +673,30 @@ class ShippingTaskService
             'total_weight' => round((float) $packages->sum('actual_weight'), 3),
             'settled_value' => ($settledValue = $this->settledVoucherValue($packages)) > 0
                 ? $settledValue
-                : (float) ($order->product_total_vnd ?? 0),
+                : ($packages->every(fn ($package) => $package->payment_status === 'paid') ? (float) ($order->product_total_vnd ?? 0) : 0),
             'total_value' => ($paidValue = (float) $packages->sum(fn (VnPackage $package) => $this->packagePaidValue($package))) > 0
                 ? $paidValue
                 : (float) ($order->product_total_vnd ?? 0),
-            'status' => 'pending',
-            'packages' => $packages->map(fn (VnPackage $package) => $this->packageRow($package))->all(),
+            'status' => $filterMethod === 'cod_pending' ? 'cod_review'
+                : (in_array($filterMethod, ['cod_review', 'cod_blocked'], true) ? $filterMethod : 'pending'),
+            'packages' => $packages->map(function (VnPackage $package) use ($filterMethod) {
+                $voucher = $package->paymentVoucher;
+                $case = $voucher?->relationLoaded('collectionAuthorization') ? $voucher->collectionAuthorization : null;
+                $cod = $package->payment_status !== 'paid' && $this->dispatchEligibility->isCod($case);
+                $held = $cod && $case->status === 'approved' && $case->approval_expires_at?->isFuture()
+                    && ! $case->vip_cod_released_at && ! $case->returned_at;
+                return [
+                    ...$this->packageRow($package),
+                    'dispatch_method' => $package->payment_status === 'paid' ? 'prepaid' : ($case?->method ?? 'postpaid'),
+                    'remaining_vnd' => (float) ($voucher?->remaining_amount ?? 0),
+                    'payment_voucher_id' => $voucher?->id,
+                    'cod_held_vnd' => $held ? (int) $case->approved_vnd : null,
+                    'dispatch_reason' => $cod && in_array($filterMethod, ['cod_pending', 'cod_review', 'cod_blocked'], true)
+                        ? $this->dispatchEligibility->queueCodReason($case, $voucher) : null,
+                    'dispatch_warehouse' => ($package->receipt?->warehouse ?? $package->cnBatch?->vnBatchReceipt?->warehouse
+                        ?? $voucher?->warehouse)?->name,
+                ];
+            })->all(),
         ];
     }
 
@@ -579,6 +705,7 @@ class ShippingTaskService
         return [
             'id' => (string) $package->id,
             'tracking_number' => $package->tracking_number_snapshot,
+            'payment_status' => $package->payment_status,
             'length' => (float) ($package->actual_length ?? 0),
             'width' => (float) ($package->actual_width ?? 0),
             'height' => (float) ($package->actual_height ?? 0),
@@ -719,6 +846,12 @@ class ShippingTaskService
         $task = $slip->task;
         $taskOrders = $task?->taskOrders ?? collect();
         $items = $slip->items ?? collect();
+        if ($items->isEmpty() && in_array($task?->status, [ShippingTask::STATUS_CANCELLED, 'returned'], true) && Schema::hasTable('collection_released_exports')) {
+            $items = ExportItem::hydrate(DB::table('collection_released_exports')->where('export_id', $slip->id)
+                ->get(['source_export_item_id as id', 'export_id', 'vn_package_id', 'reserved_at as created_at'])
+                ->map(fn ($item) => (array) $item)->all());
+            $items->load('package.cnPackage.order');
+        }
         $row = [
             'id' => (string) $slip->id,
             'export_code' => $slip->export_code,

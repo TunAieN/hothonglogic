@@ -3,6 +3,7 @@
 use App\Http\Controllers\CustomerAuthController;
 use App\Http\Controllers\CustomerAddressController;
 use App\Http\Controllers\CustomerFinanceController;
+use App\Http\Controllers\CustomerPaymentCollectionController;
 use App\Http\Controllers\CustomerLogisticsController;
 use App\Http\Controllers\CustomerProductLookupController;
 use App\Http\Controllers\CustomerProductMetadataController;
@@ -29,6 +30,7 @@ Route::prefix('customer-portal')->middleware(['auth:customer', 'customer.session
     Route::get('product-lookups', [CustomerProductLookupController::class, 'index']);
     Route::get('product-lookups/{lookup}', [CustomerProductLookupController::class, 'show'])->whereNumber('lookup');
     Route::get('orders', [CustomerPurchaseController::class, 'orders']);
+    Route::get('purchase-checkout/options', [CustomerPurchaseController::class, 'checkoutOptions']);
     Route::get('dashboard-analytics', [CustomerPurchaseController::class, 'dashboardAnalytics']);
     Route::get('warehouse-packages', [CustomerLogisticsController::class, 'index']);
     Route::get('warehouse-packages/{package}', [CustomerLogisticsController::class, 'show'])->whereNumber('package');
@@ -36,6 +38,7 @@ Route::prefix('customer-portal')->middleware(['auth:customer', 'customer.session
     Route::get('finance/summary', [CustomerFinanceController::class, 'summary']);
     Route::get('finance/ledger', [CustomerFinanceController::class, 'ledger']);
     Route::get('finance/payment-vouchers', [CustomerFinanceController::class, 'vouchers']);
+    Route::get('finance/payment-vouchers/{voucher}/collection', [CustomerPaymentCollectionController::class, 'show'])->whereNumber('voucher');
     Route::get('finance/payment-intents', [CustomerFinanceController::class, 'intents']);
     Route::get('notifications', [CustomerFinanceController::class, 'notifications']);
     Route::get('finance/payment-intents/{reference}', [CustomerFinanceController::class, 'intentStatus'])->where('reference', '[A-Z0-9]+');
@@ -44,6 +47,7 @@ Route::prefix('customer-portal')->middleware(['auth:customer', 'customer.session
     Route::get('orders/{order}/shipments', [CustomerLogisticsController::class, 'orderShipments'])->whereNumber('order');
     Route::get('orders/{order}', [CustomerPurchaseController::class, 'showOrder'])->whereNumber('order');
     Route::get('orders/{order}/history', [CustomerPurchaseController::class, 'orderHistory'])->whereNumber('order');
+    Route::get('orders/{order}/purchase-evidence/{evidence}', [\App\Http\Controllers\ChinaPurchaseEvidenceController::class, 'customerImage'])->whereNumber(['order', 'evidence']);
     Route::get('addresses', [CustomerAddressController::class, 'index']);
     Route::get('address-locations/provinces', [CustomerAddressController::class, 'provinces']);
     Route::get('address-locations/districts', [CustomerAddressController::class, 'districts']);
@@ -51,6 +55,7 @@ Route::prefix('customer-portal')->middleware(['auth:customer', 'customer.session
 
     Route::middleware('business.writes')->group(function () {
         Route::post('purchase-requests', [CustomerPurchaseController::class, 'submitPurchaseRequest']);
+        Route::put('orders/{order}/checkout', [CustomerPurchaseController::class, 'updateCheckout'])->whereNumber('order');
         Route::post('addresses', [CustomerAddressController::class, 'store']);
         Route::put('addresses/{address}', [CustomerAddressController::class, 'update'])->whereNumber('address');
         Route::delete('addresses/{address}', [CustomerAddressController::class, 'destroy'])->whereNumber('address');
@@ -60,6 +65,9 @@ Route::prefix('customer-portal')->middleware(['auth:customer', 'customer.session
         Route::post('finance/payment-vouchers/wallet-checkout', [CustomerFinanceController::class, 'payVouchersFromWallet'])->middleware('throttle:10,1,customer-finance-write:');
         Route::post('finance/payment-vouchers/{voucher}/sepay-intents', [CustomerFinanceController::class, 'createVoucherSepayIntent'])->whereNumber('voucher')->middleware('throttle:10,1,customer-finance-write:');
         Route::post('finance/payment-vouchers/{voucher}/wallet-payments', [CustomerFinanceController::class, 'payVoucherFromWallet'])->whereNumber('voucher')->middleware('throttle:10,1,customer-finance-write:');
+        Route::post('finance/payment-vouchers/{voucher}/collection', [CustomerPaymentCollectionController::class, 'store'])->whereNumber('voucher')->middleware('throttle:10,1');
+        Route::delete('finance/payment-vouchers/{voucher}/collection', [CustomerPaymentCollectionController::class, 'cancel'])->whereNumber('voucher')->middleware('throttle:10,1');
+        Route::post('finance/payment-vouchers/{voucher}/collection/receipt', [CustomerPaymentCollectionController::class, 'confirmReceipt'])->whereNumber('voucher')->middleware('throttle:10,1');
         Route::post('notifications/read-all', [CustomerFinanceController::class, 'markAllNotificationsRead'])->middleware('throttle:30,1');
         Route::post('notifications/{notification}/read', [CustomerFinanceController::class, 'markNotificationRead'])->whereNumber('notification')->middleware('throttle:60,1');
     });
