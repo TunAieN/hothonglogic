@@ -2,21 +2,26 @@
 
 namespace Tests\Unit;
 
-use PHPUnit\Framework\TestCase;
+use App\Services\Orders\PurchaseCheckout;
+use Illuminate\Support\Facades\Validator;
+use Tests\TestCase;
 
 class CustomerAddressWorkflowSafetyTest extends TestCase
 {
-    public function test_customer_purchase_requires_owned_address_and_writes_snapshot_inside_transaction(): void
+    public function test_delivery_requires_an_address_but_confirmed_warehouse_pickup_does_not(): void
     {
-        $root = dirname(__DIR__, 2);
-        $controller = file_get_contents($root.'/app/Http/Controllers/CustomerPurchaseController.php');
-        $service = file_get_contents($root.'/app/Services/Orders/CustomerPurchaseRequestService.php');
+        $rules = PurchaseCheckout::rules();
+        $delivery = ['delivery_method' => 'delivery', 'collection_method' => 'prepaid'];
+        $pickup = [
+            'delivery_method' => 'pickup_at_warehouse', 'collection_method' => 'pickup',
+            'vn_warehouse_id' => 5, 'warehouse_confirmed' => true,
+        ];
 
-        $this->assertStringContainsString("'customer_address_id' => ['required', 'integer', 'min:1']", $controller);
-        $this->assertStringContainsString('findOwnedForUpdate($customerId', $service);
-        $this->assertStringContainsString('$deliveryRequest->address()->create([', $service);
-        $this->assertStringContainsString("'country_code' => \$selectedAddress->country_code", $service);
-        $this->assertStringContainsString("'customer_address_id' => (int) \$input['customer_address_id']", $service);
+        $this->assertTrue(Validator::make([], $rules)->errors()->has('customer_address_id'));
+        $this->assertTrue(Validator::make($delivery, $rules)->errors()->has('customer_address_id'));
+        $this->assertTrue(Validator::make($delivery + ['customer_address_id' => 10], $rules)->passes());
+        $this->assertTrue(Validator::make($pickup, $rules)->passes());
+        $this->assertTrue(Validator::make([...$pickup, 'warehouse_confirmed' => false], $rules)->errors()->has('warehouse_confirmed'));
     }
 
     public function test_migration_is_additive_and_enforces_one_default_per_customer(): void

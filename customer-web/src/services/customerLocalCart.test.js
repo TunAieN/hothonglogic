@@ -1,10 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __testing, addItem, deleteDraft, getCart, getDrafts, getOrCreateSubmission, getTotals, removeSubmittedSnapshot, restoreDraftToCart, saveDraft, updateItem } from "./customerLocalCart.js";
 
 const item = (patch = {}) => ({ product_url: "https://item.taobao.com/item.htm?id=1", platform: "Taobao", title: "Áo", sku_id: "red-m", selected_attributes: { color: "Đỏ", size: "M" }, quantity: 1, reference_price_cny: 12.5, product_note: "Kiểm hàng", ...patch });
 
 describe("customer local cart", () => {
   beforeEach(() => localStorage.clear());
+  afterEach(() => vi.useRealTimers());
 
   it("isolates carts by customer and survives a new read", () => {
     addItem(11, item());
@@ -37,15 +38,49 @@ describe("customer local cart", () => {
   });
 
   it("keeps items changed or added while a submitted snapshot is in flight", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-11-30T12:00:00Z"));
     const first = addItem(11, item()).item;
+    const unchanged = addItem(11, item({ product_url: "https://item.taobao.com/item.htm?id=2" })).item;
     const snapshot = getCart(11).items.map((entry) => ({ ...entry }));
     const submission = getOrCreateSubmission(11, snapshot, "note");
     expect(getOrCreateSubmission(11, snapshot, "note").idempotency_key).toBe(submission.idempotency_key);
-    updateItem(11, first.local_item_id, { quantity: 5 });
+    updateItem(11, first.local_item_id, { product_note: "Ghi chú mới" });
+    const updatedSubmission = getOrCreateSubmission(11, getCart(11).items, "note");
+    expect(updatedSubmission.idempotency_key).not.toBe(submission.idempotency_key);
     addItem(11, item({ product_url: "https://item.taobao.com/item.htm?id=9", sku_id: "new" }));
     removeSubmittedSnapshot(11, snapshot, submission.idempotency_key);
-    expect(getCart(11).items).toHaveLength(2);
-    expect(getCart(11).items[0].quantity).toBe(5);
+    expect(getCart(11).items).toMatchObject([
+      { local_item_id: first.local_item_id, product_note: "Ghi chú mới", updated_at: first.updated_at },
+      { sku_id: "new" },
+    ]);
+    expect(getCart(11).items.some((entry) => entry.local_item_id === unchanged.local_item_id)).toBe(false);
+    expect(JSON.parse(localStorage.getItem(`${__testing.SUBMISSION_PREFIX}11`)).idempotency_key).toBe(updatedSubmission.idempotency_key);
+  });
+
+  it("reuses legacy submission keys and keeps an edited legacy row", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-11-30T12:00:00Z"));
+    const stored = addItem(11, item()).document;
+    const { revision, ...legacyRow } = stored.items[0];
+    expect(revision).toBeDefined();
+    const legacyDocument = { ...stored, items: [legacyRow] };
+    localStorage.setItem(`${__testing.CART_PREFIX}11`, JSON.stringify(legacyDocument));
+    const oldSignature = JSON.stringify([
+      JSON.stringify({ note: "", items: [[legacyRow.local_item_id, legacyRow.updated_at, legacyRow.quantity]] }),
+      null,
+    ]);
+    localStorage.setItem(`${__testing.SUBMISSION_PREFIX}11`, JSON.stringify({ signature: oldSignature, idempotency_key: "previous-submission" }));
+
+    const snapshot = getCart(11).items;
+    expect(getOrCreateSubmission(11, snapshot, "").idempotency_key).toBe("previous-submission");
+    updateItem(11, legacyRow.local_item_id, { quantity: 5 });
+    removeSubmittedSnapshot(11, snapshot, "previous-submission");
+    expect(getCart(11).items).toMatchObject([{ quantity: 5 }]);
+
+    localStorage.setItem(`${__testing.CART_PREFIX}11`, JSON.stringify(legacyDocument));
+    removeSubmittedSnapshot(11, snapshot, "previous-submission");
+    expect(getCart(11).items).toEqual([]);
   });
 
   it("reuses pending metadata across reads/tabs but starts a new submission after confirmed cleanup", () => {

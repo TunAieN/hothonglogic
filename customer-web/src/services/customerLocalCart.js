@@ -45,6 +45,7 @@ const normalizeItem = (input, existing = null, touch = true) => ({
   sku_required: input.sku_required === true,
   created_at: existing?.created_at || input.created_at || now(),
   updated_at: touch ? now() : (input.updated_at || existing?.updated_at || now()),
+  revision: touch ? id() : (input.revision || null),
 });
 
 const emptyDocument = () => ({ version: 1, items: [], request_note: "", updated_at: now() });
@@ -193,7 +194,10 @@ export const subscribeDrafts = (customerId, listener) => {
   return () => { window.removeEventListener(DRAFT_EVENT, onLocal); window.removeEventListener("storage", onStorage); };
 };
 
-const snapshotSignature = (items, requestNote) => JSON.stringify({ note: text(requestNote, 2000), items: items.map((item) => [item.local_item_id, item.updated_at, item.quantity]) });
+const snapshotSignature = (items, requestNote) => JSON.stringify({
+  note: text(requestNote, 2000),
+  items: items.map((item) => [item.local_item_id, item.revision ?? item.updated_at, item.quantity]),
+});
 
 export const getOrCreateSubmission = (customerId, items, requestNote, checkout) => {
   const key = customerKey(customerId, SUBMISSION_PREFIX);
@@ -209,8 +213,14 @@ export const getOrCreateSubmission = (customerId, items, requestNote, checkout) 
 
 export const removeSubmittedSnapshot = (customerId, snapshot, idempotencyKey) => {
   const document = read(customerId);
-  const submitted = new Map(snapshot.map((item) => [item.local_item_id, item.updated_at]));
-  const items = document.items.filter((item) => submitted.get(item.local_item_id) !== item.updated_at);
+  const submitted = new Map(snapshot.map((item) => [item.local_item_id, item]));
+  const items = document.items.filter((item) => {
+    const sent = submitted.get(item.local_item_id);
+    if (!sent) return true;
+    if (item.revision || sent.revision) return item.revision !== sent.revision;
+    // Legacy rows have no revision and may have been edited within the same millisecond.
+    return JSON.stringify(item) !== JSON.stringify(normalizeItem(sent, sent, false));
+  });
   const next = write(customerId, { ...document, items });
   try {
     const key = customerKey(customerId, SUBMISSION_PREFIX);

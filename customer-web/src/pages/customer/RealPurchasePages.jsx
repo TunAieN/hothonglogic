@@ -392,7 +392,12 @@ export function RealCartAndDraftsPage({ routes, customerId, navigate = (destinat
     try {
       const submission = cart.getOrCreateSubmission(snapshot, cart.requestNote, checkout);
       submitDebug("api_request_started", { selectedCount: snapshot.length, selectedItemRefs: itemRefs, locked: true, pendingKeyPresent: Boolean(submission.idempotency_key) });
-      const response = await submitCustomerPurchaseRequest({ idempotency_key: submission.idempotency_key, ...checkout, note: cart.requestNote || null, items: snapshot });
+      const items = snapshot.map((row) => {
+        const item = { ...row };
+        delete item.revision;
+        return item;
+      });
+      const response = await submitCustomerPurchaseRequest({ idempotency_key: submission.idempotency_key, ...checkout, note: cart.requestNote || null, items });
       const order = response?.order;
       if (!order?.id) throw new Error("Hệ thống chưa trả về mã yêu cầu mua hộ. Giỏ hàng vẫn được giữ nguyên.");
       cart.removeSubmittedSnapshot(snapshot, submission.idempotency_key);

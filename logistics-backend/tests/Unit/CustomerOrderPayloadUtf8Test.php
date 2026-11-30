@@ -5,7 +5,6 @@ namespace Tests\Unit;
 use App\Http\Controllers\CustomerPurchaseController;
 use App\Models\Order;
 use App\Models\OrderItem;
-use App\Services\Orders\CustomerPurchaseRequestService;
 use App\Services\Orders\OrderPricingService;
 use Illuminate\Support\Carbon;
 use Mockery;
@@ -18,7 +17,8 @@ class CustomerOrderPayloadUtf8Test extends TestCase
     {
         $pricing = Mockery::mock(OrderPricingService::class);
         $pricing->shouldReceive('multiplyCnyByQuantity')->once()->with('12.50', 2)->andReturn('25.00');
-        $controller = new CustomerPurchaseController($pricing, new CustomerPurchaseRequestService($pricing));
+        $this->app->instance(OrderPricingService::class, $pricing);
+        $controller = $this->app->make(CustomerPurchaseController::class);
 
         $item = new OrderItem([
             'product_name' => '儿童包装套装 — Áo trẻ em — 日本語',
