@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\CnBatch;
 use App\Models\CnPackage;
 use App\Models\CnWarehouse;
 use App\Models\Customer;
@@ -18,12 +19,14 @@ use App\Models\Role;
 use App\Models\Shipment;
 use App\Models\ShippingTask;
 use App\Models\User;
+use App\Models\VnBatchReceipt;
 use App\Models\VnPackage;
 use App\Models\VnWarehouse;
 use App\Services\Shipping\GhnService;
 use App\Services\Shipping\ShippingTaskService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Http;
 use Laravel\Sanctum\Sanctum;
 use Mockery;
 use Symfony\Component\HttpKernel\Exception\HttpException;
@@ -32,6 +35,13 @@ use Tests\TestCase;
 class ShippingTaskWorkflowTest extends TestCase
 {
     use DatabaseTransactions;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Http::preventStrayRequests();
+    }
 
     public function test_paid_order_is_removed_from_queue_and_generates_task_and_slip_atomically(): void
     {
@@ -394,22 +404,20 @@ class ShippingTaskWorkflowTest extends TestCase
         $response->assertJsonPath('data.shippingTaskGhnPreview.address.ward_code', '1A0607');
     }
 
-    public function test_ghn_preview_uses_the_only_configured_warehouse_for_legacy_null_links(): void
+    public function test_ghn_preview_rejects_legacy_package_without_receipt_even_with_a_voucher_warehouse(): void
     {
-        $warehouse = VnWarehouse::query()->first() ?? VnWarehouse::query()->create([
-            'code' => 'VN-LEGACY',
-            'name' => 'Kho Việt Nam',
-            'address' => 'Hà Nội',
-        ]);
-        [$user, , $order, $package] = $this->shippingFixture($warehouse);
-        [$voucher] = $this->attachPreviewDelivery($user, $warehouse, $order, $package, 1031620);
-        $voucher->update(['vn_warehouse_id' => null]);
-        $this->mockGhnPreview(1031620);
+        [$user, $warehouse, $order, $package] = $this->shippingFixture();
+        $this->attachPreviewDelivery($user, $warehouse, $order, $package, 1031620);
+        $package->update(['vn_batch_receipt_id' => null, 'cn_batch_id' => null]);
+
+        $ghn = Mockery::mock(GhnService::class);
+        $ghn->shouldNotReceive('preview');
+        $this->app->instance(GhnService::class, $ghn);
         Auth::login($user);
 
-        $preview = app(ShippingTaskService::class)->ghnPreview(['order_ids' => [(string) $order->id]]);
-
-        $this->assertSame((string) $warehouse->id, $preview['warehouse']['id']);
+        $this->expectException(HttpException::class);
+        $this->expectExceptionMessage('Chưa xác định kho xuất từ phiếu nhập Việt Nam');
+        app(ShippingTaskService::class)->ghnPreview(['order_ids' => [(string) $order->id]]);
     }
 
     public function test_ghn_preview_rejects_delivery_address_without_ward_code_before_calling_ghn(): void
@@ -722,6 +730,20 @@ class ShippingTaskWorkflowTest extends TestCase
 
     private function attachPreviewDelivery(User $user, VnWarehouse $warehouse, Order $order, VnPackage $package, float $collectedFee): array
     {
+        $batch = CnBatch::query()->create([
+            'batch_code' => 'PREVIEW-'.$package->id,
+            'warehouse_id' => $package->cnPackage->warehouse_id,
+            'status' => CnBatch::STATUS_ARRIVED_VN,
+        ]);
+        $receipt = VnBatchReceipt::query()->create([
+            'cn_batch_id' => $batch->id,
+            'vn_warehouse_id' => $warehouse->id,
+            'batch_code' => $batch->batch_code,
+            'status' => VnBatchReceipt::STATUS_CONFIRMED,
+            'confirmed_at' => now(),
+        ]);
+        $package->update(['cn_batch_id' => $batch->id, 'vn_batch_receipt_id' => $receipt->id]);
+
         $voucher = $this->attachVoucher($user, $warehouse, $order, collect([$package]), 11819660, 551628, 11268032);
         PaymentVoucherItem::query()->create([
             'payment_voucher_id' => $voucher->id,

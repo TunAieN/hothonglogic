@@ -146,7 +146,7 @@ class CustomerLogisticsPortalTest extends TestCase
             'order_id' => $order->id,
             'order_tracking_id' => $tracking?->id,
             'tracking_number' => 'PKG'.Str::upper(Str::random(14)),
-            'carrier' => $tracking?->carrier,
+            'carrier' => $tracking?->carrier ?? 'YTO',
             'weight' => 2.35,
             'status' => 'matched',
             'received_at' => '2026-11-18 08:00:00',

@@ -142,7 +142,7 @@ class OrderCurrencyWorkflowTest extends TestCase
 
         $updated = app(OrderResolver::class)->update(null, [
             'id' => $order->id,
-            'input' => ['status' => 'awaiting_deposit', 'deposit_percent' => 70, 'risk_level' => 'low', 'risk_reason' => 'Đơn Taobao thông thường'],
+            'input' => ['status' => 'awaiting_deposit', 'deposit_percent' => 70, ...$this->reviewedLowRisk()],
         ]);
 
         $this->assertSame('awaiting_deposit', $updated->status);
@@ -230,7 +230,7 @@ class OrderCurrencyWorkflowTest extends TestCase
         $this->assertSame('manual', $snapshot->risk_selection_source);
         $this->assertNotNull($snapshot->voucher_issued_at);
         $this->assertNotNull($voucher);
-        $this->assertSame('65.00', (string) $voucher->deposit_percent);
+        $this->assertSame(65.0, $voucher->deposit_percent);
         $this->assertSame(117000, (int) $voucher->total_amount);
     }
 
@@ -340,9 +340,10 @@ class OrderCurrencyWorkflowTest extends TestCase
         $order = $this->createOrderWithItems([['price_cny' => '50.00', 'quantity' => 1]], 'pending');
 
         $this->expectException(HttpException::class);
+        $this->expectExceptionMessage('Chưa cấu hình tỷ giá CNY/VND đang hoạt động.');
         app(OrderResolver::class)->update(null, [
             'id' => $order->id,
-            'input' => ['status' => 'awaiting_deposit', 'deposit_percent' => 70, 'risk_level' => 'low', 'risk_reason' => 'Đơn Taobao thông thường'],
+            'input' => ['status' => 'awaiting_deposit', 'deposit_percent' => 70, ...$this->reviewedLowRisk()],
         ]);
     }
 
@@ -354,7 +355,7 @@ class OrderCurrencyWorkflowTest extends TestCase
         $order = $this->createOrderWithItems([['price_cny' => '50.00', 'quantity' => 1]], 'pending');
         $updated = app(OrderResolver::class)->update(null, [
             'id' => $order->id,
-            'input' => ['status' => 'awaiting_deposit', 'deposit_percent' => 70, 'risk_level' => 'low', 'risk_reason' => 'Đơn Taobao thông thường'],
+            'input' => ['status' => 'awaiting_deposit', 'deposit_percent' => 70, ...$this->reviewedLowRisk()],
         ]);
 
         $firstRate->update(['is_active' => false, 'effective_to' => now()]);
@@ -379,12 +380,24 @@ class OrderCurrencyWorkflowTest extends TestCase
         try {
             app(OrderResolver::class)->confirmDepositPayment(null, [
                 'order_id' => $order->id,
-                'input' => ['amount_vnd' => 26000, 'transaction_code' => 'BANK-PART'],
+                'input' => ['amount_vnd' => 26000, 'transaction_code' => 'BANK-PART', 'note' => 'Đã đối chiếu sao kê ngân hàng.'],
             ]);
             $this->fail('Expected partial deposit payment to be rejected.');
         } catch (HttpException $exception) {
             $this->assertStringContainsString('Số tiền thực nhận', $exception->getMessage());
         }
+
+        try {
+            app(OrderResolver::class)->confirmDepositPayment(null, [
+                'order_id' => $order->id,
+                'input' => ['amount_vnd' => 126000, 'transaction_code' => 'BANK-FULL'],
+            ]);
+            $this->fail('Expected a manual deposit payment without bank evidence to be rejected.');
+        } catch (HttpException $exception) {
+            $this->assertSame(422, $exception->getStatusCode());
+            $this->assertStringContainsString('lý do và căn cứ ngân hàng', $exception->getMessage());
+        }
+        $this->assertSame(0, $voucher->transactions()->count());
 
         $paid = app(OrderResolver::class)->confirmDepositPayment(null, [
             'order_id' => $order->id,
@@ -427,12 +440,12 @@ class OrderCurrencyWorkflowTest extends TestCase
 
         app(OrderResolver::class)->confirmDepositPayment(null, [
             'order_id' => $firstOrder->id,
-            'input' => ['amount_vnd' => 126000, 'transaction_code' => 'BANK-DUP'],
+            'input' => ['amount_vnd' => 126000, 'transaction_code' => 'BANK-DUP', 'note' => 'Đã đối chiếu sao kê ngân hàng.'],
         ]);
 
         $retried = app(OrderResolver::class)->confirmDepositPayment(null, [
             'order_id' => $firstOrder->id,
-            'input' => ['amount_vnd' => 126000, 'transaction_code' => 'BANK-DUP-2'],
+            'input' => ['amount_vnd' => 126000, 'transaction_code' => 'BANK-DUP-2', 'note' => 'Đã đối chiếu sao kê ngân hàng.'],
         ]);
 
         $this->assertSame('deposited', $retried->status);
@@ -444,7 +457,7 @@ class OrderCurrencyWorkflowTest extends TestCase
         try {
             app(OrderResolver::class)->confirmDepositPayment(null, [
                 'order_id' => $secondOrder->id,
-                'input' => ['amount_vnd' => 126000, 'transaction_code' => 'BANK-DUP'],
+                'input' => ['amount_vnd' => 126000, 'transaction_code' => 'BANK-DUP', 'note' => 'Đã đối chiếu sao kê ngân hàng.'],
             ]);
             $this->fail('Expected duplicate bank transaction code to be rejected.');
         } catch (HttpException $exception) {
@@ -474,6 +487,7 @@ class OrderCurrencyWorkflowTest extends TestCase
         $confirmed = app(PaymentVoucherService::class)->confirmDepositPayment($order->id, [
             'amount_vnd' => 126000,
             'transaction_code' => 'BANK-LEGACY-REPAIR',
+            'note' => 'Đã đối chiếu sao kê ngân hàng.',
         ]);
 
         $voucher = $confirmed->depositVoucher;
@@ -491,7 +505,7 @@ class OrderCurrencyWorkflowTest extends TestCase
         $this->createExchangeRate('3600');
         $order = app(OrderResolver::class)->update(null, [
             'id' => $this->createOrderWithItems([['price_cny' => '50.00', 'quantity' => 1]], 'pending')->id,
-            'input' => ['status' => 'awaiting_deposit', 'deposit_percent' => 70, 'risk_level' => 'low', 'risk_reason' => 'Đơn Taobao thông thường'],
+            'input' => ['status' => 'awaiting_deposit', 'deposit_percent' => 70, ...$this->reviewedLowRisk()],
         ]);
 
         $this->expectException(HttpException::class);
@@ -509,7 +523,7 @@ class OrderCurrencyWorkflowTest extends TestCase
 
         $updated = app(OrderResolver::class)->update(null, [
             'id' => $order->id,
-            'input' => ['status' => 'purchasing', 'risk_level' => 'low', 'risk_reason' => 'Đơn rõ thông tin', 'waive_deposit' => true, 'exception_reason' => 'Quản lý phê duyệt miễn cọc'],
+            'input' => ['status' => 'purchasing', ...$this->reviewedLowRisk(), 'waive_deposit' => true, 'exception_reason' => 'Quản lý phê duyệt miễn cọc'],
         ]);
 
         $this->assertSame('purchasing', $updated->status);
@@ -649,6 +663,19 @@ class OrderCurrencyWorkflowTest extends TestCase
         $this->assertSame('VND', $rate->to_currency);
         $this->assertTrue((bool) $rate->is_active);
         $this->assertSame('3600.0000', (string) $rate->rate);
+    }
+
+    private function reviewedLowRisk(): array
+    {
+        return [
+            'risk_level' => 'low',
+            'risk_reason' => 'Đã kiểm tra shop, sản phẩm và dấu hiệu bất thường.',
+            'risk_evidence' => [
+                'seller_checked' => true,
+                'product_checked' => true,
+                'anomaly_checked' => true,
+            ],
+        ];
     }
 
     private function createPaymentAccount(): PaymentAccount

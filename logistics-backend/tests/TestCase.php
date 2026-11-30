@@ -40,16 +40,14 @@ abstract class TestCase extends BaseTestCase
         $this->assertSame('mysql', config('database.default'));
         $this->assertSame('127.0.0.1', config('database.connections.mysql.host'));
         $this->assertSame(3311, (int) config('database.connections.mysql.port'));
-        $this->assertSame('logistics_system_test', DB::connection()->getDatabaseName());
         $this->assertSame('viettrung_qa_runner', config('database.connections.mysql.username'));
-        $this->assertSame(
-            'viettrung_qa_runner',
-            DB::selectOne("SELECT SUBSTRING_INDEX(CURRENT_USER(), '@', 1) AS username")->username,
-        );
+        $this->assertEmpty(config('database.connections.mysql.url'));
 
-        // GitHub publishes container port 3306 as runner port 3311. A local QA
-        // server may listen directly on 3311; neither case permits local 3306.
-        $expectedServerPort = getenv('GITHUB_ACTIONS') === 'true' ? 3306 : 3311;
-        $this->assertSame($expectedServerPort, (int) DB::selectOne('SELECT @@port AS port')->port);
+        // GitHub publishes the MySQL service's port 3306 on runner port 3311.
+        $githubActions = getenv('GITHUB_ACTIONS') === 'true';
+        $identity = DB::selectOne('SELECT CURRENT_USER() AS account, DATABASE() AS database_name, @@port AS server_port');
+        $this->assertSame('logistics_system_test', $identity->database_name);
+        $this->assertSame($githubActions ? 'viettrung_qa_runner@%' : 'viettrung_qa_runner@127.0.0.1', $identity->account);
+        $this->assertSame($githubActions ? 3306 : 3311, (int) $identity->server_port);
     }
 }

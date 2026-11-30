@@ -24,6 +24,7 @@ class CustomerAuthenticationTest extends TestCase
             $table->id();
             $table->string('code')->unique();
             $table->string('name');
+            $table->string('vip_group', 50)->nullable();
             $table->string('phone');
             $table->string('email')->nullable();
             $table->string('status')->default('active');
@@ -75,7 +76,7 @@ class CustomerAuthenticationTest extends TestCase
         $response->assertCreated()
             ->assertJsonPath('email_verification_required', true)
             ->assertJsonPath('verification_email_sent', true);
-        $this->assertDatabaseHas('customers', ['email' => 'new@example.com', 'phone' => '+84912345678']);
+        $this->assertDatabaseHas('customers', ['email' => 'new@example.com', 'phone' => '+84912345678', 'vip_group' => 'Bronze']);
         $this->assertDatabaseHas('customer_accounts', ['email' => 'new@example.com', 'status' => 'pending', 'email_verified_at' => null]);
         $this->getJson('/customer-auth/me')->assertUnauthorized();
     }

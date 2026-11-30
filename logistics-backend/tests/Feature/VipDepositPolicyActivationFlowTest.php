@@ -14,31 +14,19 @@ use App\Models\Role;
 use App\Models\User;
 use App\Models\VipTier;
 use App\Services\Orders\OrderPricingService;
-use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
-use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
-use Tests\CreatesApplication;
+use Tests\TestCase;
 
-class VipDepositPolicyActivationFlowTest extends BaseTestCase
+class VipDepositPolicyActivationFlowTest extends TestCase
 {
-    use CreatesApplication;
-    use RefreshDatabase;
-
-    protected function setUp(): void
-    {
-        parent::setUp();
-
-        $identity = DB::selectOne('SELECT CURRENT_USER() AS account, DATABASE() AS db, @@port AS port');
-        $this->assertSame('mysql', DB::connection()->getDriverName());
-        $this->assertSame('viettrung_qa_runner@127.0.0.1', (string) $identity->account);
-        $this->assertSame('logistics_system_test', (string) $identity->db);
-        $this->assertSame(3311, (int) $identity->port);
-    }
+    use DatabaseTransactions;
 
     public function test_bronze_low_uses_sixty_five_percent_end_to_end(): void
     {
+        $this->assertApprovedMysqlTestConnection();
+
         $role = Role::query()->create([
             'name' => 'VIP activation QA',
             'permissions' => ['orders.update'],

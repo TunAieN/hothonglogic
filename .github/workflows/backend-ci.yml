@@ -85,6 +85,15 @@ jobs:
       - name: Run tests
         run: php artisan test
 
+      - name: Run SQLite authentication and migration tests
+        run: php vendor/bin/phpunit --no-configuration --filter 'CustomerAuthentication(?:Migration)?Test' tests/Feature
+        env:
+          DB_CONNECTION: sqlite
+          DB_DATABASE: ":memory:"
+          DATABASE_URL: ""
+          APP_CONFIG_CACHE: bootstrap/cache/config.ci-sqlite.php
+          BCRYPT_ROUNDS: "4"
+
       - name: Check code style
         run: ./vendor/bin/pint --test
 
