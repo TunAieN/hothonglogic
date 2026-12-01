@@ -408,7 +408,8 @@ export const CustomSider: React.FC<SidebarProps> = ({
     () => menuSections
       .map((section) => ({
         ...section,
-        items: section.items.filter((item) => !item.permission || hasPermission(identity, item.permission)),
+        items: section.items.filter((item) => !item.permission || hasPermission(identity, item.permission)
+          || (item.key === "/cn-batches" && identity?.role?.key === "china_warehouse_partner" && hasPermission(identity, "cn_batches.create"))),
       }))
       .filter((section) => section.items.length > 0),
     [identity],

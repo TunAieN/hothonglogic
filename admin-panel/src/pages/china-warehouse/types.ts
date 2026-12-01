@@ -19,6 +19,9 @@ export type ChinaWarehousePackage = {
   orderTrackingId?: string;
   receiverName: string;
   receiverUserId?: string;
+  crossBorderServiceId?: string;
+  crossBorderRouteId?: string;
+  crossBorderServiceName?: string;
   trackingCode: string;
   originalTrackingNumber?: string | null;
   receivedDate: string;

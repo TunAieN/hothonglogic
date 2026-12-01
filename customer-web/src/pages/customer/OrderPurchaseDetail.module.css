@@ -78,23 +78,36 @@
 .products th { background: #eff4fc; color: var(--detail-navy); font-size: 11px; line-height: 1.3; }
 .products th:first-child { border-top-left-radius: 8px; }
 .products th:last-child { border-top-right-radius: 8px; }
-.products th:nth-child(1) { width: 33%; }
+.products th:nth-child(1) { width: 35%; }
 .products th:nth-child(2) { width: 19%; }
 .products th:nth-child(3) { width: 6%; }
 .products th:nth-child(4), .products th:nth-child(5) { width: 12%; }
-.products th:nth-child(6) { width: 18%; }
+.products th:nth-child(6) { width: 16%; }
 .products td { border-top: 1px solid #edf1f7; font-size: 12px; }
-.products th:nth-child(n+3), .products td:nth-child(n+3) { text-align: center; }
+.products th:nth-child(3), .products td:nth-child(3) { text-align: center; }
+.products th:nth-child(4), .products th:nth-child(5), .products td:nth-child(4), .products td:nth-child(5) { text-align: right; font-variant-numeric: tabular-nums; }
 .product { display: flex; align-items: flex-start; gap: 8px; }
-.product > :first-child { flex: 0 0 52px; width: 52px; height: 52px; border-radius: 8px; }
+.product > :first-child { flex: 0 0 56px; width: 56px; height: 56px; border-radius: 8px; }
 .product > div { min-width: 0; }
-.product strong { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-height: 1.35; }
+.product strong { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.45; font-size: 13px; font-weight: 650; }
 .productLinks { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; margin-top: 4px; color: #1457c5; font-size: 11px; font-weight: 700; }
 .productLinks a { display: inline-flex; align-items: center; gap: 3px; color: #1457c5; }
 .productLinks a:hover { text-decoration: underline; }
-.variant { display: grid; gap: 2px; }
-.variant small, .productNote { display: block; color: var(--detail-muted); font-size: 11px; }
-.productNote { margin-top: 4px; }
+.variant { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; margin-top: 4px; color: var(--detail-muted); font-size: 11px; }
+.sku { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--detail-muted); font-size: 11px; }
+.productInfo { flex: 1; }
+.shop { display: grid; gap: 4px; min-width: 0; }
+.shop strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 12px; font-weight: 650; line-height: 1.45; }
+.shop small { color: var(--detail-muted); font-size: 11px; }
+.shop a { display: inline-flex; align-items: center; gap: 4px; width: fit-content; color: #1457c5; font-size: 11px; }
+.shop a:hover { text-decoration: underline; }
+.cardSubtitle { margin-left: auto; color: var(--detail-muted); font-size: 12px; white-space: nowrap; }
+.productNote { position: relative; color: var(--detail-muted); font-size: 11px; font-weight: 400; }
+.productNote summary { display: flex; gap: 3px; align-items: center; cursor: pointer; list-style: none; }
+.productNote summary::-webkit-details-marker { display: none; }
+.productNote summary:focus-visible, .shop a:focus-visible, .productLinks a:focus-visible { outline: 2px solid var(--detail-blue); outline-offset: 3px; border-radius: 2px; }
+.productNote[open] summary { color: var(--detail-blue); }
+.productNote p { position: absolute; z-index: 2; top: 100%; left: 0; width: min(280px, 65vw); max-height: 180px; overflow: auto; margin: 5px 0 0; padding: 10px; border: 1px solid var(--detail-border); border-radius: 8px; background: #fff; box-shadow: 0 4px 15px #102a4c20; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
 .mobileLabel { display: none; }
 .stat strong > [class*="statusBadge"], .products td > [class*="statusBadge"], .timeline li > [class*="statusBadge"] {
   max-width: 100%;
@@ -138,6 +151,7 @@
   .products td:nth-child(-n+2) { grid-column: 1 / -1; }
   .products td:first-child { border: 0; }
   .products td:nth-child(n) { text-align: left; }
+  .products td:nth-child(2) .shop { grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px; }
   .mobileLabel { display: block; margin-bottom: 2px; color: var(--detail-muted); font-size: 11px; }
   .timeline li { grid-template-columns: auto minmax(0, 1fr); }
   .timeline li > :last-child:not(:nth-child(2)) { grid-column: 2; justify-self: start; }

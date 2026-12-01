@@ -78,10 +78,12 @@ function extractSellerInfo() {
         const text = normalizeText(element?.textContent);
         if (!text) continue;
 
-        const link = element.closest('a[href]');
+        const link = element.closest('a[href]') || element.querySelector('a[href]');
         return {
             seller: text,
-            sellerUrl: link?.href || ''
+            sellerUrl: link?.href || '',
+            shopId: element.getAttribute('data-shop-id') || element.closest('[data-shop-id]')?.getAttribute('data-shop-id') || null,
+            sellerId: element.getAttribute('data-seller-id') || element.closest('[data-seller-id]')?.getAttribute('data-seller-id') || null
         };
     }
 
@@ -366,6 +368,8 @@ function extractProductInfo() {
     if (sellerInfo.seller) {
         productData.seller = sellerInfo.seller;
     }
+    if (sellerInfo.shopId) { productData.shop_id = sellerInfo.shopId; productData.shop_id_source = "shop_block_attribute"; }
+    if (sellerInfo.sellerId) productData.seller_id = sellerInfo.sellerId;
     if (sellerInfo.sellerUrl) {
         productData.sellerUrl = sellerInfo.sellerUrl;
     }

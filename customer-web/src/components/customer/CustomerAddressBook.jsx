@@ -65,6 +65,7 @@ export function PurchaseCheckoutModal({ onClose, onConfirm, busy, items = [], in
   const [editor, setEditor] = useState(null);
   const [options, setOptions] = useState(null);
   const [optionsError, setOptionsError] = useState("");
+  const [serviceKey, setServiceKey] = useState("");
   const pickup = delivery === "pickup_at_warehouse";
   const { addresses, loading, error, load } = useAddressBook(delivery === "delivery");
   useEffect(() => {
@@ -76,6 +77,9 @@ export function PurchaseCheckoutModal({ onClose, onConfirm, busy, items = [], in
   const address = addresses.find((item) => String(item.id) === String(addressId))
     ?? (addressId == null ? addresses.find((item) => item.is_default) ?? addresses[0] : null);
   const warehouse = options?.warehouses?.find((item) => String(item.id) === warehouseId);
+  const chooseService = !initial && options?.cross_border_enabled;
+  const services = (options?.cross_border_options ?? []).filter((item) => !pickup || String(item.vn_warehouse_id) === warehouseId);
+  const service = services.find((item) => `${item.id}:${item.route_id}` === serviceKey);
   const payOnReceipt = pickup ? "pickup" : "cod";
   const receiptAvailable = pickup ? options?.pickup_collection_available : options?.cod_available;
   const reference = getTotals(items);
@@ -85,7 +89,7 @@ export function PurchaseCheckoutModal({ onClose, onConfirm, busy, items = [], in
   const estimatedCod = estimatedGoods !== null && receiptAvailable && options?.vip_cod
     ? Math.min(estimatedGoods, options.vip_cod.max_cod_vnd) : null;
   const canSubmit = options?.ready && delivery && (payment === "prepaid" || (payment === payOnReceipt && receiptAvailable))
-    && (pickup ? warehouse && confirmed : address && !loading);
+    && (pickup ? warehouse && confirmed : address && !loading) && (!chooseService || service);
   const changeDelivery = (method) => {
     setDelivery(method);
     setPayment("");
@@ -95,6 +99,7 @@ export function PurchaseCheckoutModal({ onClose, onConfirm, busy, items = [], in
   const submit = () => onConfirm({
     delivery_method: delivery, collection_method: payment,
     ...(pickup ? { vn_warehouse_id: Number(warehouse.id), warehouse_confirmed: true } : { customer_address_id: Number(address.id) }),
+    ...(chooseService ? { cross_border_service_id: Number(service.id), cross_border_route_id: Number(service.route_id) } : {}),
   });
 
   return <Modal open onClose={() => { if (!busy) onClose(); }} title={initial ? "Cập nhật giao nhận và thanh toán" : "Xác nhận yêu cầu mua hộ"} icon={MapPin} className={css.selectionModal}>
@@ -152,8 +157,23 @@ export function PurchaseCheckoutModal({ onClose, onConfirm, busy, items = [], in
             {estimatedGoods > estimatedCod && ` · Phần vượt hạn mức dự kiến cần trả trước ${formatVnd(estimatedGoods - estimatedCod)}`}.</p>}
         </div>}
       </fieldset>}
+      {chooseService && <fieldset className={css.checkoutGroup} disabled={busy}>
+        <legend>Dịch vụ vận chuyển Trung Quốc → Việt Nam</legend>
+        <div className={css.checkoutCards}>
+          {services.map((item) => {
+            const key = `${item.id}:${item.route_id}`;
+            return <label key={key}>
+              <input type="radio" name="purchase-cross-border" checked={serviceKey === key} onChange={() => setServiceKey(key)} />
+              <span><strong>{item.name}</strong><small>{item.description}</small><small>{item.eta_min_days}–{item.eta_max_days} ngày kể từ khi xuất lô</small><small>{item.route_name} · {item.destination}</small></span>
+            </label>;
+          })}
+        </div>
+        {!services.length && <p>{pickup && !warehouse ? "Chọn kho nhận để xem dịch vụ hỗ trợ." : "Chưa có dịch vụ vận chuyển cho kho hoặc tuyến này."}</p>}
+        <p>Cước tính theo cân tính phí. Phí chính thức được xác định sau khi có cân tính phí của kiện.</p>
+      </fieldset>}
       <section className={css.checkoutSection}>
         <h3>Tóm tắt lựa chọn</h3>
+        {chooseService && service && <p>{service.name} · {service.route_name}</p>}
         {!!items.length && <ul>{items.map((item) => <li key={item.local_item_id}>{item.title} × {item.quantity}</li>)}</ul>}
         {delivery && <p>{pickup ? "Nhận tại kho Việt Nam" : "Giao tận nơi"} · {pickup ? warehouse?.address : address?.full_address}</p>}
         {payment && <p>{checkoutPaymentLabels[payment]}</p>}

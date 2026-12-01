@@ -37,6 +37,16 @@ describe("customer local cart", () => {
     expect(getCart(11).items).toEqual([]);
   });
 
+  it("keeps the attempt key when only the cross-border option changes", () => {
+    addItem(11, item());
+    const snapshot = getCart(11).items;
+    const checkout = { delivery_method: "delivery", collection_method: "prepaid", cross_border_service_id: 2, cross_border_route_id: 5 };
+    const first = getOrCreateSubmission(11, snapshot, "", checkout);
+    const revised = getOrCreateSubmission(11, snapshot, "", { ...checkout, cross_border_service_id: 3 });
+    expect(revised.signature).not.toBe(first.signature);
+    expect(revised.idempotency_key).toBe(first.idempotency_key);
+  });
+
   it("keeps items changed or added while a submitted snapshot is in flight", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-11-30T12:00:00Z"));
@@ -125,4 +135,15 @@ describe("customer local cart", () => {
     vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => { throw new DOMException("full", "QuotaExceededError"); });
     expect(() => addItem(11, item())).toThrow("Không thể lưu giỏ hàng");
   });
+});
+
+it("preserves the extension shop URL through local snapshots, edits and reloads", () => {
+ localStorage.clear(); const added=addItem(11,item({seller_url:"https://shop123.taobao.com/",shop_name:"Shop A"})).item;
+ expect(getCart(11).items[0].seller_url).toBe("https://shop123.taobao.com/");
+ updateItem(11,added.local_item_id,{quantity:2});expect(getCart(11).items[0].seller_url).toBe("https://shop123.taobao.com/");
+});
+
+it("retains structured product-bound shop metadata in the cart without inventing identity",()=>{
+ localStorage.clear();const profile={platform:'taobao',product_id:'1',product_url:'https://item.taobao.com/item.htm?id=1',shop_id:'229132718',shop_url:'https://shop229132718.world.taobao.com/',seller_id:'other',collected_at:'2026-12-01T00:00:00Z',collection_source:'customer_extension',verification_status:'identified'};
+ const added=addItem(11,item({shop_source:profile})).item;updateItem(11,added.local_item_id,{quantity:2});expect(getCart(11).items[0].shop_source).toEqual(profile);
 });

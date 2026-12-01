@@ -13,6 +13,7 @@ use App\Models\OrderTracking;
 use App\Models\OrderTrackingItem;
 use App\Models\User;
 use App\Services\Auth\PermissionService;
+use App\Services\Orders\CrossBorderShipping;
 use App\Services\Warehouses\China\CnPackageTrackingInputPolicy;
 use App\Support\BusinessWriteGuard;
 use Illuminate\Database\Eloquent\Builder;
@@ -122,6 +123,7 @@ class CnPackageResolver
             ]);
 
             $this->refreshOrderTrackingStatus($matchedTracking);
+            app(CrossBorderShipping::class)->inherit($package);
             $this->syncOrderReceivingStatus($package);
 
             return $package->fresh(['warehouse', 'receiver.role', 'order.customer', 'order.items', 'orderTracking.trackingItems.orderItem', 'currentBatchPackage.batch.warehouse', 'packageItems.orderItem']);
@@ -246,6 +248,7 @@ class CnPackageResolver
 
         $package->update($changes);
         if ($tracking) {
+            app(CrossBorderShipping::class)->inherit($package);
             $this->refreshOrderTrackingStatus($tracking);
             $this->syncOrderReceivingStatus($package);
         }
@@ -359,15 +362,15 @@ class CnPackageResolver
                 throw new CnPackageInputException('Một sản phẩm chỉ được xác nhận một lần trong mỗi kiện.');
             }
 
-            $otherTotals = CnPackageItem::query()
-                ->whereIn('order_item_id', $selectedItems->pluck('order_item.id'))
-                ->where('cn_package_id', '<>', $package->id)
-                ->groupBy('order_item_id')->selectRaw('order_item_id, SUM(quantity) AS quantity')
-                ->pluck('quantity', 'order_item_id');
+            $inspection = app(\App\Services\Orders\DomesticTrackingPurchase::class)->inspection($tracking, $package);
+            $limits = collect($inspection['quantities'])->keyBy('order_item_id');
 
             foreach ($selectedItems as $selection) {
                 $item = $selection['order_item'];
-                $remaining = max(0, (int) $item->quantity - (int) $otherTotals->get($item->id, 0));
+                if (! $limits[$item->id]['eligible']) {
+                    throw new CnPackageInputException('SKU không thuộc một đơn mua đã xác nhận của vận đơn. Hãy xác minh liên kết trước khi kiểm item.', 'items');
+                }
+                $remaining = $limits[$item->id]['remaining'];
                 if ($selection['quantity'] > $remaining) {
                     throw new CnPackageInputException("SKU #{$item->id} chỉ còn {$remaining} đơn vị có thể xác nhận. Hãy ghi số lượng thừa vào ghi chú ngoại lệ.", 'items');
                 }

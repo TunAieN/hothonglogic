@@ -59,8 +59,8 @@ export function ChinaPurchaseDraftCosts({ value, saved, requireReason, goodsCent
   };
   const display = (cents: number) => `${(cents / 100).toFixed(2)} CNY`;
 
-  return <Card size="small" title="Phí nội địa Trung Quốc và ảnh minh chứng">
-    <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+  return <Card size="small" title="Phí nội địa và minh chứng mua hàng">
+    <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
       <Row gutter={[12, 12]}>
         <Col xs={24} sm={12}>
           <Typography.Text>Trạng thái phí ship</Typography.Text>
@@ -126,7 +126,7 @@ export function ChinaPurchaseDraftCosts({ value, saved, requireReason, goodsCent
             {savedEvidenceCount > 0 ? `${totalEvidence} / 12 ảnh` : `Đã chọn ${totalEvidence} / 12`}
           </span>
         </div>
-        <Alert showIcon type="info" message="Khách xem được ảnh ngay khi lưu. Hãy che mật khẩu, số tài khoản, dữ liệu nội bộ và thông tin cá nhân của người khác trước khi tải." />
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>Ảnh được hiển thị cho khách sau khi ghi nhận. Hãy che thông tin nhạy cảm trước khi tải.</Typography.Text>
         {files.length > 0 && <div className="taobao-evidence-gallery__grid" aria-label="Ảnh minh chứng đã chọn">
           <Image.PreviewGroup>
             {files.map((row, index) => <div className="taobao-evidence-tile" key={row.key}>
@@ -153,7 +153,7 @@ export function ChinaPurchaseDraftCosts({ value, saved, requireReason, goodsCent
             Thêm ảnh
           </button>}
         </div>}
-        {!full && remainingUploadSlots === 0 && <Typography.Text type="secondary">Đã đủ ảnh cho lần gửi này. Có thể lưu bản nháp để gửi thêm.</Typography.Text>}
+        {!full && remainingUploadSlots === 0 && <Typography.Text type="secondary">Đã đủ ảnh cho lần gửi này. Hãy giảm số ảnh nếu cần thay đổi.</Typography.Text>}
         {fileError && <Alert type="error" showIcon message={fileError} />}
       </section>
     </Space>

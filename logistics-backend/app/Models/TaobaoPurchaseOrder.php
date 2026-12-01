@@ -41,4 +41,14 @@ class TaobaoPurchaseOrder extends Model
     {
         return $this->belongsToMany(OrderTracking::class, 'taobao_purchase_order_trackings')->withPivot('linked_by')->withTimestamps();
     }
+
+    public function getDomesticReceiptRemainingAttribute(): ?int
+    {
+        return app(\App\Services\Orders\DomesticTrackingPurchase::class)->remainingToReceive($this);
+    }
+
+    public function getDomesticTrackingQuotaAttribute(): array
+    {
+        return app(\App\Services\Orders\DomesticTrackingPurchase::class)->quota($this);
+    }
 }

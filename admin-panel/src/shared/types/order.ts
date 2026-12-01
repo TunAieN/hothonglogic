@@ -17,7 +17,12 @@ export type OrderStatus =
   | "cancelled"
   | "awaiting_tracking";
 
+export type ProductShopSource = { platform?: string | null; product_id?: string | null; product_url?: string | null; source_url?: string | null; shop_id?: string | null; shop_url?: string | null; shop_name?: string | null; seller_id?: string | null; collected_at?: string | null; collection_source?: string | null; verification_status?: string | null };
 export interface OrderItem {
+  shop_source?: ProductShopSource | null;
+  shop_sync_status?: "identified" | "unavailable" | "approval_required";
+  shop_sync_message?: string;
+  proposed_shop_source?: ProductShopSource | null;
   id: string;
   product_name: string;
   product_link?: string | null;
@@ -149,6 +154,10 @@ export interface CnPackage {
   order_id?: string | null;
   receiver_name?: string | null;
   receiver_user_id?: string | null;
+  cross_border_service_id?: string | null;
+  cross_border_route_id?: string | null;
+  cross_border_service?: { id: string; code: string; name: string } | null;
+  package_items_count?: number;
   tracking_number?: string | null;
   declared_value?: number | null;
   carrier?: string | null;

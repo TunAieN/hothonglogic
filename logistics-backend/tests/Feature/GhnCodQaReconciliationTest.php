@@ -21,12 +21,15 @@ use App\Services\Shipping\GhnCodQaReconciliation;
 use App\Services\Shipping\GhnStagingDispatchService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Laravel\Sanctum\Sanctum;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TestCase;
 
@@ -34,12 +37,23 @@ final class GhnCodQaReconciliationTest extends TestCase
 {
     use DatabaseTransactions;
 
-    public function test_bronze_shortfall_is_paid_by_wallet_exactly_once_before_cod_approval(): void
+    public static function vietnamMidnight(): array
+    {
+        return [
+            'one second before midnight' => ['2026-11-28 16:59:59', '2026-11-28'],
+            'midnight while UTC is still the previous day' => ['2026-11-28 17:00:00', '2026-11-29'],
+        ];
+    }
+
+    #[DataProvider('vietnamMidnight')]
+    public function test_bronze_shortfall_is_paid_by_wallet_exactly_once_before_cod_approval(string $utc, string $expectedLocalDay): void
     {
         $this->assertApprovedMysqlTestConnection();
         if (! Schema::hasColumn('ghn_cod_qa_settlement_lines', 'payment_transaction_id')) {
             $this->markTestSkipped('Migration 065 must be installed on QA.');
         }
+        $this->travelTo(Carbon::parse($utc, 'UTC'));
+        $this->assertSame($expectedLocalDay, now('Asia/Ho_Chi_Minh')->toDateString());
         Http::preventStrayRequests();
         config([
             'services.ghn.mode' => 'test', 'services.ghn.test_base_url' => GhnClient::STAGING_URL,
@@ -304,11 +318,19 @@ final class GhnCodQaReconciliationTest extends TestCase
     {
         $service = app(GhnCodQaReconciliation::class);
         $dispatch->update(['carrier_cod_state' => 'transferred', 'cod_collected_at' => now()->subHours(5), 'cod_transferred_at' => now()->subHours(3)]);
-        $batch = $service->recordStatement($operator, [
+        $statement = [
             'shop_id' => 242498, 'statement_reference' => 'QA-'.$suffix, 'statement_evidence' => 'QA fixture statement',
             'period_from' => now('Asia/Ho_Chi_Minh')->subDay()->toDateString(), 'period_to' => now('Asia/Ho_Chi_Minh')->toDateString(),
             'lines' => [['dispatch_id' => $dispatch->id, 'gross_vnd' => $dispatch->cod_vnd, 'fee_vnd' => 10_000, 'adjustment_vnd' => 0]],
-        ]);
+        ];
+        try {
+            $service->recordStatement($operator, [...$statement, 'period_to' => now('Asia/Ho_Chi_Minh')->addDay()->toDateString()]);
+            $this->fail('The statement accepted a future Vietnamese business date.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('period_to', $exception->errors());
+        }
+        $batch = $service->recordStatement($operator, $statement);
+        $this->assertSame($statement['period_to'], $batch->period_to);
         $service->recordBank($operator, $batch->id, ['bank_reference' => 'QA-'.$suffix, 'bank_evidence' => 'QA fixture bank credit',
             'bank_received_at' => now()->subHour()->toIso8601String(), 'received_vnd' => $dispatch->cod_vnd - 10_000]);
         $this->assertSame('settled', $service->approve($reviewer, $batch->id, 'QA independent check matched')->status);

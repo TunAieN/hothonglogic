@@ -535,6 +535,7 @@ class OrderResolver
             ->map(fn (array $trackingInput) => $this->normalizeTrackingPayload($trackingInput, $orderItems));
 
         $this->assertTrackingNumbersUniqueWithinOrder($trackingPayloads);
+        app(\App\Services\Orders\DomesticTrackingPurchase::class)->validateBatch($order, $trackingPayloads, $existingTrackings);
         if ($trackingPayloads->contains('has_tracking_items', true)) {
             $effectiveAllocations = $trackingPayloads->map(function (array $payload) use ($existingTrackings, $orderItems) {
                 $tracking = $existingTrackings->get($payload['id']);
@@ -554,6 +555,9 @@ class OrderResolver
         $keepTrackingIds = [];
 
         foreach ($trackingPayloads as $payload) {
+            if ($payload['taobao_purchase_order_ids'] !== null) {
+                app(\App\Services\Orders\DomesticTrackingPurchase::class)->single($payload['taobao_purchase_order_ids']);
+            }
             $selectedItems = $payload['package_items'];
             $tracking = null;
 
@@ -563,6 +567,15 @@ class OrderResolver
 
             if ($payload['id'] !== null && ! $tracking) {
                 throw new HttpException(422, 'Tracking does not belong to this order.');
+            }
+            if ($tracking && $payload['taobao_purchase_order_ids'] !== null) {
+                $beforeIds = $tracking->taobaoPurchaseOrders()->pluck('taobao_purchase_orders.id')->map(fn ($id) => (int) $id)->sort()->values()->all();
+                $requestedIds = collect($payload['taobao_purchase_order_ids'])->sort()->values()->all();
+                $expectedIds = $payload['expected_taobao_purchase_order_ids'];
+                if (($expectedIds !== null && $beforeIds !== collect($expectedIds)->sort()->values()->all())
+                    || ($expectedIds === null && $beforeIds !== $requestedIds)) {
+                    throw new \App\Exceptions\CnPackageInputException('Liên kết vận đơn đã thay đổi hoặc thiếu phiên bản đối chiếu. Hãy mở lại cửa sổ vận đơn.');
+                }
             }
 
             $keepWarehouseEvidence = $tracking?->packages->contains(fn (CnPackage $package) => $package->received_at !== null) ?? false;
@@ -637,10 +650,17 @@ class OrderResolver
                 }
             }
 
+            if ($payload['taobao_purchase_order_ids'] === null && $payload['has_tracking_items']
+                && $tracking->taobaoPurchaseOrders()->exists()) {
+                app(\App\Services\Orders\DomesticTrackingPurchase::class)->validateLink(
+                    $tracking, $tracking->taobaoPurchaseOrders()->pluck('taobao_purchase_orders.id')->all(), true,
+                );
+            }
             $this->reconcilePackagesWithTracking($tracking);
 
             if ($payload['taobao_purchase_order_ids'] !== null) {
                 $purchaseIds = collect($payload['taobao_purchase_order_ids'])->unique()->values();
+                app(\App\Services\Orders\DomesticTrackingPurchase::class)->validateLink($tracking, $purchaseIds->all(), true);
                 $validCount = TaobaoPurchaseOrder::query()->where('order_id', $order->id)->whereIn('id', $purchaseIds)->count();
                 if ($validCount !== $purchaseIds->count()) {
                     throw new HttpException(422, 'Đơn mua Taobao liên kết vận đơn không thuộc đơn VietTrung này.');
@@ -721,6 +741,8 @@ class OrderResolver
             'note' => $this->normalizeOptionalString($trackingInput['note'] ?? null),
             'package_items' => $selectedItems,
             'has_tracking_items' => isset($trackingInput['tracking_items']) || isset($trackingInput['package_items']),
+            'expected_taobao_purchase_order_ids' => array_key_exists('expected_taobao_purchase_order_ids', $trackingInput)
+                ? array_map('intval', $trackingInput['expected_taobao_purchase_order_ids'] ?? []) : null,
             // Omitted means preserve legacy links. An explicit array replaces only
             // the purchase links of this tracking; it never invokes purchase sync.
             'taobao_purchase_order_ids' => array_key_exists('taobao_purchase_order_ids', $trackingInput)

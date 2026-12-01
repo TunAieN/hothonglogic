@@ -25,7 +25,7 @@ export function validateDraftEvidence(files: File[], existingCount: number, rema
   }
   if (existingCount + files.length > 12) return "Mỗi đơn mua lưu tối đa 12 ảnh, tính cả ảnh đã lưu.";
   if (files.length > remainingUploadSlots) {
-    return `Lần gửi này chỉ còn chỗ cho ${remainingUploadSlots} ảnh. Bạn có thể lưu bản nháp để gửi thêm ảnh.`;
+    return `Lần gửi này chỉ còn chỗ cho ${remainingUploadSlots} ảnh. Hãy giảm số ảnh trước khi gửi.`;
   }
   return null;
 }
@@ -68,10 +68,11 @@ export function purchaseMutationRows(purchases: TaobaoPurchase[]) {
   }));
 }
 
-export function purchaseMultipart(purchases: TaobaoPurchase[], confirm: boolean, requestId: string): FormData {
+export function purchaseMultipart(purchases: TaobaoPurchase[], confirm: boolean, requestId: string, confirmPurchaseCode?: string): FormData {
   const form = new FormData();
   form.set("request_id", requestId);
   form.set("confirm", confirm ? "1" : "0");
+  if (confirmPurchaseCode) form.set("confirm_purchase_code", confirmPurchaseCode);
   form.set("purchases_json", JSON.stringify(purchaseMutationRows(purchases).map((row, index) => ({
     ...row,
     shipping: purchaseShippingChange(purchases[index]),

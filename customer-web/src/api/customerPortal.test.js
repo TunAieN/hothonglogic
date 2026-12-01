@@ -34,6 +34,7 @@ describe('customer purchase API', () => {
     await expect(getCustomerOrder(91)).resolves.toEqual({ order: { id: 91 } })
 
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/customer-portal/orders/91'])
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({ cache: 'no-store', credentials: 'include' })
   })
 
   it('uses CSRF protection and sends the browser-cart snapshot only on submission', async () => {

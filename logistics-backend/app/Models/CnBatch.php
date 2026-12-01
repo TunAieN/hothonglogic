@@ -3,6 +3,9 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class CnBatch extends Model
 {
@@ -59,6 +62,7 @@ class CnBatch extends Model
     ];
 
     protected $casts = [
+        'partner_confirmed_at' => 'datetime',
         'total_packages' => 'integer',
         'transport_container_count' => 'integer',
         'total_weight' => 'float',
@@ -76,6 +80,46 @@ class CnBatch extends Model
         'dispatch_snapshot' => 'array',
         'dispatch_progress' => 'array',
     ];
+
+    public function logisticsPartner(): BelongsTo
+    {
+        return $this->belongsTo(LogisticsPartner::class);
+    }
+
+    public function crossBorderRoute(): BelongsTo
+    {
+        return $this->belongsTo(CrossBorderRoute::class);
+    }
+
+    public function crossBorderService(): BelongsTo
+    {
+        return $this->belongsTo(CrossBorderService::class);
+    }
+
+    public function creator(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function partnerConfirmer(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'partner_confirmed_by');
+    }
+
+    public function partnerCost(): HasOne
+    {
+        return $this->hasOne(PartnerBatchCost::class, 'cn_batch_id');
+    }
+
+    public function partnerTransportEvents(): HasMany
+    {
+        return $this->hasMany(PartnerTransportEvent::class, 'cn_batch_id');
+    }
+
+    public function partnerEvidences(): HasMany
+    {
+        return $this->hasMany(PartnerEvidence::class, 'cn_batch_id');
+    }
 
     public function warehouse()
     {

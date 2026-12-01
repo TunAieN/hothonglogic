@@ -5,10 +5,13 @@ namespace Tests\Feature;
 use App\Models\Customer;
 use App\Models\CustomerAccount;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class CustomerAuthenticationQaE2ETest extends TestCase
@@ -228,5 +231,73 @@ class CustomerAuthenticationQaE2ETest extends TestCase
     public function test_csrf_cookie_is_available_in_qa(): void
     {
         $this->get('/sanctum/csrf-cookie')->assertNoContent();
+    }
+
+    public function test_logout_destroys_the_old_cookie_session_and_preserves_another_valid_session(): void
+    {
+        $sessionDirectory = storage_path('framework/sessions/logout-replay-'.Str::uuid());
+        File::ensureDirectoryExists($sessionDirectory);
+        Config::set(['session.driver' => 'file', 'session.files' => $sessionDirectory]);
+        $this->withCredentials();
+        $customer = Customer::create([
+            'code' => 'QA-LOGOUT-REPLAY', 'name' => 'Synthetic Logout Customer',
+            'phone' => '+84934567893', 'email' => 'logout.replay.qa@example.invalid', 'status' => 'active',
+        ]);
+        $account = CustomerAccount::create([
+            'customer_id' => $customer->id, 'email' => $customer->email, 'phone_e164' => $customer->phone,
+            'password' => 'SyntheticQaPassword123', 'status' => 'active', 'email_verified_at' => now(),
+        ]);
+        $cookieName = config('session.cookie');
+        $credentials = ['email' => $account->email, 'password' => 'SyntheticQaPassword123'];
+
+        try {
+            $this->useBrowserSessionCookie(null);
+            $firstLogin = $this->postJson('/customer-auth/login', $credentials)->assertOk();
+            $firstCookie = $firstLogin->getCookie($cookieName, false)->getValue();
+            $firstSessionId = $firstLogin->getCookie($cookieName)->getValue();
+            $this->assertFileExists($sessionDirectory.DIRECTORY_SEPARATOR.$firstSessionId);
+
+            $this->useBrowserSessionCookie(null);
+            $secondLogin = $this->postJson('/customer-auth/login', $credentials)->assertOk();
+            $secondCookie = $secondLogin->getCookie($cookieName, false)->getValue();
+            $this->assertNotSame($firstCookie, $secondCookie);
+
+            $this->useBrowserSessionCookie($firstCookie);
+            $me = $this->getJson('/customer-auth/me')->assertOk()->assertJsonPath('account.id', $account->id);
+            $this->assertTrue($me->headers->hasCacheControlDirective('no-store'));
+            $this->useBrowserSessionCookie($firstCookie);
+            $logout = $this->postJson('/customer-auth/logout')->assertOk();
+            $this->assertTrue($logout->headers->hasCacheControlDirective('no-store'));
+            $this->assertFileDoesNotExist($sessionDirectory.DIRECTORY_SEPARATOR.$firstSessionId);
+            $newCookie = $logout->getCookie($cookieName, false)->getValue();
+
+            foreach ([$firstCookie, $newCookie] as $cookie) {
+                $this->useBrowserSessionCookie($cookie);
+                $this->getJson('/customer-auth/me')->assertUnauthorized();
+                $this->useBrowserSessionCookie($cookie);
+                $this->getJson('/customer-portal/purchase-checkout/options')->assertUnauthorized();
+            }
+
+            $this->useBrowserSessionCookie($secondCookie);
+            $this->getJson('/customer-auth/me')->assertOk()->assertJsonPath('account.id', $account->id);
+            $this->assertTrue(Hash::check($credentials['password'], $account->fresh()->password));
+            $this->assertDatabaseHas('customer_account_audit_logs', ['customer_account_id' => $account->id, 'event' => 'logout']);
+            $this->useBrowserSessionCookie(null);
+            $this->postJson('/customer-auth/login', $credentials)->assertOk();
+        } finally {
+            File::deleteDirectory($sessionDirectory);
+        }
+    }
+
+    private function useBrowserSessionCookie(?string $cookie): void
+    {
+        Auth::forgetGuards();
+        $this->app['session']->forgetDrivers();
+        $this->app->forgetInstance('session.store');
+        $this->defaultCookies = [];
+        $this->unencryptedCookies = [];
+        if ($cookie !== null) {
+            $this->withUnencryptedCookie(config('session.cookie'), $cookie);
+        }
     }
 }

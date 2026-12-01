@@ -21,6 +21,7 @@ type Values = Omit<DispatchFields, "departed_at" | "expected_arrival_at"> & {
 
 type Props = {
   batch: BatchViewModel; loading?: boolean; canDispatch: boolean;
+  partner?: boolean;
   onCancel: () => void; onSubmit: (input: DispatchBatchInput) => Promise<void>;
 };
 const toUtc = (value?: Dayjs) => value?.isValid() ? value.toISOString().slice(0, 19).replace("T", " ") : null;
@@ -51,12 +52,12 @@ const checks = [
   { name: "reviewedRoute", label: "Thông tin kho nhận và vận chuyển đã chính xác." },
 ] as const;
 
-export function DispatchBatchModal({ batch: summary, loading, canDispatch, onCancel, onSubmit }: Props) {
-  const workspace = useBatchWorkspace(summary.id);
+export function DispatchBatchModal({ batch: summary, loading, canDispatch, partner, onCancel, onSubmit }: Props) {
+  const workspace = useBatchWorkspace(summary.id, partner);
   if (workspace.batch?.status === "pending" && workspace.review) return <DispatchBatchWizard batch={workspace.batch} review={workspace.review}
-    loading={loading} canDispatch={canDispatch} onCancel={onCancel} onSubmit={onSubmit} onReload={workspace.reload} />;
-  return <Modal open centered width="min(94vw, 1120px)" rootClassName="cn-batch-workspace" onCancel={onCancel}
-    title={<BatchHeading title={`Xuất kho Trung Quốc — ${summary.batchCode}`} code={summary.batchCode} dispatch />}
+    loading={loading} canDispatch={canDispatch} partner={partner} onCancel={onCancel} onSubmit={onSubmit} onReload={workspace.reload} />;
+  return <Modal open centered width="min(calc(100vw - 32px), 1200px)" rootClassName="cn-batch-workspace" onCancel={onCancel}
+    title={<BatchHeading title="Xuất kho Trung Quốc" code={summary.batchCode} status={workspace.batch?.status ?? summary.status} dispatch />}
     footer={<Button onClick={onCancel}>Đóng</Button>}>
     {workspace.loading && <div className="cn-workspace-loading"><Spin /></div>}
     {workspace.batch && workspace.batch.status !== "pending" && <Alert showIcon type="info" message="Lô đã rời trạng thái chờ xuất. Tiến độ được khóa." />}
@@ -65,7 +66,7 @@ export function DispatchBatchModal({ batch: summary, loading, canDispatch, onCan
   </Modal>;
 }
 
-function DispatchBatchWizard({ batch, review, loading, canDispatch, onCancel, onSubmit, onReload }: Props & {
+function DispatchBatchWizard({ batch, review, loading, canDispatch, partner, onCancel, onSubmit, onReload }: Props & {
   review: BatchDispatchReview; onReload: () => void;
 }) {
   const [form] = Form.useForm<Values>();
@@ -120,7 +121,7 @@ function DispatchBatchWizard({ batch, review, loading, canDispatch, onCancel, on
       expected_revision: progress?.revision ?? 0, review_version: review.version, step: step + 1, complete,
       reviewed_package_ids: reviewed, review_checks: checks.filter(({ name }) => ({ reviewedList, reviewedIssues, reviewedRoute })[name]).map(({ name }) => name),
       fields: { ...fields, departed_at: toUtc(departedAt), expected_arrival_at: toUtc(expectedArrivalAt) },
-    });
+    }, partner);
     setProgress(saved);
     setDirty(false);
     return saved;
@@ -153,8 +154,8 @@ function DispatchBatchWizard({ batch, review, loading, canDispatch, onCancel, on
     }
   };
 
-  return <Modal open centered maskClosable={false} width="min(94vw, 1120px)" rootClassName="cn-batch-workspace"
-    title={<BatchHeading title={`Xuất kho Trung Quốc — ${batch.batchCode}`} code={batch.batchCode} dispatch />} onCancel={close}
+  return <Modal open centered maskClosable={false} width="min(calc(100vw - 32px), 1200px)" rootClassName="cn-batch-workspace"
+    title={<BatchHeading title="Xuất kho Trung Quốc" code={batch.batchCode} status={batch.status} dispatch />} onCancel={close}
     footer={closeWarning ? <Alert type="warning" showIcon className="cn-workspace-close-warning" message="Bạn muốn lưu thay đổi trước khi đóng?"
       description={<Space wrap>
         <Button disabled={working} onClick={() => setCloseWarning(false)}>Tiếp tục chỉnh sửa</Button>
@@ -183,7 +184,7 @@ function DispatchBatchWizard({ batch, review, loading, canDispatch, onCancel, on
           {progress.completed_through}/4 bước hoàn thành · Đã lưu tiến độ lúc {fromUtc(progress.saved_at)?.format("DD/MM/YYYY HH:mm")}
         </Typography.Text>}
         {progress?.needs_review && <Alert showIcon type="warning" message="Dữ liệu lô đã thay đổi. Hãy kiểm tra lại từ bước đầu." />}
-        <BatchFacts batch={batch} />
+        <BatchFacts batch={batch} review={{ ...review, progress }} />
         {error && <Alert showIcon type="error" message={error} action={<Button size="small" disabled={working} onClick={onReload}>
           {dirty ? "Bỏ sửa và tải lại" : "Tải lại tiến độ"}
         </Button>} />}
@@ -195,8 +196,8 @@ function DispatchBatchWizard({ batch, review, loading, canDispatch, onCancel, on
           <strong>Đã xác nhận rà soát lô: {reviewed.length}/{batch.packages.length} kiện.</strong>{" "}
           {!reviewedAll && <span>Mở chi tiết từng kiện để rà soát kết quả kiểm item đã lưu.</span>}
         </>} />
-        <BatchPackagesTable packages={batch.packages} review={review} onView={setInspected} reviewed={reviewed} />
-        {inspected && <BatchPackageItems pkg={inspected} warnings={inspectedReview?.warnings ?? []} onClose={() => setInspected(undefined)}
+        <BatchPackagesTable packages={batch.packages} review={review} onView={setInspected} reviewed={reviewed} partner={partner} />
+        {inspected && <BatchPackageItems pkg={inspected} warnings={inspectedReview?.warnings ?? []} partner={partner} onClose={() => setInspected(undefined)}
           onReview={inspectedReview?.issues.length === 0 ? () => {
             setReviewed((ids) => ids.includes(inspected.id) ? ids : [...ids, inspected.id]);
             setDirty(true);
@@ -204,7 +205,7 @@ function DispatchBatchWizard({ batch, review, loading, canDispatch, onCancel, on
           } : undefined} />}
         <Form.Item label="Kho nhận Việt Nam" name="destination_warehouse_id" rules={[{ required: true, message: "Vui lòng chọn kho nhận." }]}
           extra={!installedDestination ? "Chọn kho đang hoạt động để dùng khi xác nhận xuất." : undefined}>
-          <Select showSearch optionFilterProp="label" placeholder="Chọn kho nhận đang hoạt động" notFoundContent="Không có kho nhận đang hoạt động"
+          <Select disabled={Boolean(batch.crossBorder)} showSearch optionFilterProp="label" placeholder="Chọn kho nhận đang hoạt động" notFoundContent="Không có kho nhận đang hoạt động"
             onChange={() => form.setFieldValue("reviewedRoute", false)}
             options={review.destinations.map(({ id, code, name }) => ({ value: id, label: `${code} — ${name}` }))} />
         </Form.Item>
@@ -232,11 +233,11 @@ function DispatchBatchWizard({ batch, review, loading, canDispatch, onCancel, on
         <Typography.Title level={4}>Thông tin vận chuyển</Typography.Title>
         <Row gutter={16}>
           <Col xs={24} md={8}><Form.Item label="Kho nhận tại Việt Nam"><Input value={destination?.name} readOnly /></Form.Item></Col>
-          <Col xs={24} md={8}><Form.Item label="Hình thức vận chuyển" name="shipping_type" rules={[{ required: true }]}><Select options={shipping} /></Form.Item></Col>
+          <Col xs={24} md={8}><Form.Item label="Hình thức vận chuyển" name="shipping_type" rules={[{ required: true }]}><Select disabled={Boolean(batch.crossBorder)} options={shipping} /></Form.Item></Col>
           {transportText.map(({ name, label, ...field }) => <Col key={name} xs={24} md={8}>
             <Form.Item name={name} label={label} rules={"required" in field ? [{ required: true, whitespace: true }] : undefined}><Input /></Form.Item>
           </Col>)}
-          <Col xs={24} md={8}><Form.Item label="Chi phí vận chuyển (RMB)" name="freight_cost"><InputNumber min={0} style={{ width: "100%" }} /></Form.Item></Col>
+          {!partner && <Col xs={24} md={8}><Form.Item label="Chi phí vận chuyển (RMB)" name="freight_cost"><InputNumber min={0} style={{ width: "100%" }} /></Form.Item></Col>}
           <Col xs={24} md={12}><Form.Item label="Thời gian xuất kho" name="departedAt" rules={[{ required: true }]}>
             <DatePicker showTime format="DD/MM/YYYY HH:mm" style={{ width: "100%" }} />
           </Form.Item></Col>

@@ -8,6 +8,7 @@ use App\Models\CustomerPurchaseDraftItem;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Services\Orders\ChinaPurchaseShipping;
+use App\Services\Orders\CrossBorderShipping;
 use App\Services\Orders\CustomerPurchaseRequestService;
 use App\Services\Orders\OrderPricingService;
 use App\Services\Orders\PurchaseCheckout;
@@ -24,11 +25,13 @@ class CustomerPurchaseController extends Controller
 {
     public function __construct(private readonly OrderPricingService $pricing, private readonly CustomerPurchaseRequestService $purchaseRequests) {}
 
-    public function submitPurchaseRequest(Request $request): JsonResponse
+    public function submitPurchaseRequest(Request $request, CrossBorderShipping $crossBorder): JsonResponse
     {
         $validator = Validator::make($request->all(), [
             'idempotency_key' => ['required', 'uuid'], 'note' => ['nullable', 'string', 'max:2000'],
             ...PurchaseCheckout::rules(),
+            'cross_border_service_id' => ['sometimes', 'required', 'integer', 'min:1', 'required_with:cross_border_route_id'],
+            'cross_border_route_id' => ['sometimes', 'required', 'integer', 'min:1', 'required_with:cross_border_service_id'],
             'items' => ['required', 'array', 'min:1', 'max:50'],
             'items.*.local_item_id' => ['required', 'string', 'max:100'],
             'items.*.product_url' => ['required', 'url:http,https', 'max:4000'],
@@ -42,6 +45,10 @@ class CustomerPurchaseController extends Controller
             'items.*.quantity' => ['required', 'integer', 'min:1', 'max:100000'],
             'items.*.reference_price_cny' => ['nullable', 'numeric', 'min:0', 'max:99999999.99'],
             'items.*.product_note' => ['nullable', 'string', 'max:2000'],
+            'items.*.seller_url' => ['nullable', 'url', 'max:4000'],
+            'items.*.shop_source' => ['nullable', 'array:platform,product_id,product_url,source_url,shop_id,shop_url,shop_url_original,shop_name,shop_id_observed,seller_id,collected_at,collection_source,verification_status'],
+            'items.*.shop_source.*' => ['nullable', 'string', 'max:4000'],
+            'items.*.shop_source.collected_at' => ['nullable', 'date'],
             'items.*.seller' => ['nullable', 'string', 'max:255'], 'items.*.shop_name' => ['nullable', 'string', 'max:255'],
             'items.*.size' => ['nullable', 'string', 'max:255'], 'items.*.color' => ['nullable', 'string', 'max:255'],
             'items.*.sku_required' => ['required', 'boolean'],
@@ -61,12 +68,26 @@ class CustomerPurchaseController extends Controller
         $result = $this->purchaseRequests->submit((int) $account->customer_id, (int) $account->getAuthIdentifier(), $data);
         $order = $result['order']->load($this->orderRelations());
 
-        return response()->json(['order' => $this->orderPayload($order, true), 'idempotent_replay' => ! $result['created']], $result['created'] ? 201 : 200);
+        return response()->json([
+            'order' => $this->orderPayload($order, true) + ['cross_border_shipping' => $crossBorder->present($order)],
+            'idempotent_replay' => ! $result['created'],
+        ], $result['created'] ? 201 : 200);
     }
 
-    public function checkoutOptions(Request $request, PurchaseCheckout $checkout): JsonResponse
+    public function checkoutOptions(Request $request, PurchaseCheckout $checkout, CrossBorderShipping $crossBorder): JsonResponse
     {
-        return response()->json($checkout->options($this->customerId($request)))->header('Cache-Control', 'no-store');
+        return response()->json($checkout->options($this->customerId($request)) + [
+            'cross_border_enabled' => $crossBorder->enabled(),
+            'cross_border_options' => $crossBorder->customerOptions(),
+        ])->header('Cache-Control', 'no-store');
+    }
+
+    public function acceptCrossBorderProposal(Request $request, int $order, CrossBorderShipping $crossBorder): JsonResponse
+    {
+        $data = $request->validate(['version' => ['required', 'integer', 'min:1']]);
+        $crossBorder->acceptProposal($this->ordersQuery($request)->findOrFail($order), (int) $request->user('customer')->getAuthIdentifier(), $data['version']);
+
+        return $this->showOrder($request, $order);
     }
 
     public function updateCheckout(Request $request, int $order, PurchaseCheckout $checkout): JsonResponse
@@ -325,6 +346,7 @@ class CustomerPurchaseController extends Controller
     {
         $owned = $this->ordersQuery($request)->findOrFail($order);
         $payload = $this->orderPayload($owned, true);
+        $payload['cross_border_shipping'] = app(CrossBorderShipping::class)->present($owned);
         if (ChinaPurchaseShipping::available()) {
             $shipping = app(ChinaPurchaseShipping::class);
             $purchases = $owned->taobaoPurchaseOrders()->where(fn ($query) => $query->where('status', 'confirmed')
@@ -604,6 +626,10 @@ class CustomerPurchaseController extends Controller
                     'seller' => Utf8ValueNormalizer::string($item->seller, 'order_items', (int) $item->id, 'seller'),
                     'shop_id' => Utf8ValueNormalizer::string($item->shop_id, 'order_items', (int) $item->id, 'shop_id'),
                     'shop_name' => Utf8ValueNormalizer::string($item->shop_name, 'order_items', (int) $item->id, 'shop_name'),
+                    // Additive display metadata from the existing authenticated snapshot.
+                    'shop_source' => $item->shop_source ? array_intersect_key($item->shop_source, array_flip([
+                        'platform', 'shop_id', 'shop_name', 'shop_url', 'verification_status',
+                    ])) : null,
                     'size' => Utf8ValueNormalizer::string($item->size, 'order_items', (int) $item->id, 'size'),
                     'color' => Utf8ValueNormalizer::string($item->color, 'order_items', (int) $item->id, 'color'),
                     'variant_label' => $metadata['variant_label'], 'source_sku_id' => $metadata['source_sku_id'],
@@ -681,11 +707,13 @@ class CustomerPurchaseController extends Controller
             $events->push(['type' => 'order_updated', 'status' => Utf8ValueNormalizer::string($order->status, 'orders', (int) $order->id, 'status'), 'occurred_at' => $order->updated_at->toISOString()]);
         }
         foreach ($order->orderTrackings as $tracking) {
-            $events->push(['type' => 'tracking', 'status' => Utf8ValueNormalizer::string($tracking->status, 'order_trackings', (int) $tracking->id, 'status'), 'occurred_at' => ($tracking->dispatched_at ?? $tracking->updated_at)?->toISOString()]);
+            $events->push(['type' => 'tracking', 'status' => Utf8ValueNormalizer::string($tracking->status, 'order_trackings', (int) $tracking->id, 'status'), 'occurred_at' => ($tracking->dispatched_at ?? $tracking->updated_at)?->toISOString(),
+                'object_label' => 'Vận đơn #'.$tracking->id, 'tracking_number' => Utf8ValueNormalizer::string($tracking->tracking_number, 'order_trackings', (int) $tracking->id, 'tracking_number')]);
         }
         foreach ($order->cnPackages as $package) {
             if ($package->received_at) {
-                $events->push(['type' => 'cn_warehouse_received', 'status' => Utf8ValueNormalizer::string($package->status, 'cn_packages', (int) $package->id, 'status'), 'occurred_at' => $package->received_at->toISOString()]);
+                $events->push(['type' => 'cn_warehouse_received', 'status' => Utf8ValueNormalizer::string($package->status, 'cn_packages', (int) $package->id, 'status'), 'occurred_at' => $package->received_at->toISOString(),
+                    'object_label' => 'Kiện #'.$package->id, 'tracking_number' => Utf8ValueNormalizer::string($package->tracking_number, 'cn_packages', (int) $package->id, 'tracking_number')]);
             }
         }
         foreach ($order->invoices as $invoice) {

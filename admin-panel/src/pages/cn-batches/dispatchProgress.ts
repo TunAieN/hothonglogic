@@ -1,6 +1,7 @@
 import { ClientError } from "graphql-request";
 import { client, getGraphqlAuthHeaders, syncGraphqlAuthToken } from "../../providers/graphqlClient";
 import type { BatchDispatchProgress } from "./types";
+import { crossBorderRequest } from "../../providers/crossBorderTransport";
 
 export const dispatchProgressFields = `
   revision completed_through last_step needs_review reviewed_package_ids review_confirmed review_checks saved_at saved_by
@@ -18,7 +19,13 @@ const saveMutation = `mutation SaveCnBatchDispatchProgress($id: ID!, $input: Sav
 export async function saveDispatchProgress(id: string, input: {
   expected_revision: number; review_version: string; step: number; complete: boolean; reviewed_package_ids: string[];
   review_checks: BatchDispatchProgress["review_checks"]; fields: BatchDispatchProgress["fields"];
-}) {
+}, partner = false) {
+  if (partner) {
+    const fields = { ...input.fields };
+    delete fields.freight_cost;
+    return crossBorderRequest<BatchDispatchProgress>(`partner-transport/batches/${encodeURIComponent(id)}/progress`, "PUT",
+      { ...input, fields }, AbortSignal.timeout(15_000));
+  }
   try {
     syncGraphqlAuthToken();
     const result = await client.request<{ saveCnBatchDispatchProgress: BatchDispatchProgress }>({

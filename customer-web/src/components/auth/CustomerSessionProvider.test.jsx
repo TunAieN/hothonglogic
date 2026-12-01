@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import Header from "../layout/Header.jsx";
 import CustomerSessionProvider from "./CustomerSessionProvider.jsx";
@@ -67,6 +67,63 @@ describe("customer session in the public header", () => {
     await screen.findAllByRole("button", { name: "Tài khoản của Trịnh Hải Yến" });
     fireEvent(window, new StorageEvent("storage", { key: "viettrung:customer-session-change", newValue: "changed" }));
     await waitFor(() => expect(screen.queryByText("Trịnh Hải Yến")).not.toBeInTheDocument());
+    await screen.findAllByRole("link", { name: "Đăng nhập" });
+  });
+
+  it("removes account data before a page is cached and verifies it before showing it after Back", async () => {
+    let verifyRestoredPage;
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(json({ account }))
+      .mockImplementationOnce(() => new Promise((resolve) => { verifyRestoredPage = resolve; }));
+    renderHeader();
+    await screen.findAllByRole("button", { name: "Tài khoản của Trịnh Hải Yến" });
+
+    fireEvent(window, new PageTransitionEvent("pagehide", { persisted: true }));
+    expect(screen.queryByText("Trịnh Hải Yến")).not.toBeInTheDocument();
+    fireEvent(window, new PageTransitionEvent("pageshow", { persisted: true }));
+    expect(screen.queryAllByRole("link", { name: "Đăng nhập" })).toHaveLength(0);
+    expect(screen.queryByText("Trịnh Hải Yến")).not.toBeInTheDocument();
+
+    verifyRestoredPage(json({}, 401));
+    await screen.findAllByRole("link", { name: "Đăng nhập" });
+    expect(screen.queryByText("Trịnh Hải Yến")).not.toBeInTheDocument();
+  });
+
+  it("ignores a late account response from before logout", async () => {
+    let finishOldVerification;
+    const fetchMock = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(json({ account }))
+      .mockImplementationOnce(() => new Promise((resolve) => { finishOldVerification = resolve; }))
+      .mockResolvedValueOnce(json({}))
+      .mockResolvedValueOnce(json({ message: "Đã đăng xuất." }));
+    renderHeader();
+    await screen.findAllByRole("button", { name: "Tài khoản của Trịnh Hải Yến" });
+    fireEvent.focus(window);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    fireEvent.click(actions().getByRole("button"));
+    fireEvent.click(actions().getByRole("button", { name: "Đăng xuất" }));
+    await screen.findAllByRole("link", { name: "Đăng nhập" });
+
+    await act(async () => { finishOldVerification(json({ account })); });
+    expect(screen.queryByText("Trịnh Hải Yến")).not.toBeInTheDocument();
+    expect(fetchMock.mock.calls[1][1].signal.aborted).toBe(true);
+  });
+
+  it("keeps the account and offers retry when server logout fails", async () => {
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(json({ account }))
+      .mockResolvedValueOnce(json({}))
+      .mockResolvedValueOnce(json({ message: "Server unavailable" }, 503))
+      .mockResolvedValueOnce(json({}))
+      .mockResolvedValueOnce(json({ message: "Đã đăng xuất." }));
+    renderHeader();
+    await screen.findAllByRole("button", { name: "Tài khoản của Trịnh Hải Yến" });
+    fireEvent.click(actions().getByRole("button"));
+    fireEvent.click(actions().getByRole("button", { name: "Đăng xuất" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Không thể đăng xuất");
+    expect(actions().getByRole("button", { name: "Đăng xuất" })).toBeEnabled();
+
+    fireEvent.click(actions().getByRole("button", { name: "Đăng xuất" }));
     await screen.findAllByRole("link", { name: "Đăng nhập" });
   });
 });

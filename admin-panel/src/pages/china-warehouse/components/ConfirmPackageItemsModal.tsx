@@ -70,11 +70,13 @@ export const ConfirmPackageItemsModal = ({
   const savedQuantities = new Map(savedItems.map((item) => [item.order_item_id, item.quantity]));
   const items = rows.filter((row) => row.checked).map((row) => ({ order_item_id: row.orderItemId, quantity: row.quantity }));
   const changedItems = getInspectionChanges(items, savedQuantities);
-  const verification = useTrackingPurchaseVerification(packageRecord, changedItems.length ? items : null, canVerify);
+  const verification = useTrackingPurchaseVerification(packageRecord, canVerify);
   const quantities = new Map(verification.quantities?.map((item) => [item.order_item_id, item]));
-  const canSaveInspection = canInspect && Boolean(changedItems.length || inspectionNote.trim())
-    && changedItems.every((item) => Number.isInteger(item.quantity) && item.quantity > 0
-      && item.quantity <= (quantities.get(item.order_item_id)?.remaining ?? Infinity));
+  const visibleRows = rows.filter((row) => savedQuantities.has(row.orderItemId) || (verification.data &&
+    (quantities.get(row.orderItemId)?.eligible || verification.data.status !== "linked")));
+  const canSaveInspection = canInspect && !verification.loading && !verification.loadError && Boolean(changedItems.length || inspectionNote.trim())
+    && changedItems.every((item) => quantities.get(item.order_item_id)?.eligible && Number.isInteger(item.quantity) && item.quantity > 0
+      && item.quantity <= (quantities.get(item.order_item_id)?.remaining ?? 0));
 
   const requestClose = () => {
     if (saveLock.current) return;
@@ -101,7 +103,7 @@ export const ConfirmPackageItemsModal = ({
         const saved = savedQuantities.has(row.orderItemId);
         return <Checkbox checked={row.checked} aria-label={`Chọn ${row.productName}`}
           title={saved ? "Dòng đã xác nhận. Có thể chỉnh số lượng." : undefined}
-          disabled={!canInspect || Boolean(saving) || saved || (!row.checked && quantities.get(row.orderItemId)?.remaining === 0)}
+          disabled={!canInspect || Boolean(saving) || saved || !quantities.get(row.orderItemId)?.eligible || (!row.checked && quantities.get(row.orderItemId)?.remaining === 0)}
           onChange={(event) => setRows((current) => current.map((item) =>
             item.orderItemId === row.orderItemId ? { ...item, checked: event.target.checked } : item))} />;
       },
@@ -134,7 +136,7 @@ export const ConfirmPackageItemsModal = ({
     },
     { title: "Shop", key: "shop", width: "16%", responsive: ["md"], render: (_, row) => fullLine(row.shopLabel) },
     { title: "Phân loại", key: "variant", width: "12%", responsive: ["md"], render: (_, row) => fullLine(row.variant) },
-    { title: "SL đặt", key: "ordered", width: "8%", align: "center", responsive: ["md"], render: (_, row) => counts(row).ordered },
+    { title: "Đặt / mua", key: "ordered", width: "10%", align: "center", responsive: ["md"], render: (_, row) => `${counts(row).ordered} / ${quantities.get(row.orderItemId)?.purchased_quantity ?? "—"}` },
     { title: "Kiện khác", key: "elsewhere", width: "9%", align: "center", responsive: ["md"], render: (_, row) => counts(row).elsewhere },
     { title: "Còn kiểm", key: "remaining", width: "9%", align: "center", responsive: ["md"], render: (_, row) => counts(row).remaining },
     {
@@ -206,7 +208,9 @@ export const ConfirmPackageItemsModal = ({
           <h3>Sản phẩm thực tế trong kiện</h3>
           {!canInspect && <Alert showIcon type="info" message={packageRecord.batchId
             ? "Kiện đã vào lô. Kết quả kiểm chỉ đọc." : "Khu vực kiểm hàng chỉ đọc."} />}
-          <Table<SelectionRow> rowKey="orderItemId" columns={columns} dataSource={rows}
+          <Table<SelectionRow> rowKey="orderItemId" columns={columns} dataSource={visibleRows}
+            loading={!verification.data && verification.loading}
+            locale={{ emptyText: verification.loading ? "Đang tải sản phẩm…" : verification.loadError ? "Không thể tải sản phẩm. Vui lòng thử lại đối chiếu." : undefined }}
             pagination={false} size="small" tableLayout="fixed" />
           {canInspect && <Input.TextArea aria-label="Ghi chú ngoại lệ kiểm hàng" maxLength={1000} rows={2}
             disabled={Boolean(saving)} value={inspectionNote} onChange={(event) => setInspectionNote(event.target.value)}

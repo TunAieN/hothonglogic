@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class ShippingRate extends Model
 {
@@ -30,6 +31,16 @@ class ShippingRate extends Model
         'effective_from' => 'date',
         'effective_to' => 'date',
     ];
+
+    public function crossBorderService(): BelongsTo
+    {
+        return $this->belongsTo(CrossBorderService::class);
+    }
+
+    public function crossBorderRoute(): BelongsTo
+    {
+        return $this->belongsTo(CrossBorderRoute::class);
+    }
 
     public function details()
     {

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import CustomerPortalLayout from "./CustomerPortalLayout.jsx";
 
@@ -35,5 +35,19 @@ describe("CustomerPortalLayout sidebar groups", () => {
     view.unmount();
     render(<CustomerPortalLayout profile={profile}><div>Tải lại</div></CustomerPortalLayout>);
     expect(screen.getByRole("button", { name: "Mua hộ" })).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("submits sidebar logout once while pending and displays server failures for retry", async () => {
+    let rejectLogout;
+    const onLogout = vi.fn(() => new Promise((resolve, reject) => { rejectLogout = reject; }));
+    render(<CustomerPortalLayout profile={profile} onLogout={onLogout}><div>Nội dung</div></CustomerPortalLayout>);
+    fireEvent.click(screen.getByRole("button", { name: "Đăng xuất" }));
+    expect(screen.getByRole("button", { name: "Đang đăng xuất..." })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Đang đăng xuất..." }));
+    expect(onLogout).toHaveBeenCalledTimes(1);
+
+    rejectLogout(new Error("Server unavailable"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Không thể đăng xuất");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Đăng xuất" })).toBeEnabled());
   });
 });

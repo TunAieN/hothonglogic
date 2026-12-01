@@ -2,19 +2,39 @@
 
 namespace Tests\Feature;
 
+use App\Exceptions\CnPackageInputException;
+use App\GraphQL\Resolvers\CnBatchResolver;
+use App\GraphQL\Resolvers\CnPackageResolver;
 use App\GraphQL\Resolvers\OrderResolver;
+use App\Models\CnBatch;
+use App\Models\CnPackage;
+use App\Models\CnWarehouse;
 use App\Models\Customer;
 use App\Models\CustomerAccount;
 use App\Models\Order;
+use App\Models\OrderTracking;
+use App\Models\PaymentAccount;
+use App\Models\ShippingRate;
 use App\Models\User;
+use App\Models\VnBatchReceipt;
+use App\Models\VnPackage;
 use App\Models\VnWarehouse;
+use App\Services\Auth\PermissionService;
+use App\Services\Orders\CrossBorderShipping;
+use App\Services\Orders\CustomerPurchaseRequestService;
 use App\Services\Orders\OrderPricingService;
+use App\Services\Payments\PaymentVoucherService;
+use App\Services\Shipping\PartnerBatchCostService;
+use App\Services\Shipping\ShippingRateService;
+use App\Services\Warehouses\Vietnam\VietnamWarehouseReceiptService;
+use Brick\Math\BigDecimal;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TestCase;
 
 class CustomerPurchasePortalTest extends TestCase
@@ -278,7 +298,7 @@ class CustomerPurchasePortalTest extends TestCase
 
     public function test_dashboard_analytics_groups_owned_orders_without_counting_items_as_orders(): void
     {
-        CarbonImmutable::setTestNow('2026-11-23 10:00:00');
+        $this->travelTo(CarbonImmutable::parse('2026-11-23 10:00:00'));
         $account = $this->authenticate('dashboard-owner');
 
         $first = $this->payload();
@@ -314,12 +334,11 @@ class CustomerPurchasePortalTest extends TestCase
         $this->assertSame('unavailable', $monthly['2026-11']['reference_value_completeness']);
         $this->assertSame(2, collect($response->json('status_distribution'))->sum('count'));
         $this->assertNotContains($otherOrder, [$octoberId, $novemberId]);
-        CarbonImmutable::setTestNow();
     }
 
     public function test_dashboard_analytics_validates_period_and_returns_empty_months(): void
     {
-        CarbonImmutable::setTestNow('2026-11-23 10:00:00');
+        $this->travelTo(CarbonImmutable::parse('2026-11-23 10:00:00'));
         $this->authenticate('dashboard-empty');
         $this->getJson('/customer-portal/dashboard-analytics?months=5')->assertUnprocessable();
         $response = $this->getJson('/customer-portal/dashboard-analytics?months=6')->assertOk()
@@ -327,7 +346,574 @@ class CustomerPurchasePortalTest extends TestCase
             ->assertJsonCount(6, 'monthly');
         $this->assertSame([0], collect($response->json('monthly'))->pluck('order_count')->unique()->values()->all());
         $this->assertSame([], $response->json('status_distribution'));
-        CarbonImmutable::setTestNow();
+    }
+
+    public function test_cross_border_checkout_requires_available_route_and_replays_both_services_safely(): void
+    {
+        $account = $this->authenticate('cross-border-checkout');
+        $payload = $this->payload();
+        $catalog = $this->crossBorderCatalog((int) $payload['vn_warehouse_id']);
+        $path = '/customer-portal/purchase-requests';
+        $fast = $payload + ['cross_border_service_id' => $catalog['services']['fast'], 'cross_border_route_id' => $catalog['route']];
+        $this->getJson('/customer-portal/purchase-checkout/options')->assertOk()->assertJsonPath('cross_border_enabled', false)
+            ->assertJsonCount(0, 'cross_border_options');
+        $this->postJson($path, $fast)->assertUnprocessable();
+        config(['cross_border.enabled' => true]);
+        $this->getJson('/customer-portal/purchase-checkout/options')->assertOk()->assertJsonPath('cross_border_enabled', true)
+            ->assertJsonFragment(['code' => 'normal', 'eta_min_days' => 5])->assertJsonFragment(['code' => 'fast', 'eta_max_days' => 4]);
+
+        $this->postJson($path, [...$fast, 'cross_border_route_id' => 2147483647])->assertUnprocessable();
+        $this->assertSame(0, Order::query()->where('customer_id', $account->customer_id)->count());
+        $first = $this->postJson($path, $fast)->assertCreated()->assertJsonPath('order.cross_border_shipping.service.code', 'fast')
+            ->assertJsonPath('order.cross_border_shipping.status', 'confirmed')->json('order.id');
+        $this->postJson($path, $fast)->assertOk()->assertJsonPath('order.id', $first)->assertJsonPath('idempotent_replay', true);
+        $selected = Order::findOrFail($first);
+        $this->assertSame('pending', $selected->status);
+        $this->assertNull($selected->crossBorderSelection->confirmed_by);
+        $this->assertNotNull($selected->crossBorderSelection->confirmed_at);
+        $normal = [...$fast, 'cross_border_service_id' => $catalog['services']['normal']];
+        $this->postJson($path, $normal)->assertConflict();
+        $this->postJson($path, [...$normal, 'idempotency_key' => (string) Str::uuid()])
+            ->assertCreated()->assertJsonPath('order.cross_border_shipping.service.code', 'normal');
+        $this->assertSame(2, Order::query()->where('customer_id', $account->customer_id)->count());
+        $this->assertSame('prepaid', Order::findOrFail($first)->deliveryRequest->checkout_method);
+    }
+
+    public function test_cross_border_admin_only_confirms_or_proposes_and_customer_owns_acceptance(): void
+    {
+        config(['cross_border.enabled' => true]);
+        $account = $this->authenticate('cross-border-owner');
+        $payload = $this->payload();
+        $catalog = $this->crossBorderCatalog((int) $payload['vn_warehouse_id']);
+        $order = $this->postJson('/customer-portal/purchase-requests', $payload + [
+            'cross_border_service_id' => $catalog['services']['fast'], 'cross_border_route_id' => $catalog['route'],
+        ])->assertCreated()->json('order.id');
+
+        $admin = $this->crossBorderStaff(['orders.read', 'orders.update']);
+        $this->actingAs($admin, 'api');
+        $path = "/api/orders/{$order}/cross-border";
+        $this->getJson($path)->assertOk()->assertJsonPath('selection.version', 1)->assertJsonCount(1, 'selection.history');
+        DB::table('partner_service_offerings')->where('id', $catalog['offerings']['fast'])->update(['is_active' => false]);
+        $this->patchJson($path, ['action' => 'confirm', 'version' => 1])->assertOk();
+        $this->patchJson($path, ['action' => 'propose', 'version' => 1, 'service_id' => $catalog['services']['normal'],
+            'route_id' => $catalog['route'], 'reason' => 'Tuyến tạm ngừng phục vụ Nhanh'])
+            ->assertOk()->assertJsonPath('selection.status', 'change_requested')->assertJsonPath('selection.service.code', 'fast');
+        $this->patchJson($path, ['action' => 'confirm', 'version' => 1])->assertConflict();
+        $this->patchJson($path, ['action' => 'confirm', 'version' => 2])->assertConflict();
+
+        $this->authenticate('cross-border-other');
+        $accept = "/customer-portal/orders/{$order}/cross-border/accept";
+        $this->postJson($accept, ['version' => 2])->assertNotFound();
+        $this->actingAs($account, 'customer')->withSession(['customer_password_fingerprint' => hash('sha256', $account->password)]);
+        $this->postJson($accept, ['version' => 1])->assertConflict();
+        $this->postJson($accept, ['version' => 2])->assertOk()->assertJsonPath('order.cross_border_shipping.service.code', 'normal')
+            ->assertJsonPath('order.cross_border_shipping.status', 'confirmed');
+        $this->actingAs($admin, 'api')->patchJson($path, ['action' => 'confirm', 'version' => 3])
+            ->assertOk()->assertJsonCount(3, 'selection.history')->assertJsonPath('selection.status', 'confirmed')
+            ->assertJsonPath('selection.confirmed_by', null);
+        $this->assertSame('prepaid', Order::findOrFail($order)->deliveryRequest->checkout_method);
+    }
+
+    public function test_confirmed_packages_group_only_with_matching_route_service_and_partner_then_lock_on_dispatch(): void
+    {
+        config(['cross_border.enabled' => true]);
+        $payload = $this->payload();
+        $catalog = $this->crossBorderCatalog((int) $payload['vn_warehouse_id']);
+        $admin = $this->crossBorderStaff(['all']);
+        $this->actingAs($admin, 'api');
+        $normal = $this->crossBorderPackages($payload, $catalog, 'normal', $admin);
+        $fast = $this->crossBorderPackages($payload, $catalog, 'fast', $admin);
+        $pendingAccount = $this->account('pending-batch-service');
+        $pendingOrder = app(CustomerPurchaseRequestService::class)->submit($pendingAccount->customer_id, $pendingAccount->id, [
+            ...$payload, 'cross_border_service_id' => $catalog['services']['fast'], 'cross_border_route_id' => $catalog['route'],
+        ])['order'];
+        $this->assertSame('confirmed', $pendingOrder->crossBorderSelection->status);
+        $pendingOrder->crossBorderSelection->forceFill(['status' => 'requested', 'confirmed_at' => null])->save();
+        $pendingPackage = $this->receiveCrossBorderPackage($pendingOrder, $catalog['cn'], $admin);
+        $this->assertNull($pendingPackage->cross_border_service_id);
+        $this->postJson('/graphql', ['query' => 'query ($source: ID!) {
+            cnBatchReceivingOptions(warehouse_id: $source) { cross_border_enabled cross_border_offerings { id service { code } route { vn_warehouse_id } partner { name } } }
+        }', 'variables' => ['source' => (string) $catalog['cn']]])
+            ->assertOk()->assertJsonMissingPath('errors')->assertJsonPath('data.cnBatchReceivingOptions.cross_border_enabled', true)
+            ->assertJsonCount(2, 'data.cnBatchReceivingOptions.cross_border_offerings');
+        $resolver = app(CnBatchResolver::class);
+        $make = fn (array $packages, string $service) => $resolver->addPackages(null, ['input' => [
+            'cn_package_ids' => array_map(fn ($package) => $package->id, $packages),
+            'cross_border_offering_id' => $catalog['offerings'][$service],
+        ]]);
+        try {
+            $make([$pendingPackage], 'fast');
+            $this->fail('A package without confirmation entered a managed batch.');
+        } catch (CnPackageInputException $exception) {
+            $this->assertStringContainsString('chưa có dịch vụ đã xác nhận', $exception->getMessage());
+        }
+        try {
+            $make([$normal[0], $fast[0]], 'normal');
+            $this->fail('Mixed services were accepted.');
+        } catch (CnPackageInputException $exception) {
+            $this->assertStringContainsString('khác dịch vụ', $exception->getMessage());
+        }
+        try {
+            $resolver->addPackages(null, ['input' => ['cn_package_ids' => [$normal[0]->id], 'destination_warehouse_id' => $payload['vn_warehouse_id']]]);
+            $this->fail('Managed package entered a legacy batch.');
+        } catch (CnPackageInputException $exception) {
+            $this->assertStringContainsString('gom vào lô theo dịch vụ', $exception->getMessage());
+        }
+        $normalBatch = $make($normal, 'normal');
+        $extra = $this->receiveCrossBorderPackage($normal[0]->order, $catalog['cn'], $admin);
+        $secondNormal = $this->postJson('/graphql', ['query' => 'mutation ($input: AddPackagesToCnBatchInput!) {
+            addPackagesToCnBatch(input: $input) { id shipping_type packages { cross_border_route_id } }
+        }', 'variables' => ['input' => [
+            'cross_border_offering_id' => (string) $catalog['offerings']['normal'], 'cn_package_ids' => [(string) $extra->id],
+        ]]])->assertOk()->assertJsonMissingPath('errors')->assertJsonPath('data.addPackagesToCnBatch.shipping_type', 'normal')
+            ->assertJsonPath('data.addPackagesToCnBatch.packages.0.cross_border_route_id', (string) $catalog['route'])
+            ->json('data.addPackagesToCnBatch.id');
+        $this->assertNotEquals($normalBatch->id, $secondNormal);
+        $this->assertSame($normal[0]->order_id, $extra->order_id);
+        $fastBatch = $make($fast, 'fast');
+        $this->assertSame('normal', $normalBatch->shipping_type);
+        $this->assertSame('fast', $fastBatch->shipping_type);
+        $this->assertSame($admin->id, $fastBatch->created_by);
+        $this->assertSame($catalog['partner'], $fastBatch->logistics_partner_id);
+        $this->assertCount(2, $normalBatch->packages);
+        $this->assertNotEquals($normal[0]->order->customer_id, $normal[1]->order->customer_id);
+
+        $review = $resolver->dispatchReview(null, ['id' => $fastBatch->id]);
+        $fields = [
+            'destination_warehouse_id' => $payload['vn_warehouse_id'], 'shipping_type' => 'fast', 'packaging_type' => 'carton',
+            'transport_container_count' => 1, 'actual_batch_weight' => 5, 'package_material_weight' => 0.5,
+            'actual_length' => 20, 'actual_width' => 20, 'actual_height' => 20, 'carrier_name' => 'QA Logistics',
+            'departed_at' => now()->utc()->subMinute()->toDateTimeString(), 'expected_arrival_at' => now()->utc()->addDays(3)->toDateTimeString(),
+        ];
+        for ($step = 1; $step <= 3; $step++) {
+            $input = [
+                'review_version' => $review['version'], 'expected_revision' => $step - 1, 'step' => $step, 'complete' => true,
+                'reviewed_package_ids' => array_map(fn ($package) => $package->id, $fast),
+                'review_checks' => ['reviewedIssues', 'reviewedList', 'reviewedRoute'], 'fields' => $fields,
+            ];
+            if ($step === 1) {
+                try {
+                    $resolver->saveDispatchProgress(null, ['id' => $fastBatch->id, 'input' => [...$input, 'fields' => [...$fields, 'shipping_type' => 'normal']]]);
+                    $this->fail('Dispatch allowed changing the service.');
+                } catch (CnPackageInputException $exception) {
+                    $this->assertStringContainsString('phải khớp', $exception->getMessage());
+                }
+            }
+            $resolver->saveDispatchProgress(null, ['id' => $fastBatch->id, 'input' => $input]);
+        }
+        $handedOver = $resolver->dispatch(null, ['id' => $fastBatch->id, 'input' => ['progress_revision' => 3]]);
+        $this->assertSame('exporting', $handedOver->status);
+        $this->assertSame($admin->id, $handedOver->handed_over_by);
+        $this->assertSame($admin->id, $handedOver->partner_confirmed_by);
+        $this->assertNotNull($fast[0]->fresh()->service_locked_at);
+        $this->assertSame('fast', $handedOver->dispatch_snapshot['packages'][0]['cross_border_service']['code']);
+
+        $historical = DB::table('payment_vouchers')->insertGetId([
+            'voucher_code' => 'CB-HIST-'.Str::random(8), 'customer_id' => $fast[0]->order->customer_id, 'total_amount' => '11000.00',
+        ]);
+        $baseline = (array) DB::table('payment_vouchers')->where('id', $historical)->first();
+        $receipt = VnBatchReceipt::query()->create(['cn_batch_id' => $fastBatch->id, 'vn_warehouse_id' => $payload['vn_warehouse_id'],
+            'batch_code' => $fastBatch->batch_code, 'status' => 'confirmed']);
+        $vnPackage = VnPackage::query()->create(['cn_batch_id' => $fastBatch->id, 'cn_package_id' => $fast[0]->id,
+            'vn_batch_receipt_id' => $receipt->id, 'tracking_number_snapshot' => $fast[0]->tracking_number, 'actual_weight' => 2,
+            'inspection_status' => 'inspected', 'received_at' => now()]);
+        DB::table('shipping_rates')->where('name', 'QA availability fast')->where('cross_border_route_id', $catalog['route'])->delete();
+        $testRate = ShippingRate::query()->forceCreate([
+            'name' => 'Inactive QA fast', 'cross_border_service_id' => $catalog['services']['fast'], 'cross_border_route_id' => $catalog['route'],
+            'valid_from' => '2026-01-01', 'valid_to' => '2099-01-01', 'status' => 'inactive',
+        ]);
+        $this->assertNull(app(ShippingRateService::class)->findExactCrossBorderRate($catalog['services']['fast'], $catalog['route']));
+        try {
+            app(PaymentVoucherService::class)->preview(['package_ids' => [$vnPackage->id]]);
+            $this->fail('Managed package fell back to the legacy rate.');
+        } catch (HttpException $exception) {
+            $this->assertSame(422, $exception->getStatusCode());
+            $this->assertStringContainsString('chưa có bảng giá khả dụng', $exception->getMessage());
+        }
+        $testRate->update(['status' => 'active']);
+        $rates = app(ShippingRateService::class);
+        $this->assertSame($testRate->id, $rates->findExactCrossBorderRate($catalog['services']['fast'], $catalog['route'])->id);
+        $this->assertNotSame($testRate->id, $rates->findActiveRate()?->id);
+        try {
+            app(PaymentVoucherService::class)->preview(['package_ids' => [$vnPackage->id]]);
+            $this->fail('An exact rate was used while service billing was still disabled.');
+        } catch (HttpException $exception) {
+            $this->assertStringContainsString('Tính cước theo dịch vụ chưa được kích hoạt', $exception->getMessage());
+        }
+        $this->assertSame($baseline, (array) DB::table('payment_vouchers')->where('id', $historical)->first());
+    }
+
+    public function test_partner_scope_covers_both_warehouse_and_company_and_create_permission_cannot_dispatch(): void
+    {
+        config(['cross_border.enabled' => true]);
+        $payload = $this->payload();
+        $catalog = $this->crossBorderCatalog((int) $payload['vn_warehouse_id']);
+        $admin = $this->crossBorderStaff(['all']);
+        $this->actingAs($admin, 'api');
+        $normal = $this->crossBorderPackages($payload, $catalog, 'normal', $admin);
+        $fast = $this->crossBorderPackages($payload, $catalog, 'fast', $admin);
+        $otherPartner = DB::table('logistics_partners')->insertGetId(['code' => Str::random(12), 'name' => 'Other', 'status' => 'active']);
+        $otherOffering = DB::table('partner_service_offerings')->insertGetId([
+            'partner_id' => $otherPartner, 'route_id' => $catalog['route'], 'service_id' => $catalog['services']['fast'], 'is_active' => true,
+        ]);
+        $otherBatch = app(CnBatchResolver::class)->addPackages(null, ['input' => [
+            'cross_border_offering_id' => $otherOffering, 'cn_package_ids' => [$fast[0]->id],
+        ]]);
+
+        $partner = $this->crossBorderStaff(['all', 'cn_batches.create', 'cn_batches.read', 'shipping_rates.update'], true);
+        DB::table('partner_user_warehouses')->insert([
+            'user_id' => $partner->id, 'partner_id' => $catalog['partner'], 'cn_warehouse_id' => $catalog['cn'],
+        ]);
+        $base = '/api/partner-transport';
+        $this->actingAs($partner, 'api')->getJson($base)->assertOk()->assertJsonCount(2, 'offerings')->assertJsonCount(0, 'batches');
+        $this->getJson("$base/batches/{$otherBatch->id}/review")->assertNotFound();
+        $this->postJson("$base/batches", ['cross_border_offering_id' => $otherOffering, 'cn_package_ids' => [$normal[0]->id]])->assertForbidden();
+
+        $otherCatalog = $this->crossBorderCatalog((int) $payload['vn_warehouse_id']);
+        $offSite = DB::table('partner_service_offerings')->insertGetId([
+            'partner_id' => $catalog['partner'], 'route_id' => $otherCatalog['route'], 'service_id' => $catalog['services']['normal'], 'is_active' => true,
+        ]);
+        $this->getJson("$base?offering_id={$offSite}")->assertNotFound();
+        $this->postJson("$base/batches", ['cross_border_offering_id' => $offSite, 'cn_package_ids' => [$normal[0]->id]])->assertForbidden();
+        $mine = $this->postJson("$base/batches", ['cross_border_offering_id' => $catalog['offerings']['normal'],
+            'cn_package_ids' => [$normal[0]->id, $normal[1]->id]])->assertCreated()->assertJsonPath('created_by', $partner->id)->json('id');
+        $this->getJson("$base/batches/{$mine}/review")->assertOk()->assertJsonPath('can_dispatch', false)
+            ->assertJsonMissingPath('packages.0.order_id')->assertJsonMissingPath('review.progress.fields.freight_cost');
+        $this->postJson("$base/batches/{$mine}/dispatch", ['progress_revision' => 1])->assertForbidden();
+        $this->assertFalse(app(PermissionService::class)->allows($partner, 'shipping_rates.update'));
+        $this->assertFalse(app(PermissionService::class)->allows($partner, 'orders.read'));
+    }
+
+    public function test_phase_three_prices_contract_and_customer_independently_from_checkout_to_voucher(): void
+    {
+        config(['cross_border.enabled' => true, 'cross_border.partner_cost_enabled' => true, 'cross_border.customer_billing_enabled' => true]);
+        $payload = $this->payload();
+        $catalog = $this->crossBorderCatalog((int) $payload['vn_warehouse_id']);
+        $admin = $this->crossBorderStaff(['all']);
+        $this->actingAs($admin, 'api');
+        $normal = $this->crossBorderPackages($payload, $catalog, 'normal', $admin);
+        $fast = $this->crossBorderPackages($payload, $catalog, 'fast', $admin);
+        $normalCard = $this->partnerCard($catalog, 'normal', [22000, 20000, 18000], 'active');
+        $fastCard = $this->partnerCard($catalog, 'fast', [36000, 33000, 30000], 'draft');
+        $normalRate = $this->retailRate($catalog, 'normal', [35000, 32000, 29000], 'inactive', id: 851);
+        $fastRate = $this->retailRate($catalog, 'fast', [55000, 50000, 46000], 'inactive', id: 852);
+        $this->legacyRate();
+        $vouchers = app(PaymentVoucherService::class);
+        $batches = app(CnBatchResolver::class);
+        $normalBatch = $this->prepareRatedBatch($catalog, 'normal', $normal, 20);
+        $fastBatch = $this->prepareRatedBatch($catalog, 'fast', $fast, 60);
+        try {
+            $batches->addPackages(null, ['input' => [
+                'cn_package_ids' => [$normal[0]->id], 'cross_border_offering_id' => $catalog['offerings']['normal'],
+            ]]);
+            $this->fail('A package already assigned to a batch could be assigned again.');
+        } catch (CnPackageInputException $exception) {
+            $this->assertStringContainsString('đã thuộc lô', $exception->getMessage());
+        }
+        $this->assertSame(1, $normal[0]->batchPackages()->count());
+        $dispatch = fn ($batch) => $batches->dispatch(null, ['id' => $batch->id, 'input' => ['progress_revision' => 3]]);
+        try {
+            $dispatch($fastBatch);
+            $this->fail('Draft fast card cannot be used, even while a normal card is active.');
+        } catch (CnPackageInputException $exception) {
+            $this->assertStringContainsString('bảng giá vốn có hiệu lực', $exception->getMessage());
+        }
+        $this->assertSame('pending', $fastBatch->fresh()->status);
+        $this->assertFalse($fastBatch->partnerCost()->exists());
+        DB::table('partner_rate_cards')->where('id', $fastCard)->update(['status' => 'active']);
+
+        $dispatch($normalBatch);
+        $dispatch($fastBatch);
+        $dispatch($fastBatch);
+        $normalCost = $normalBatch->partnerCost()->sole();
+        $fastCost = $fastBatch->partnerCost()->sole();
+        $this->assertSame($normalCard, $normalCost->rate_card_id);
+        $this->assertSame($fastCard, $fastCost->rate_card_id);
+        $this->assertSame('5.000', $normalCost->chargeable_weight);
+        $this->assertSame('10.000', $fastCost->chargeable_weight);
+        $this->assertSame('4.500', $fastCost->rate_snapshot['weights']['goods_kg']);
+        $this->assertSame('0.500', $fastCost->rate_snapshot['weights']['packaging_kg']);
+        $this->assertSame('110000.00', $normalCost->estimated_total);
+        $this->assertSame('345000.00', $fastCost->estimated_total);
+        $this->assertSame('progressive', $fastCost->rate_snapshot['calculation_method']);
+        $this->assertSame(['5.000', '5.000'], array_column($fastCost->rate_snapshot['charged_tiers'], 'charged_weight'));
+
+        $path = "/api/cn-batches/{$fastBatch->id}/partner-cost";
+        $partner = $this->crossBorderStaff(['cn_batches.read', 'payments.read', 'payments.confirm', 'all'], true);
+        DB::table('partner_user_warehouses')->insert(['user_id' => $partner->id, 'partner_id' => $catalog['partner'], 'cn_warehouse_id' => $catalog['cn']]);
+        $this->actingAs($partner, 'api')->getJson($path)->assertForbidden();
+        $this->getJson("/api/partner-transport/batches/{$fastBatch->id}/review")->assertOk()
+            ->assertJsonMissingPath('batch.estimated_total')->assertJsonMissingPath('batch.rate_snapshot');
+        $this->postJson("$path/confirm", ['freight' => '345000', 'surcharge' => '1', 'reason' => 'Bổ sung'])->assertForbidden();
+
+        $this->actingAs($admin, 'api')->getJson($path)->assertOk()->assertJsonPath('cost.estimated_total', '345000.00');
+        $baselineTransactions = DB::table('payment_transactions')->count();
+        $this->postJson("$path/confirm", ['freight' => '345000', 'surcharge' => '1'])->assertUnprocessable();
+        DB::table('partner_rate_tiers')->where('rate_card_id', $fastCard)->where('sort_order', 2)->update(['unit_price' => 99000]);
+        $confirm = ['freight' => '345000', 'surcharge' => '1', 'reason' => 'Phụ phí đối soát QA'];
+        $this->postJson("$path/confirm", $confirm)->assertOk()->assertJsonPath('cost.confirmed_total', '345001.00');
+        $this->postJson("$path/confirm", $confirm)->assertOk();
+        $this->postJson("$path/confirm", [...$confirm, 'surcharge' => '2'])->assertConflict();
+        $this->assertSame('33000.00', $fastCost->fresh()->rate_snapshot['tier']['unit_price']);
+        $this->assertSame(['172501.00', '172500.00'], $fastCost->allocations()->orderBy('cn_package_id')->pluck('allocated_amount')->all());
+        $this->assertSame('345001.00', $fastCost->allocations()->sum('allocated_amount'));
+        $this->assertSame($baselineTransactions, DB::table('payment_transactions')->count());
+
+        $normalVn = $this->receiveRatedPackage($normalBatch, $normal, 10);
+        $fastVn = $this->receiveRatedPackage($fastBatch, $fast, 12);
+        try {
+            $vouchers->preview(['package_ids' => [$fastVn->id]]);
+            $this->fail('Inactive retail pricing must not fall back to the common rate.');
+        } catch (HttpException $exception) {
+            $this->assertStringContainsString('Chưa có bảng giá khả dụng', $exception->getMessage());
+        }
+        DB::table('shipping_rates')->whereIn('id', [$normalRate, $fastRate])->update(['status' => 'active']);
+        $this->assertSame(1, app(ShippingRateService::class)->findActiveRate()->id);
+        DB::table('payment_accounts')->update(['is_default' => false]);
+        PaymentAccount::query()->create(['bank_name' => 'QA', 'account_number' => '123456789', 'account_holder' => 'QA', 'is_default' => true, 'is_active' => true]);
+        foreach ([
+            [$normalVn, 'normal', $normalRate, '5.000', 175000],
+            [$fastVn, 'fast', $fastRate, '6.000', 325000],
+        ] as [$vn, $service, $rate, $weight, $amount]) {
+            $input = ['package_ids' => [$vn->id], 'request_uuid' => (string) Str::uuid()];
+            $voucher = $vouchers->create($input);
+            $package = $voucher->packages()->sole();
+            $line = $voucher->items()->where('item_type', 'weight_fee')->sole();
+            $snapshot = $line->metadata['cross_border_rate'];
+            $this->assertSame($service, $package->service_code_snapshot);
+            $this->assertSame($rate, $snapshot['rate_id']);
+            $this->assertSame($weight, $snapshot['chargeable_weight']);
+            $this->assertSame('progressive', $snapshot['calculation_method']);
+            $this->assertSame($service === 'normal' ? ['5.000'] : ['5.000', '1.000'], array_column($snapshot['charged_tiers'], 'charged_weight'));
+            $this->assertSame($amount, (int) $line->amount);
+            $this->assertSame(1.0, $line->quantity);
+            $this->assertSame($amount, (int) $line->unit_price);
+            $this->assertSame($amount, (int) $package->shipping_fee);
+            $this->assertArrayNotHasKey('partner_cost', $snapshot);
+            $this->getJson('/api/orders/'.$vn->cnPackage->order_id.'/cross-border')->assertOk()
+                ->assertJsonPath('charges.0.method', 'progressive')->assertJsonPath('charges.0.rate_id', $rate);
+            DB::table('shipping_rate_details')->where('rate_id', $rate)->update(['price' => 99999]);
+            $this->assertSame($snapshot, $line->fresh()->metadata['cross_border_rate']);
+            $this->assertSame($amount, (int) $package->fresh()->shipping_fee);
+            $this->assertSame($voucher->id, $vouchers->create($input)->id);
+        }
+    }
+
+    public function test_phase_three_retail_boundaries_and_exact_context(): void
+    {
+        $payload = $this->payload();
+        $catalog = $this->crossBorderCatalog((int) $payload['vn_warehouse_id']);
+        $rates = app(ShippingRateService::class);
+        $normal = $this->retailRate($catalog, 'normal', [35000, 32000, 29000], 'active');
+        $fast = $this->retailRate($catalog, 'fast', [55000, 50000, 46000], 'active');
+        $criteria = ['warehouse_id' => $payload['vn_warehouse_id'], 'date' => now('Asia/Ho_Chi_Minh')->toDateString()];
+        foreach (['normal' => [35, 175000, 175032, 335000, 655000, 655029, 1525000], 'fast' => [55, 275000, 275050, 525000, 1025000, 1025046, 2405000]] as $service => $expected) {
+            $previous = 0;
+            foreach (['0.001', '5.000', '5.001', '10.000', '20.000', '20.001', '50.000'] as $i => $weight) {
+                $quote = $rates->calculateCrossBorderFee(BigDecimal::of($weight), $catalog['services'][$service], $catalog['route'], $criteria);
+                $this->assertSame($expected[$i], $quote['shipping_fee']);
+                $this->assertGreaterThan($previous, $quote['shipping_fee']);
+                $previous = $quote['shipping_fee'];
+                $this->assertSame($service === 'normal' ? $normal : $fast, $quote['rate']->id);
+            }
+        }
+        $this->assertNull($rates->findExactCrossBorderRate($catalog['services']['fast'], $catalog['route'], ['warehouse_id' => 2147483647]));
+        $this->assertNull($rates->findExactCrossBorderRate($catalog['services']['normal'], $catalog['route'], ['date' => '1970-01-01']));
+        $group = $this->retailRate($catalog, 'normal', [31000, 30000, 27000], 'active', 'qa-vip', $payload['vn_warehouse_id']);
+        $this->assertSame($normal, $rates->findExactCrossBorderRate($catalog['services']['normal'], $catalog['route'], $criteria)->id);
+        $this->assertSame($group, $rates->findExactCrossBorderRate($catalog['services']['normal'], $catalog['route'], $criteria + ['customer_type' => 'qa-vip'])->id);
+        DB::table('shipping_rates')->where('id', $group)->update(['calculation_method' => null]);
+        $legacyQuote = $rates->calculateCrossBorderFee(BigDecimal::of('10.000'), $catalog['services']['normal'], $catalog['route'], $criteria + ['customer_type' => 'qa-vip']);
+        $this->assertSame(300000, $legacyQuote['shipping_fee']);
+        $this->assertSame('whole_weight', $legacyQuote['rate_snapshot']['calculation_method']);
+        $this->expectException(HttpException::class);
+        $this->expectExceptionMessage('lớn hơn 0 kg');
+        $rates->calculateCrossBorderFee(BigDecimal::zero(), $catalog['services']['normal'], $catalog['route'], $criteria);
+    }
+
+    public function test_phase_three_partner_tier_boundaries_use_the_contract_service_and_never_accept_zero(): void
+    {
+        config(['cross_border.enabled' => true]);
+        $payload = $this->payload();
+        $catalog = $this->crossBorderCatalog((int) $payload['vn_warehouse_id']);
+        $admin = $this->crossBorderStaff(['all']);
+        $this->actingAs($admin, 'api');
+        $packages = [
+            'normal' => $this->crossBorderPackages($payload, $catalog, 'normal', $admin)[0],
+            'fast' => $this->crossBorderPackages($payload, $catalog, 'fast', $admin)[0],
+        ];
+        $this->partnerCard($catalog, 'normal', [22000, 20000, 18000], 'active');
+        $this->partnerCard($catalog, 'fast', [36000, 33000, 30000], 'active');
+        $estimate = function (string $service, string $weight) use ($catalog, $packages, $admin) {
+            $batch = new CnBatch(['batch_code' => 'QA-'.Str::random(10), 'warehouse_id' => $catalog['cn'],
+                'status' => 'pending', 'shipping_type' => $service]);
+            $batch->forceFill(['cross_border_service_id' => $catalog['services'][$service], 'cross_border_route_id' => $catalog['route'],
+                'logistics_partner_id' => $catalog['partner']])->save();
+
+            return app(PartnerBatchCostService::class)->estimateAtDispatch($batch, collect([$packages[$service]]), [
+                'actual_batch_weight' => $weight, 'package_material_weight' => 0,
+            ], now('Asia/Ho_Chi_Minh')->toDateString(), $admin->id);
+        };
+
+        foreach (['normal' => [22, 110000, 110020, 210000, 410000, 410018, 950000], 'fast' => [36, 180000, 180033, 345000, 675000, 675030, 1575000]] as $service => $expected) {
+            $previous = 0;
+            foreach (['0.001', '5.000', '5.001', '10.000', '20.000', '20.001', '50.000'] as $i => $weight) {
+                $cost = $estimate($service, $weight);
+                $this->assertSame($expected[$i].'.00', $cost->estimated_total);
+                $this->assertSame($weight, $cost->chargeable_weight);
+                $this->assertGreaterThan($previous, (int) $cost->estimated_total);
+                $previous = (int) $cost->estimated_total;
+            }
+        }
+        $this->expectException(CnPackageInputException::class);
+        $this->expectExceptionMessage('Số cân tính giá vốn');
+        $estimate('normal', '0.000');
+    }
+
+    private function legacyRate(): void
+    {
+        DB::table('shipping_rates')->updateOrInsert(['id' => 1], [
+            'name' => 'QA common ID 1', 'valid_from' => '2020-01-01', 'valid_to' => '2099-01-01',
+            'effective_from' => '2020-01-01', 'effective_to' => null, 'status' => 'active',
+        ]);
+    }
+
+    private function partnerCard(array $catalog, string $service, array $prices, string $status): int
+    {
+        $card = DB::table('partner_rate_cards')->insertGetId([
+            'partner_id' => $catalog['partner'], 'partner_service_offering_id' => $catalog['offerings'][$service],
+            'code' => Str::random(12), 'name' => "QA cost $service", 'currency' => 'VND',
+            'pricing_basis' => 'batch_chargeable_weight', 'effective_from' => now()->subDay()->toDateString(), 'status' => $status,
+            'calculation_method' => 'progressive',
+        ]);
+        foreach ([[0, 5], [5, 20], [20, null]] as $i => [$min, $max]) {
+            DB::table('partner_rate_tiers')->insert([
+                'rate_card_id' => $card, 'min_weight' => $min, 'max_weight' => $max, 'unit_price' => $prices[$i], 'sort_order' => $i + 1,
+            ]);
+        }
+
+        return $card;
+    }
+
+    private function retailRate(array $catalog, string $service, array $prices, string $status, ?string $group = null, ?int $warehouse = null, ?int $id = null): int
+    {
+        DB::table('shipping_rates')->where('name', "QA availability $service")->where('cross_border_route_id', $catalog['route'])->delete();
+        $rate = DB::table('shipping_rates')->insertGetId([
+            'cross_border_service_id' => $catalog['services'][$service], 'cross_border_route_id' => $catalog['route'],
+            'name' => "QA retail $service", 'effective_from' => now()->subDay()->toDateString(),
+            'valid_from' => now()->subDay()->toDateString(), 'valid_to' => '2099-01-01', 'status' => $status,
+            'customer_type' => $group, 'warehouse_id' => $warehouse,
+            'calculation_method' => 'progressive',
+        ] + ($id === null ? [] : ['id' => $id]));
+        foreach ([['0.001', 5, '0.01'], ['5.001', 20, '5.01'], ['20.001', null, '20.01']] as $i => [$min, $max, $legacyMin]) {
+            DB::table('shipping_rate_details')->insert([
+                'rate_id' => $rate, 'shipping_rate_id' => $rate, 'min_weight' => $min, 'max_weight' => $max,
+                'weight_from' => $legacyMin, 'weight_to' => $max, 'price_per_kg' => $prices[$i], 'price' => $prices[$i], 'sort_order' => $i + 1,
+            ]);
+        }
+
+        return $rate;
+    }
+
+    private function prepareRatedBatch(array $catalog, string $service, array $packages, int $length): CnBatch
+    {
+        $resolver = app(CnBatchResolver::class);
+        $ids = array_map(fn ($package) => $package->id, $packages);
+        $batch = $resolver->addPackages(null, ['input' => ['cn_package_ids' => $ids, 'cross_border_offering_id' => $catalog['offerings'][$service]]]);
+        $review = $resolver->dispatchReview(null, ['id' => $batch->id]);
+        for ($step = 1; $step <= 3; $step++) {
+            $resolver->saveDispatchProgress(null, ['id' => $batch->id, 'input' => [
+                'review_version' => $review['version'], 'expected_revision' => $step - 1, 'step' => $step, 'complete' => true,
+                'reviewed_package_ids' => $ids, 'review_checks' => ['reviewedIssues', 'reviewedList', 'reviewedRoute'],
+                'fields' => ['destination_warehouse_id' => $batch->destination_warehouse_id, 'shipping_type' => $service,
+                    'packaging_type' => 'carton', 'transport_container_count' => 1, 'carrier_name' => 'QA Logistics',
+                    'actual_batch_weight' => 5, 'package_material_weight' => 0.5, 'actual_length' => $length,
+                    'actual_width' => $length === 60 ? 40 : 20, 'actual_height' => 25, 'departed_at' => now()->utc()->subMinute()->toDateTimeString(),
+                    'expected_arrival_at' => now()->utc()->addDays(3)->toDateTimeString()],
+            ]]);
+        }
+
+        return $batch;
+    }
+
+    private function receiveRatedPackage(CnBatch $batch, array $packages, int $height): VnPackage
+    {
+        $warehouse = app(VietnamWarehouseReceiptService::class);
+        $receipt = $warehouse->startReceipt(['batch_code' => $batch->batch_code, 'vn_warehouse_id' => $batch->destination_warehouse_id]);
+        foreach ($packages as $package) {
+            $warehouse->scanPackage(['receipt_id' => $receipt->id, 'tracking_number' => $package->tracking_number,
+                'actual_weight' => 2, 'actual_length' => 60, 'actual_width' => 50, 'actual_height' => $height]);
+        }
+        $this->assertSame(VnBatchReceipt::STATUS_CONFIRMED, $warehouse->confirmReceipt($receipt->id)->status);
+        $this->assertSame(CnBatch::STATUS_ARRIVED_VN, $batch->fresh()->status);
+
+        return $receipt->packages()->where('cn_package_id', $packages[0]->id)->sole();
+    }
+
+    private function crossBorderCatalog(int $destination): array
+    {
+        $cn = CnWarehouse::query()->create(['code' => 'TEST'.Str::upper(Str::random(7)), 'name' => 'Kho CN QA', 'status' => 'active'])->id;
+        $route = DB::table('cross_border_routes')->insertGetId([
+            'code' => Str::random(12), 'name' => 'Tuyến Trung–Việt QA', 'cn_warehouse_id' => $cn,
+            'vn_warehouse_id' => $destination, 'status' => 'active',
+        ]);
+        $partner = DB::table('logistics_partners')->insertGetId(['code' => Str::random(12), 'name' => 'QA Logistics', 'status' => 'active']);
+        $services = $offerings = [];
+        foreach (['normal' => [5, 8], 'fast' => [2, 4]] as $code => [$min, $max]) {
+            DB::table('cross_border_services')->updateOrInsert(['code' => $code], [
+                'name' => "QA {$code}", 'eta_min_days' => $min, 'eta_max_days' => $max, 'is_active' => true,
+            ]);
+            $services[$code] = DB::table('cross_border_services')->where('code', $code)->value('id');
+            $offerings[$code] = DB::table('partner_service_offerings')->insertGetId([
+                'partner_id' => $partner, 'route_id' => $route, 'service_id' => $services[$code], 'is_active' => true,
+            ]);
+        }
+
+        $catalog = compact('cn', 'route', 'partner', 'services', 'offerings');
+        foreach (['normal' => [35000,32000,29000], 'fast' => [55000,50000,46000]] as $service => $prices) {
+            $availability = $this->retailRate($catalog, $service, $prices, 'active');
+            DB::table('shipping_rates')->where('id', $availability)->update(['name' => "QA availability $service"]);
+        }
+        return $catalog;
+    }
+
+    private function crossBorderStaff(array $permissions, bool $partner = false): User
+    {
+        $key = $partner ? 'china_warehouse_partner' : Str::random(12);
+        DB::table('roles')->updateOrInsert(['key' => $key], ['name' => 'QA '.$key, 'permissions' => json_encode($permissions)]);
+
+        return User::factory()->create(['role_id' => DB::table('roles')->where('key', $key)->value('id'), 'status' => 'active']);
+    }
+
+    private function crossBorderPackages(array $payload, array $catalog, string $service, User $admin): array
+    {
+        $result = [];
+        foreach ([1, 2] as $index) {
+            $customer = $this->account("batch-{$service}-{$index}");
+            $order = app(CustomerPurchaseRequestService::class)->submit($customer->customer_id, $customer->id, [
+                ...$payload, 'idempotency_key' => (string) Str::uuid(), 'cross_border_service_id' => $catalog['services'][$service],
+                'cross_border_route_id' => $catalog['route'],
+            ])['order'];
+            app(CrossBorderShipping::class)->staffUpdate($order, $admin->id, ['action' => 'confirm', 'version' => 1]);
+            $package = $this->receiveCrossBorderPackage($order, $catalog['cn'], $admin);
+            $this->assertSame($catalog['services'][$service], $package->cross_border_service_id);
+            $this->assertSame($service, $package->service_snapshot['code']);
+            $result[] = $package;
+        }
+
+        return $result;
+    }
+
+    private function receiveCrossBorderPackage(Order $order, int $warehouse, User $admin): CnPackage
+    {
+        $tracking = OrderTracking::query()->create(['order_id' => $order->id, 'tracking_number' => 'CB'.Str::upper(Str::random(12))]);
+        $package = app(CnPackageResolver::class)->create(null, ['input' => [
+            'warehouse_id' => $warehouse, 'tracking_number' => $tracking->tracking_number, 'receiver_user_id' => $admin->id,
+            'received_at' => now()->utc()->subMinute()->toDateTimeString(), 'weight' => 2,
+        ]]);
+        $package->packageItems()->create(['order_item_id' => $order->items()->first()->id, 'quantity' => 1]);
+
+        return $package;
     }
 
     private function payload(): array

@@ -19,6 +19,8 @@ class PaymentVoucherPackage extends Model
         'unit_price',
         'price_type',
         'rate_description',
+        'service_code_snapshot',
+        'service_name_snapshot',
         'shipping_fee',
         'total_amount',
     ];
@@ -42,6 +44,10 @@ class PaymentVoucherPackage extends Model
 
     public function normalizeAmountFields(): void
     {
+        if ($this->service_code_snapshot) {
+            // Issuance already supplied the precise service quote and immutable item snapshot.
+            return;
+        }
         $priceType = in_array($this->price_type, ['per_kg', 'fixed'], true) ? $this->price_type : 'per_kg';
         $unitPrice = (float) ($this->unit_price ?: $this->price_per_kg ?: 0);
         $chargeableWeight = (float) ($this->chargeable_weight ?? 0);

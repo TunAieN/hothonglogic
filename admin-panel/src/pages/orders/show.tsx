@@ -8,7 +8,6 @@ import {
   Button,
   Card,
   Col,
-  DatePicker,
   Descriptions,
   Divider,
   Empty,
@@ -18,10 +17,8 @@ import {
   List,
   message,
   Modal,
-  Popover,
   Result,
   Row,
-  Select,
   Space,
   Steps,
   Tag,
@@ -76,6 +73,8 @@ import {
   hasPositiveMoney,
 } from "../../shared/utils/currency";
 import "./tracking-manager-modal.css";
+import { TrackingManagerWorkspace } from "./components/TrackingManagerWorkspace";
+import { canAddTracking, purchaseTrackingCount, type TrackingDraft } from "./components/trackingPurchaseLimit";
 
 const { Title, Text } = Typography;
 const { useBreakpoint } = Grid;
@@ -85,15 +84,7 @@ type StatusMeta = {
   label: string;
 };
 
-type TrackingDraft = {
-  local_id: string;
-  id?: string;
-  tracking_number: string;
-  carrier?: string | null;
-  dispatched_at?: string | null;
-  note?: string | null;
-  taobao_purchase_order_ids?: string[];
-};
+
 
 const orderJourneySteps = [
   {
@@ -188,6 +179,7 @@ const buildTrackingDrafts = (
     dispatched_at: tracking.dispatched_at ?? null,
     note: tracking.note ?? undefined,
     taobao_purchase_order_ids: tracking.taobao_purchase_orders?.map((purchase) => purchase.id) ?? [],
+    expected_taobao_purchase_order_ids: tracking.taobao_purchase_orders?.map((purchase) => purchase.id) ?? [],
   }));
 
 const getVariantLabel = (item: Pick<IOrderItem, "size" | "color">) =>
@@ -214,7 +206,6 @@ const TrackingProductPreview = ({ item }: { item: IOrderItem }) => (
   </div>
 );
 
-const getTrackingShopSummary = () => "Xác nhận tại kho TQ";
 
 const surfaceCardStyle: CSSProperties = {
   borderRadius: 28,
@@ -457,6 +448,7 @@ export const OrderShow = () => {
   const [manualDepositCode, setManualDepositCode] = useState("");
   const [manualDepositNote, setManualDepositNote] = useState("");
   const [trackingDrafts, setTrackingDrafts] = useState<TrackingDraft[]>([]);
+  const [activeTrackingKey, setActiveTrackingKey] = useState<string>();
   const navigateScreens = useBreakpoint();
   const record = data?.data;
 
@@ -1199,6 +1191,7 @@ export const OrderShow = () => {
                   dispatched_at: tracking.dispatched_at,
                   note: tracking.note,
                   taobao_purchase_order_ids: tracking.taobao_purchase_orders?.map((purchase) => purchase.id) ?? [],
+                  expected_taobao_purchase_order_ids: tracking.taobao_purchase_orders?.map((purchase) => purchase.id) ?? [],
                 };
 
           return {
@@ -1209,7 +1202,7 @@ export const OrderShow = () => {
             note: trackingDraft.note?.trim() || null,
             declared_value: 0,
             ...(!isReceivedTracking(trackingDraft.id)
-              ? { taobao_purchase_order_ids: trackingDraft.taobao_purchase_order_ids ?? [] }
+              ? { taobao_purchase_order_ids: trackingDraft.taobao_purchase_order_ids ?? [], expected_taobao_purchase_order_ids: trackingDraft.expected_taobao_purchase_order_ids ?? [] }
               : {}),
           };
         })
@@ -1229,6 +1222,7 @@ export const OrderShow = () => {
           const refreshed = await query.refetch();
           const nextTrackings = refreshed.data?.data?.order_trackings ?? [];
           setTrackingDrafts(buildTrackingDrafts(nextTrackings));
+          void loadTaobaoPurchaseProgress(true);
           messageApi.success(successMessage);
           setIsUpdatingStatus(false);
           onSuccessCallback?.(nextTrackings);
@@ -1246,10 +1240,16 @@ export const OrderShow = () => {
   };
 
   const addTrackingDraft = () => {
+    if (!canAddTracking(taobaoPurchaseProgress?.purchases ?? [], trackingDrafts)) {
+      messageApi.warning("Các đơn mua đã hết hạn mức tracking hoặc đã nhận đủ hàng.");
+      return;
+    }
+    const localId = createTrackingLocalId();
+    setActiveTrackingKey(localId);
     setTrackingDrafts((current) => [
       ...current,
       {
-        local_id: createTrackingLocalId(),
+        local_id: localId,
         tracking_number: "",
         carrier: "YTO Express",
         dispatched_at: null,
@@ -1271,7 +1271,7 @@ export const OrderShow = () => {
   ) => {
     setTrackingDrafts((current) =>
       current.map((tracking, index) =>
-        index === trackingIndex ? { ...tracking, [field]: value } : tracking,
+        index === trackingIndex ? { ...tracking, [field]: value, dirty: true } : tracking,
       ),
     );
   };
@@ -1285,7 +1285,7 @@ export const OrderShow = () => {
         `query TaobaoPurchaseProgress($order_id: ID!) {
           taobaoPurchaseProgress(order_id: $order_id) {
             order_id order_status ordered_quantity purchased_quantity remaining_quantity purchase_order_count is_complete china_purchase_shipping_available china_purchase_upload_limit
-            purchases { id platform external_order_code shop_id shop_name purchased_at note shop_exception_reason status
+            purchases { id platform external_order_code shop_id shop_name purchased_at note shop_exception_reason status domestic_receipt_remaining domestic_tracking_quota { sku_count tracking_count remaining over_limit }
               china_shipping_status china_shipping_cny china_shipping_refund_cny china_shipping_version evidence_count
               items { id order_item_id quantity order_item { id product_name quantity shop_id shop_name seller size color product_image } }
               trackings { id tracking_number }
@@ -1304,7 +1304,9 @@ export const OrderShow = () => {
   };
 
   const openTrackingManager = () => {
-    setTrackingDrafts(buildTrackingDrafts(orderTrackings));
+    const drafts = buildTrackingDrafts(orderTrackings);
+    setTrackingDrafts(drafts);
+    setActiveTrackingKey(undefined);
     setIsTrackingManagerOpen(true);
     void loadTaobaoPurchaseProgress();
   };
@@ -1321,14 +1323,14 @@ export const OrderShow = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [record?.id]);
 
-  const submitTaobaoPurchases = async (purchases: TaobaoPurchase[], confirm: boolean, requestId: string) => {
+  const submitTaobaoPurchases = async (purchases: TaobaoPurchase[], confirm: boolean, requestId: string, confirmPurchaseCode?: string) => {
     if (!record?.id) throw new Error("Không xác định được đơn VietTrung.");
     syncGraphqlAuthToken();
     const field = confirm ? "confirmTaobaoPurchases" : "saveTaobaoPurchaseProgress";
     let saved: TaobaoPurchaseProgress;
     if (taobaoPurchaseProgress?.china_purchase_shipping_available) {
       const response = await fetch(`${BACKEND_API_URL}/api/orders/${record.id}/china-purchases`, {
-        method: "POST", body: purchaseMultipart(purchases, confirm, requestId), headers: { Accept: "application/json", ...getGraphqlAuthHeaders() },
+        method: "POST", body: purchaseMultipart(purchases, confirm, requestId, confirmPurchaseCode), headers: { Accept: "application/json", ...getGraphqlAuthHeaders() },
       }).catch(() => {
         throw new Error("Mất kết nối khi lưu đơn mua. Phí và ảnh đã chọn vẫn còn trong form, hãy thử lại.");
       });
@@ -1342,7 +1344,7 @@ export const OrderShow = () => {
         throw new Error(String(fieldError || result.message || "Không thể lưu đơn mua."));
       }
       if (String(result.order_id) !== String(record.id) || !Array.isArray(result.purchases) || typeof result.order_status !== "string"
-        || (confirm && result.order_status === "purchasing")) {
+        || (confirm && (confirmPurchaseCode ? !result.purchases.some((purchase: TaobaoPurchase) => purchase.external_order_code === confirmPurchaseCode && purchase.status === "confirmed") : result.order_status === "purchasing"))) {
         throw new Error("Chưa xác minh được kết quả lưu. Dữ liệu trong form vẫn còn, hãy thử lại.");
       }
       saved = result;
@@ -1357,22 +1359,37 @@ export const OrderShow = () => {
             }
           }
         }`,
-        { order_id: record.id, input: { purchases: purchaseMutationRows(purchases) } },
+        { order_id: record.id, input: { purchases: purchaseMutationRows(purchases), ...(confirmPurchaseCode ? { confirm_purchase_code: confirmPurchaseCode } : {}) } },
       );
       saved = result[field];
     }
     setTaobaoPurchaseProgress(saved);
-    messageApi.success(confirm ? "Đã xác nhận đặt đủ hàng." : "Đã lưu bản nháp đơn mua.");
+    messageApi.success(confirm ? (confirmPurchaseCode ? "Đã xác nhận đơn mua này." : "Đã xác nhận đặt đủ hàng.") : "Đã lưu bản nháp đơn mua.");
     if (saved.china_purchase_shipping_available && purchases.some((purchase) => purchase.draftImages?.length)) {
       messageApi.success("Đã lưu ảnh minh chứng. Khách hàng có thể xem trong chi tiết đơn hàng.");
     }
-    if (confirm || saved.order_status !== "purchasing") setIsTaobaoPurchaseModalOpen(false);
+    if (saved.order_status !== "purchasing") setIsTaobaoPurchaseModalOpen(false);
     const refreshed = await query.refetch().catch(() => null);
     if (!refreshed || refreshed.isError) messageApi.warning("Đã lưu đơn mua. Hãy tải lại trang để cập nhật trạng thái hiển thị.");
   };
 
+  const validateTrackingPurchases = () => {
+    for (const draft of trackingDrafts) {
+      if (isReceivedTracking(draft.id)) continue;
+      if (draft.taobao_purchase_order_ids?.length !== 1) return "Chọn một đơn mua đã xác nhận cho mỗi mã vận đơn.";
+      const purchase = taobaoPurchaseProgress?.purchases.find((p) => String(p.id) === draft.taobao_purchase_order_ids?.[0]);
+      if (!purchase || purchase.status !== "confirmed") return "Đơn mua phải đã xác nhận.";
+      const count = purchaseTrackingCount(purchase.id, trackingDrafts);
+      const limit = purchase.domestic_tracking_quota?.sku_count ?? 0;
+      if (count > limit) return `Đơn mua này có ${limit} sản phẩm và đã khai báo đủ ${limit} mã vận đơn. Không thể thêm mã vận đơn mới.`;
+      const added = !draft.expected_taobao_purchase_order_ids?.includes(String(purchase.id));
+      if (added && purchase.domestic_receipt_remaining === 0) return "Đơn mua đã nhận đủ hàng. Không thể khai thêm mã vận đơn mới.";
+    }
+    return null;
+  };
+
   const handleSaveAllTrackings = () => {
-    const validationMessage = validateTrackingDrafts(trackingDrafts);
+    const validationMessage = validateTrackingDrafts(trackingDrafts) || validateTrackingPurchases();
 
     if (validationMessage) {
       messageApi.error(validationMessage);
@@ -1386,7 +1403,7 @@ export const OrderShow = () => {
   };
 
   const handleMoveToWaitingCnWarehouse = () => {
-    const validationMessage = validateTrackingDrafts(trackingDrafts);
+    const validationMessage = validateTrackingDrafts(trackingDrafts) || validateTrackingPurchases();
 
     if (validationMessage) {
       messageApi.error(validationMessage);
@@ -2243,7 +2260,7 @@ export const OrderShow = () => {
       <Modal
         open={isTrackingManagerOpen}
         onCancel={() => setIsTrackingManagerOpen(false)}
-        width={1180}
+        width={1200}
         destroyOnHidden={false}
         centered
         title={null}
@@ -2279,7 +2296,7 @@ export const OrderShow = () => {
       >
         <header className="tracking-manager-modal__header">
           <span className="tracking-manager-modal__header-icon"><TruckOutlined /></span>
-          <h2>Quản lý mã vận đơn - Đơn hàng {record?.order_code ?? "-"}</h2>
+          <h2 title={record?.order_code}>Quản lý mã vận đơn - Đơn hàng {record?.order_code ?? "-"}</h2>
         </header>
 
         <div className="tracking-manager-modal__body">
@@ -2295,161 +2312,30 @@ export const OrderShow = () => {
                 <span><AppstoreOutlined /></span><small>Tổng SKU</small><strong>{items.length}</strong>
               </div>
               <div className="tracking-manager-modal__metric tracking-manager-modal__metric--success">
-                <span><TruckOutlined /></span><small>Đã khai báo tracking</small><strong>{declaredTrackingCount}</strong>
+                <span><TruckOutlined /></span><small>Đã khai mã vận đơn</small><strong>{orderTrackings.length}</strong>
               </div>
               <div className="tracking-manager-modal__metric tracking-manager-modal__metric--warning">
-                <span><InboxOutlined /></span><small>Chờ kho TQ xác nhận item</small><strong>{remainingSkuCount}</strong>
+                <span><ShoppingOutlined /></span><small>Đơn mua đã xác nhận</small><strong>{taobaoPurchaseLoading ? "—" : taobaoPurchaseProgress?.purchases.filter((purchase) => purchase.status === "confirmed").length ?? "—"}</strong>
               </div>
             </div>
             <aside className="tracking-manager-modal__notice">
               <span><InfoCircleOutlined /></span>
-              <div><strong>Lưu ý</strong><p>Bước này chỉ khai báo mã vận đơn thuộc đơn hàng. Item bên trong sẽ được kho Trung Quốc xác nhận sau.</p></div>
+              <div><strong>Khai báo theo đơn mua</strong><p>Mỗi mã vận đơn liên kết một đơn mua đã xác nhận.</p></div>
             </aside>
           </section>
 
-          <div className="tracking-manager-modal__columns">
-            <section className="tracking-manager-modal__panel">
-              <header className="tracking-manager-modal__panel-header">
-                <h3><AppstoreOutlined />1. Sản phẩm trong đơn ({items.length})</h3>
-              </header>
-              <div className="tracking-manager-modal__panel-body">
-                {items.length === 0 ? (
-                  <div className="tracking-manager-modal__empty"><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Đơn hàng chưa có sản phẩm." /></div>
-                ) : (
-                  <>
-                    <Alert type="info" showIcon message="Danh sách sản phẩm của đơn được gửi về kho Trung Quốc để đối chiếu sau khi nhận hàng." />
-                    <div className="tracking-products-scroll">
-                      <Table
-                        className="tracking-products-table"
-                        size="small"
-                        pagination={false}
-                        rowKey="key"
-                        tableLayout="fixed"
-                        dataSource={items.map((item, index) => ({
-                          key: item.id,
-                          index: index + 1,
-                          item,
-                          shop: item.shop_name ?? item.seller ?? "-",
-                          variant: getVariantLabel(item),
-                          quantity: item.quantity,
-                        }))}
-                        columns={[
-                          { title: "#", dataIndex: "index", width: 36, align: "center" as const },
-                          {
-                            title: "Sản phẩm",
-                            dataIndex: "item",
-                            key: "product",
-                            render: (item: IOrderItem) => (
-                              <div className="tracking-product-cell">
-                                <Popover
-                                  overlayClassName="tracking-product-popover"
-                                  content={<TrackingProductPreview item={item} />}
-                                  trigger={["hover", "focus", "click"]}
-                                  placement="bottomLeft"
-                                  mouseEnterDelay={0.15}
-                                >
-                                  <button type="button" className="tracking-product-cell__trigger" aria-label={`Xem chi tiết ${item.product_name}`}>
-                                    <span className="tracking-product-cell__image">
-                                      {item.product_image ? <img src={item.product_image} alt="" /> : <ShoppingOutlined />}
-                                    </span>
-                                    <span className="tracking-product-cell__name" title={item.product_name}>{item.product_name || "Sản phẩm chưa có tên"}</span>
-                                  </button>
-                                </Popover>
-                              </div>
-                            ),
-                          },
-                          { title: "Shop", dataIndex: "shop", key: "shop", width: 100, render: (value: string) => <span className="tracking-table-ellipsis" title={value}>{value}</span> },
-                          { title: "Phân loại", dataIndex: "variant", key: "variant", width: 82, render: (value: string) => <span className="tracking-table-ellipsis" title={value}>{value}</span> },
-                          { title: "SL", dataIndex: "quantity", key: "quantity", width: 45, align: "center" as const },
-                        ]}
-                      />
-                    </div>
-                  </>
-                )}
-              </div>
-            </section>
-
-            <section className="tracking-manager-modal__panel">
-              <header className="tracking-manager-modal__panel-header">
-                <h3><TruckOutlined />2. Danh sách mã vận đơn</h3>
-                <Button type="primary" onClick={addTrackingDraft} disabled={!isTrackingEditable}>+ Thêm mã vận đơn khác</Button>
-              </header>
-              <div className="tracking-manager-modal__panel-body">
-                {trackingDrafts.length === 0 ? (
-                  <div className="tracking-manager-modal__empty">
-                    <div>
-                      <Empty
-                        image={Empty.PRESENTED_IMAGE_SIMPLE}
-                        description={<><strong>Chưa có mã vận đơn nào</strong><span>Hãy thêm mã vận đơn đầu tiên để quản lý vận chuyển.</span></>}
-                      />
-                      <Button type="primary" onClick={addTrackingDraft} disabled={!isTrackingEditable}>+ Thêm mã vận đơn</Button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="tracking-manager-modal__list">
-                    {trackingDrafts.map((tracking, trackingIndex) => (
-                      <Card
-                        className="tracking-manager-modal__tracking-card"
-                        key={tracking.local_id}
-                        size="small"
-                        title={`Mã vận đơn #${trackingIndex + 1}`}
-                        extra={<Button danger type="text" disabled={!isTrackingEditable || isReceivedTracking(tracking.id)} onClick={() => removeTrackingDraft(trackingIndex)}>Xóa mã này</Button>}
-                      >
-                        <Row gutter={[10, 10]}>
-                          <Col xs={24} md={10}>
-                            <Text>Mã vận đơn *</Text>
-                            <Input value={tracking.tracking_number} disabled={!isTrackingEditable || isReceivedTracking(tracking.id)} onChange={(event) => updateTrackingDraft(trackingIndex, "tracking_number", event.target.value.toUpperCase())} placeholder="VD: YD123456789CN" />
-                          </Col>
-                          <Col xs={24} md={7}>
-                            <Text>Đơn vị vận chuyển *</Text>
-                            <Select style={{ width: "100%" }} value={tracking.carrier ?? undefined} disabled={!isTrackingEditable} options={carrierOptions} onChange={(value) => updateTrackingDraft(trackingIndex, "carrier", value)} placeholder="Chọn đơn vị" />
-                          </Col>
-                          <Col xs={24} md={7}>
-                            <Text>Shop / người bán</Text>
-                            <Input value={getTrackingShopSummary()} disabled />
-                          </Col>
-                          <Col xs={24} md={7}>
-                            <Text>Ngày phát hàng</Text>
-                            <DatePicker style={{ width: "100%" }} value={tracking.dispatched_at ? dayjs(tracking.dispatched_at) : null} disabled={!isTrackingEditable} format="DD/MM/YYYY" onChange={(value) => updateTrackingDraft(trackingIndex, "dispatched_at", value ? value.startOf("day").format("YYYY-MM-DD HH:mm:ss") : null)} />
-                          </Col>
-                          <Col xs={24} md={17}>
-                            <Text>Ghi chú</Text>
-                            <Input.TextArea rows={2} value={tracking.note ?? ""} disabled={!isTrackingEditable} onChange={(event) => updateTrackingDraft(trackingIndex, "note", event.target.value)} placeholder="Ví dụ: Shop đóng gói cẩn thận" />
-                          </Col>
-                          <Col xs={24}>
-                            <Text>Các đơn mua Taobao liên quan (không bắt buộc)</Text>
-                            <Select
-                              mode="multiple"
-                              allowClear
-                              style={{ width: "100%" }}
-                              value={tracking.taobao_purchase_order_ids ?? []}
-                              disabled={!isTrackingEditable || isReceivedTracking(tracking.id)}
-                              options={(taobaoPurchaseProgress?.purchases ?? []).map((purchase) => ({
-                                value: String(purchase.id),
-                                label: `${purchase.external_order_code}${purchase.shop_name ? ` · ${purchase.shop_name}` : ""}`,
-                              }))}
-                              onChange={(value) => updateTrackingDraft(trackingIndex, "taobao_purchase_order_ids", value)}
-                              placeholder="Chọn một hoặc nhiều đơn mua đã xác minh"
-                            />
-                            {!tracking.taobao_purchase_order_ids?.length &&
-                              <Text type="secondary">Chưa xác định đơn mua Taobao — có thể đối chiếu sau.</Text>}
-                            {isReceivedTracking(tracking.id) &&
-                              <div><Text type="secondary">Đã tiếp nhận vào kho. Xác minh nguồn mua tại Kho Trung Quốc.</Text></div>}
-                          </Col>
-                        </Row>
-                        <div className="tracking-manager-modal__tracking-hint"><InfoCircleOutlined /> Item trong tracking này chưa được xác định ở bước khai báo. Kho Trung Quốc sẽ xác nhận sau khi nhận hàng thực tế.</div>
-                      </Card>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </section>
-          </div>
+          <TrackingManagerWorkspace
+            purchases={taobaoPurchaseProgress?.purchases ?? []} drafts={trackingDrafts} items={items}
+            editable={isTrackingEditable} loading={taobaoPurchaseLoading} activeKey={activeTrackingKey}
+            onActiveKey={setActiveTrackingKey} received={isReceivedTracking} onAdd={addTrackingDraft}
+            onRemove={removeTrackingDraft} onChange={updateTrackingDraft} carrierOptions={carrierOptions}
+            renderProduct={(item) => <TrackingProductPreview item={item} />}
+          />
 
           {isTrackingEditable ? (
             <section className="tracking-manager-modal__warehouse-note">
               <span><InfoCircleOutlined /></span>
-              <div><strong>Bước xác nhận item được thực hiện tại kho Trung Quốc</strong><p>Tại đây chỉ lưu danh sách tracking của đơn. Sau khi hàng về kho Trung Quốc, nhân viên sẽ đối chiếu và xác nhận item trong từng tracking.</p></div>
+              <div>SKU thực nhận được xác nhận khi kiện tới kho Trung Quốc.</div>
             </section>
           ) : null}
 

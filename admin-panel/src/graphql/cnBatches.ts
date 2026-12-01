@@ -7,6 +7,11 @@ export const CN_BATCH_FIELDS = {
     total_packages
     status
     shipping_type
+    cross_border_service_id
+    cross_border_route { name }
+    logistics_partner { name }
+    created_by
+    partner_confirmed_by
     packaging_type
     transport_container_count
     departed_at

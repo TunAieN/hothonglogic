@@ -11,6 +11,9 @@ type CnWarehouse {
 }
 
 type CnPackage {
+    cross_border_service_id: ID
+    cross_border_route_id: ID @method(name: "crossBorderRouteId")
+    cross_border_service: CnCrossBorderService @belongsTo(relation: "crossBorderService")
   id: ID!
   warehouse_id: ID!
   order_id: ID
@@ -149,6 +152,8 @@ input CnTrackingPurchaseVerificationInput {
 
 type CnPackageInspectionQuantity {
   order_item_id: ID!
+  purchased_quantity: Int!
+  eligible: Boolean!
   checked_elsewhere: Int!
   remaining: Int!
 }
@@ -277,6 +282,14 @@ type CnBatch {
   total_packages: Int
   status: String!
   shipping_type: String!
+  cross_border_service_id: ID
+  cross_border_route_id: ID
+  logistics_partner_id: ID
+  created_by: ID
+  partner_confirmed_by: ID
+  partner_confirmed_at: DateTime
+  cross_border_route: CnCrossBorderRoute @belongsTo(relation: "crossBorderRoute")
+  logistics_partner: CnCrossBorderPartner @belongsTo(relation: "logisticsPartner")
   packaging_type: String
   transport_container_count: Int
   departed_at: DateTime
@@ -321,6 +334,7 @@ type CnBatchPackage {
 input AddPackagesToCnBatchInput {
     cn_batch_id: ID
     cn_package_ids: [ID!]!
+    cross_border_offering_id: ID
     destination_warehouse_id: ID
     shipping_type: String
     expected_arrival_at: DateTime
@@ -330,6 +344,32 @@ input AddPackagesToCnBatchInput {
 type CnBatchReceivingOptions {
   preview_code: String!
   destinations: [VnWarehouse!]!
+  cross_border_enabled: Boolean!
+  cross_border_offerings: [CnCrossBorderOffering!]!
+}
+
+type CnCrossBorderOffering {
+  id: ID!
+  service: CnCrossBorderService! @belongsTo
+  route: CnCrossBorderRoute! @belongsTo
+  partner: CnCrossBorderPartner! @belongsTo
+}
+
+type CnCrossBorderService {
+  id: ID!
+  code: String!
+  name: String!
+}
+
+type CnCrossBorderRoute {
+  id: ID!
+  name: String!
+  vn_warehouse_id: ID!
+}
+
+type CnCrossBorderPartner {
+  id: ID!
+  name: String!
 }
 
 input UpdateCnBatchInput {

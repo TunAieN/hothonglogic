@@ -206,6 +206,8 @@ type PaymentVoucherPackage {
   unit_price: Float
   price_type: String
   rate_description: String
+  service_code_snapshot: String
+  service_name_snapshot: String
   shipping_fee: Float!
   total_amount: Float!
   vnPackage: VnPackage! @belongsTo(relation: "vnPackage")
@@ -276,6 +278,8 @@ type PaymentVoucherPreviewPackage {
   unit_price: Float
   price_type: String
   rate_description: String
+  service_code_snapshot: String
+  service_name_snapshot: String
   shipping_fee: Float!
   additional_charge_amount: Float!
   total_amount: Float!

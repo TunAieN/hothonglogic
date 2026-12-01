@@ -11,7 +11,7 @@ async function request(path, options = {}) {
   const method = options.method || "GET";
   if (method !== "GET") await fetch(`${apiBase}/sanctum/csrf-cookie`, { credentials: "include", headers: { Accept: "application/json" } });
   const response = await fetch(`${apiBase}/customer-portal/${path}`, {
-    ...options, method, credentials: "include",
+    ...options, cache: "no-store", method, credentials: "include",
     headers: { Accept: "application/json", "Content-Type": "application/json", "X-XSRF-TOKEN": cookie("XSRF-TOKEN"), ...options.headers },
   });
   const body = await response.json().catch(() => ({}));
@@ -44,6 +44,7 @@ const json = (method, body = {}) => ({ method, body: JSON.stringify(body) });
 export const submitCustomerPurchaseRequest = (input) => request("purchase-requests", json("POST", input));
 export const getPurchaseCheckoutOptions = () => request("purchase-checkout/options");
 export const updatePurchaseCheckout = (orderId, input) => request(`orders/${orderId}/checkout`, json("PUT", input));
+export const acceptCrossBorderProposal = (orderId, version) => request(`orders/${encodeURIComponent(orderId)}/cross-border/accept`, json("POST", { version }));
 export const getCustomerAddresses = () => request("addresses");
 export const createCustomerAddress = (input) => request("addresses", json("POST", input));
 export const updateCustomerAddress = (id, input) => request(`addresses/${encodeURIComponent(id)}`, json("PUT", input));

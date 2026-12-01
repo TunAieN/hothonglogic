@@ -18,9 +18,13 @@ class EnsureCustomerSessionCurrent
             $request->session()->invalidate();
             $request->session()->regenerateToken();
 
-            return response()->json(['code' => 'SESSION_REVOKED', 'message' => 'Phiên đăng nhập đã hết hiệu lực.'], 401);
+            return response()->json(['code' => 'SESSION_REVOKED', 'message' => 'Phiên đăng nhập đã hết hiệu lực.'], 401)
+                ->header('Cache-Control', 'no-store, private');
         }
 
-        return $next($request);
+        $response = $next($request);
+        $response->headers->set('Cache-Control', 'no-store, private');
+
+        return $response;
     }
 }

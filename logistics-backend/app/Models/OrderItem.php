@@ -34,6 +34,26 @@ class OrderItem extends Model
         'subtotal_vnd' => 'integer',
     ];
 
+    public function getNoteAttribute($value): ?string
+    {
+        return \App\Services\Orders\ShopSourceSnapshot::humanNote($value, $this->attributes['product_link'] ?? null);
+    }
+
+    public function setNoteAttribute($value): void
+    {
+        $url=$this->attributes['product_link'] ?? null;
+        if (\App\Services\Orders\ShopSourceSnapshot::read($value,$url)) { $this->attributes['note']=$value; return; }
+        $profile=\App\Services\Orders\ShopSourceSnapshot::authenticated($this->attributes['note'] ?? null);
+        $this->attributes['note']=$profile ? \App\Services\Orders\ShopSourceSnapshot::append($value,$profile) : $value;
+    }
+
+    public function getShopSourceAttribute(): ?array
+    {
+        $profile=\App\Services\Orders\ShopSourceSnapshot::authenticated($this->attributes['note'] ?? null);
+        if ($profile && !\App\Services\Orders\ShopSourceSnapshot::sameProduct($profile['product_url'] ?? null,$this->attributes['product_link'] ?? null)) return [...$profile,'shop_id'=>null,'verification_status'=>'conflict'];
+        return $profile;
+    }
+
     public function order()
     {
         return $this->belongsTo(Order::class);

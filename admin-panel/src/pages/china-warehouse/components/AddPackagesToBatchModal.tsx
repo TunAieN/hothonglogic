@@ -11,12 +11,13 @@ import "./add-packages-to-batch.css";
 const optionsQuery = `query CnBatchReceivingOptions($source: ID!) {
   cnBatchReceivingOptions(warehouse_id: $source) {
     preview_code destinations { id code name address }
+    cross_border_enabled cross_border_offerings { id service { id code name } route { id name vn_warehouse_id } partner { id name } }
   }
 }`;
 
 const batchesQuery = `query CnBatchesForPackages($source: ID!, $status: String!, $search: String, $oldest: Boolean!, $first: Int!, $page: Int!) {
   cnBatchesForPackages(warehouse_id: $source, status: $status, search: $search, oldest_first: $oldest, first: $first, page: $page) {
-    data { id batch_code status created_at total_packages total_weight note destination_warehouse_name destination_warehouse { name } }
+    data { id batch_code status created_at total_packages total_weight note destination_warehouse_name destination_warehouse { name } cross_border_service_id cross_border_route_id }
     paginatorInfo { total }
   }
 }`;
@@ -26,11 +27,14 @@ const addMutation = `mutation AddPackagesToCnBatch($input: AddPackagesToCnBatchI
 }`;
 
 type Warehouse = { id: string; code: string; name: string; address?: string | null };
-type Options = { preview_code: string; destinations: Warehouse[] };
+type Offering = { id: string; service: { id: string; code: string; name: string }; route: { id: string; name: string; vn_warehouse_id: string }; partner: { id: string; name: string } };
+type Options = { preview_code: string; destinations: Warehouse[]; cross_border_enabled?: boolean; cross_border_offerings?: Offering[] };
 type Batch = {
   id: string;
   batch_code: string;
   status: string;
+  cross_border_service_id?: string | null;
+  cross_border_route_id?: string | null;
   created_at: string;
   total_packages?: number | null;
   total_weight?: number | null;
@@ -39,7 +43,7 @@ type Batch = {
   destination_warehouse?: { name: string } | null;
 };
 type BatchPage = { data: Batch[]; paginatorInfo: { total: number } };
-type BatchFields = { destination: string; shippingType: "normal" | "fast"; eta?: Dayjs; note?: string };
+type BatchFields = { destination: string; shippingType: "normal" | "fast"; offeringId?: string; eta?: Dayjs; note?: string };
 type Props = {
   packages: ChinaWarehousePackage[];
   canReadOrders: boolean;
@@ -108,7 +112,16 @@ export function AddPackagesToBatchModal({ packages, canReadOrders, canReadBatche
   const total = calculateSelectedTotalWeight(packages);
   const destination = Form.useWatch("destination", form);
   const shippingType = Form.useWatch("shippingType", form) ?? "normal";
-  const chosenDestination = options?.destinations.find((item) => item.id === destination);
+  const offeringId = Form.useWatch("offeringId", form);
+  const managed = packages.some((pkg) => pkg.crossBorderServiceId);
+  const compatibleSelection = !managed || packages.every((pkg) => pkg.crossBorderServiceId === source.crossBorderServiceId
+    && pkg.crossBorderRouteId === source.crossBorderRouteId);
+  const offerings = (options?.cross_border_offerings ?? []).filter((item) => item.service.id === source.crossBorderServiceId && item.route.id === source.crossBorderRouteId);
+  const chosenOffering = offerings.find((item) => item.id === offeringId);
+  const chosenDestination = options?.destinations.find((item) => item.id === (managed ? chosenOffering?.route.vn_warehouse_id : destination));
+  const compatibleBatch = (batch: Batch) => managed
+    ? compatibleSelection && batch.cross_border_service_id === source.crossBorderServiceId && batch.cross_border_route_id === source.crossBorderRouteId
+    : !batch.cross_border_service_id;
   const unique = (getValue: (item: ChinaWarehousePackage) => string | undefined) =>
     [...new Set(packages.map(getValue).filter((value): value is string => Boolean(value)))];
 
@@ -143,7 +156,8 @@ export function AddPackagesToBatchModal({ packages, canReadOrders, canReadBatche
   };
 
   const submit = async () => {
-    if (lock.current || (mode === "existing" && !selected) || (mode === "create" && !options?.destinations.length)) return;
+    if (lock.current || !compatibleSelection || (mode === "existing" && (!selected || !compatibleBatch(selected)))
+      || (mode === "create" && !(managed ? options?.cross_border_enabled && offerings.length : options?.destinations.length))) return;
     lock.current = true;
     setSaving(true);
     setSubmitError(undefined);
@@ -152,8 +166,9 @@ export function AddPackagesToBatchModal({ packages, canReadOrders, canReadBatche
       const input = {
         cn_package_ids: packages.map(({ id }) => id),
         ...(values ? {
-          destination_warehouse_id: values.destination,
-          shipping_type: values.shippingType,
+          ...(managed ? { cross_border_offering_id: values.offeringId } : {
+            destination_warehouse_id: values.destination, shipping_type: values.shippingType,
+          }),
           expected_arrival_at: values.eta?.format("YYYY-MM-DD 00:00:00") ?? null,
           note: values.note?.trim() || null,
         } : { cn_batch_id: selected?.id }),
@@ -195,7 +210,9 @@ export function AddPackagesToBatchModal({ packages, canReadOrders, canReadBatche
     footer={<Space wrap>
       <Button disabled={saving} onClick={() => { if (!lock.current) onCancel(); }}>Hủy</Button>
       <Button type="primary" icon={<AppstoreOutlined />} loading={saving}
-        disabled={mode === "create" ? !options?.destinations.length : !selected}
+        disabled={!compatibleSelection || (mode === "create"
+          ? !(managed ? options?.cross_border_enabled && offerings.length : options?.destinations.length)
+          : !selected || !compatibleBatch(selected))}
         onClick={() => void submit()}>{mode === "create" ? "Xác nhận tạo lô" : "Xác nhận thêm vào lô"}</Button>
     </Space>}
   >
@@ -219,6 +236,8 @@ export function AddPackagesToBatchModal({ packages, canReadOrders, canReadBatche
           setSubmitError(undefined);
         }} />
         {submitError && <Alert type="error" showIcon message={submitError} />}
+        {!compatibleSelection && <Alert type="warning" showIcon message="Các kiện khác dịch vụ, tuyến hoặc chưa được xác nhận. Hãy lọc và tách kiện theo từng dịch vụ và tuyến." />}
+        {managed && compatibleSelection && options && mode === "create" && !offerings.length && <Alert type="warning" showIcon message="Chưa có đối tác khả dụng cho dịch vụ và tuyến của các kiện đã chọn." />}
         <div hidden={mode !== "create"}>
           <div className="cn-attach-stack">
             <Alert type="info" showIcon message="Hệ thống sẽ tạo một lô hàng mới cho những kiện đã chọn." />
@@ -234,13 +253,15 @@ export function AddPackagesToBatchModal({ packages, canReadOrders, canReadBatche
               <div className="cn-attach-form">
                 <Form.Item label="Mã lô hàng dự kiến"><div className="cn-attach-code">{options
                   ? <CellText value={options.preview_code} copy /> : catalogError ? "—" : <Spin size="small" />}</div></Form.Item>
-                <Form.Item label="Hình thức vận chuyển" name="shippingType" rules={[{ required: true, message: "Chọn hình thức vận chuyển." }]}>
+                {managed ? <Form.Item label="Đối tác và tuyến" name="offeringId" rules={[{ required: true, message: "Chọn đối tác hỗ trợ dịch vụ và tuyến." }]}>
+                  <Select placeholder="Chọn đối tác hỗ trợ" options={offerings.map((item) => ({ value: item.id, label: `${item.partner.name} · ${item.route.name} · ${item.service.name}` }))} />
+                </Form.Item> : <Form.Item label="Hình thức vận chuyển" name="shippingType" rules={[{ required: true, message: "Chọn hình thức vận chuyển." }]}>
                   <Select options={shippingOptions} />
-                </Form.Item>
+                </Form.Item>}
                 <Form.Item label="Ngày dự kiến về kho" name="eta">
                   <DatePicker format="DD/MM/YYYY" placeholder="Chọn ngày dự kiến" style={{ width: "100%" }} />
                 </Form.Item>
-                <Form.Item label="Kho đích" name="destination" rules={[{ required: true, message: "Chọn kho đích Việt Nam." }]}>
+                {!managed && <Form.Item label="Kho đích" name="destination" rules={[{ required: true, message: "Chọn kho đích Việt Nam." }]}>
                   <Select showSearch optionFilterProp="searchText" placeholder="Chọn kho đích" loading={!options && !catalogError}
                     disabled={!options?.destinations.length || saving} classNames={{ popup: { root: "cn-attach-options" } }}
                     notFoundContent="Không có kho phù hợp"
@@ -254,7 +275,7 @@ export function AddPackagesToBatchModal({ packages, canReadOrders, canReadBatche
                       {data.address && <small title={data.address}>{data.address}</small>}
                     </div>}
                   />
-                </Form.Item>
+                </Form.Item>}
               </div>
               <Form.Item label="Ghi chú (tùy chọn)" name="note" className="cn-attach-note">
                 <Input.TextArea rows={3} maxLength={500} showCount placeholder="Nhập ghi chú cho lô hàng" />
@@ -263,7 +284,7 @@ export function AddPackagesToBatchModal({ packages, canReadOrders, canReadBatche
             <div className="cn-attach-summary">
               <strong>Tóm tắt lô sẽ tạo</strong><span>{count} kiện · {weightLabel(total)}</span>
               <span>Kho nguồn: {sourceLabel}</span><span>Kho đích: {chosenDestination ? warehouseLabel(chosenDestination) : "Chưa chọn"}</span>
-              <span>Vận chuyển: {shippingType === "fast" ? "Nhanh" : "Thường"}</span>
+              <span>Vận chuyển: {managed ? source.crossBorderServiceName || "Chưa xác nhận" : shippingType === "fast" ? "Nhanh" : "Thường"}</span>
             </div>
           </div>
         </div>
@@ -283,11 +304,11 @@ export function AddPackagesToBatchModal({ packages, canReadOrders, canReadBatche
             dataSource={batches?.data ?? []} loading={!batches && !listError}
             onRow={(row) => ({
               onClick: (event) => {
-                if (!saving && row.status === "pending" && !(event.target as HTMLElement).closest("button, label, input")) setSelected(row);
+                if (!saving && row.status === "pending" && compatibleBatch(row) && !(event.target as HTMLElement).closest("button, label, input")) setSelected(row);
               },
             })}
             rowSelection={{ type: "radio", columnWidth: 32, selectedRowKeys: selected ? [selected.id] : [],
-              onChange: (_, rows) => setSelected(rows[0]), getCheckboxProps: (row) => ({ disabled: saving || row.status !== "pending" }) }}
+              onChange: (_, rows) => setSelected(rows[0]), getCheckboxProps: (row) => ({ disabled: saving || row.status !== "pending" || !compatibleBatch(row) }) }}
             locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Không có lô phù hợp" /> }}
             pagination={{ current: page, pageSize, total: batches?.paginatorInfo.total, showSizeChanger: false,
               showTotal: (all, range) => `${range[0]}–${range[1]} / ${all} lô`,

@@ -66,8 +66,8 @@ export const TrackingPurchaseVerificationSection = ({
             <Typography.Text type="secondary">
               Dùng vận đơn hoặc bảng kê giao hàng của shop làm căn cứ. SKU chỉ giúp tìm ứng viên.
             </Typography.Text>
-            {unsavedItems && <Typography.Text type="secondary">Lưu xác nhận item trước khi bổ sung liên kết.</Typography.Text>}
-            <Select mode="multiple" allowClear value={selected} onChange={setSelected} disabled={disabled}
+            {unsavedItems && <Typography.Text type="secondary">Xác minh một đơn mua trước khi kiểm item trong kiện.</Typography.Text>}
+            <Select allowClear value={selected[0]} onChange={(id) => setSelected(id ? [id] : [])} disabled={disabled}
               maxTagTextLength={36}
               aria-label="Đơn mua Taobao có bằng chứng giao hàng"
               placeholder="Chọn đơn mua có bằng chứng giao hàng"

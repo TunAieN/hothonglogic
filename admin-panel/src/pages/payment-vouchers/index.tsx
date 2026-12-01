@@ -18,6 +18,10 @@ const { Text, Title } = Typography;
 
 const money = (value?: number | null) => `${Number(value ?? 0).toLocaleString("vi-VN")} đ`;
 const kg = (value?: number | null) => `${Number(value ?? 0).toLocaleString("vi-VN")} kg`;
+const priceTypeLabel = (type?: string | null) => {
+  if (type === "progressive") return "Lũy tiến theo khung";
+  return type === "fixed" ? "Giá cố định" : "Giá theo kg";
+};
 const positiveGhnId = (value: unknown) => {
   const id = Number(String(value ?? "").trim());
   return Number.isInteger(id) && id > 0 ? id : undefined;
@@ -1322,7 +1326,7 @@ export const PaymentVouchersPage = () => {
       const trackingNumbers = selectedPackages.flatMap((item) => item.tracking_number_snapshot ? [item.tracking_number_snapshot] : []);
       const previewPackages = preview?.packages ?? [];
       const rateDescriptions = [...new Set(previewPackages.flatMap((item) => item.rate_description ? [item.rate_description] : []))];
-      const pricingTypes = [...new Set(previewPackages.map((item) => item.price_type === "fixed" ? "Giá cố định" : "Giá theo kg"))];
+      const pricingTypes = [...new Set(previewPackages.map((item) => priceTypeLabel(item.price_type)))];
       const warehouseInfo = getSelectedWarehouseInfo(selectedPackages);
 
       return <div className="payment-vouchers__finance-step">
@@ -1384,7 +1388,7 @@ export const PaymentVouchersPage = () => {
           <div className="payment-vouchers__finance-toolbar">
             <Button icon={<ReloadOutlined />} onClick={() => void refreshPreview()} loading={loading}>Tính lại tiền</Button>
           </div>
-          <Table rowKey="id" pagination={false} dataSource={preview?.packages ?? []} size="middle" bordered scroll={{ x: 980 }} columns={[{ title: "Mã vận đơn", dataIndex: "tracking_number", width: 150 }, { title: "Cân thực tế", render: (_, item) => kg(toMoneyNumber(item.actual_weight)), align: "right", width: 110 }, { title: "Cân quy đổi", render: (_, item) => kg(toMoneyNumber(item.volumetric_weight)), align: "right", width: 110 }, { title: "Cân tính phí", render: (_, item) => kg(toMoneyNumber(item.chargeable_weight)), align: "right", width: 110 }, { title: "Khung giá áp dụng", render: (_, item) => item.rate_description ?? "-", width: 180 }, { title: "Đơn giá", render: (_, item) => money(toMoneyNumber(item.unit_price ?? item.price_per_kg)), align: "right", width: 120 }, { title: "Kiểu tính giá", render: (_, item) => item.price_type === "fixed" ? "Giá cố định" : "Giá theo kg", width: 120 }, { title: "Phụ phí", render: (_, item) => money(toMoneyNumber(item.additional_charge_amount)), align: "right", width: 110 }, { title: "Thành tiền", render: (_, item) => money(toMoneyNumber(item.total_amount)), align: "right", width: 120 }]} />
+          <Table rowKey="id" pagination={false} dataSource={preview?.packages ?? []} size="middle" bordered scroll={{ x: 980 }} columns={[{ title: "Mã vận đơn", dataIndex: "tracking_number", width: 150 }, { title: "Cân thực tế", render: (_, item) => kg(toMoneyNumber(item.actual_weight)), align: "right", width: 110 }, { title: "Cân quy đổi", render: (_, item) => kg(toMoneyNumber(item.volumetric_weight)), align: "right", width: 110 }, { title: "Cân tính phí", render: (_, item) => kg(toMoneyNumber(item.chargeable_weight)), align: "right", width: 110 }, { title: "Khung giá áp dụng", render: (_, item) => item.rate_description ?? "-", width: 180 }, { title: "Đơn giá", render: (_, item) => item.price_type === "progressive" ? `Bình quân ${money(toMoneyNumber(item.unit_price))}` : money(toMoneyNumber(item.unit_price ?? item.price_per_kg)), align: "right", width: 120 }, { title: "Kiểu tính giá", render: (_, item) => priceTypeLabel(item.price_type), width: 120 }, { title: "Phụ phí", render: (_, item) => money(toMoneyNumber(item.additional_charge_amount)), align: "right", width: 110 }, { title: "Thành tiền", render: (_, item) => money(toMoneyNumber(item.total_amount)), align: "right", width: 120 }]} />
         </WizardInfoCard>
         <WizardInfoCard title="Phụ phí khác" icon={<DollarOutlined />}>
           {surcharges.map((item, index) => (

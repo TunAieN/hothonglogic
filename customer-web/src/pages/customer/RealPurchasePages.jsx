@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, ExternalLink, Eye, FileClock, Filter, Package, PackageCheck, Pencil, Search, Send, ShoppingBag, ShoppingCart, Trash2, X } from "lucide-react";
 import {
   createProductLookupRequest, getProductLookupRequest,
-  getCustomerOrder, getCustomerOrders, submitCustomerPurchaseRequest, updatePurchaseCheckout,
+  acceptCrossBorderProposal, getCustomerOrder, getCustomerOrders, submitCustomerPurchaseRequest, updatePurchaseCheckout,
 } from "../../api/customerPortal.js";
 import { EmptyState, LoadingState, PageHeader, StatusBadge } from "../../components/customer/PortalComponents.jsx";
 import ProductThumbnail from "../../components/customer/ProductThumbnail.jsx";
@@ -19,7 +19,7 @@ import { getTotals as getCartTotals } from "../../services/customerLocalCart.js"
 import styles from "../../components/customer/CustomerPortal.module.css";
 import feature from "../../components/customer/CustomerPortalFeatures.module.css";
 
-const blank = { source: "Taobao", product_link: "", product_name: "", variant: "", color: "", size: "", quantity: 1, price_cny: "", note: "", product_image: "", seller: "", shop_name: "", images: [], skus: [], attribute_groups: [], selectedAttributes: {}, selected_sku_id: null, has_variants: false, sku_extraction_complete: true, quantity_price_tiers: [], metadataStatus: "idle", metadataSource: "manual" };
+const blank = { source: "Taobao", product_link: "", product_name: "", variant: "", color: "", size: "", quantity: 1, price_cny: "", note: "", product_image: "", seller: "", seller_url: "", shop_source: null, shop_name: "", images: [], skus: [], attribute_groups: [], selectedAttributes: {}, selected_sku_id: null, has_variants: false, sku_extraction_complete: true, quantity_price_tiers: [], metadataStatus: "idle", metadataSource: "manual" };
 const errorText = (error) => error?.message || "Không thể thực hiện yêu cầu.";
 const submitDebug = (stage, details = {}) => {
   if (!import.meta.env.DEV) return;
@@ -65,6 +65,8 @@ const localCartPayload = (form) => ({
   product_note: form.note || null,
   seller: form.seller || null,
   shop_name: form.shop_name || null,
+  seller_url: form.seller_url || null,
+  ...(form.shop_source ? { shop_source: form.shop_source } : {}),
   sku_required: Boolean(form.has_variants && form.sku_extraction_complete && form.attribute_groups.length),
 });
 
@@ -109,6 +111,8 @@ export function RealCreateOrderPage({ routes, customerId }) {
       source: result.source || detectProductSource(validation.sourceUrl),
       product_name: dirtyFields.current.has("product_name") ? value.product_name : (result.title || value.product_name),
       product_image: dirtyFields.current.has("product_image") ? value.product_image : (result.image || value.product_image),
+      seller_url: result.seller_url || "",
+      shop_source: result.shop_source || null,
       seller: dirtyFields.current.has("seller") ? value.seller : (result.seller_name || value.seller),
       shop_name: dirtyFields.current.has("shop_name") ? value.shop_name : (result.seller_name || value.shop_name),
       images: result.images || [], skus, attribute_groups: groups,
@@ -507,6 +511,8 @@ export function RealOrderDetailPage({ routes }) {
   const [checkoutBusy, setCheckoutBusy] = useState(false);
   const [checkoutError, setCheckoutError] = useState("");
   const checkoutLock = useRef(false);
+  const [serviceBusy, setServiceBusy] = useState(false);
+  const [serviceError, setServiceError] = useState("");
   useEffect(() => { let active = true; getCustomerOrder(id).then(({ order: value }) => { if (active) setOrder(value); }).catch((reason) => { if (active) setError(errorText(reason)); }); return () => { active = false; }; }, [id, retryKey]);
   const copyOrderCode = async () => {
     try { await navigator.clipboard.writeText(order.order_code); setCopyState("Đã sao chép"); }
@@ -515,6 +521,19 @@ export function RealOrderDetailPage({ routes }) {
   if (error) return <><PageHeader title="Không thể mở đơn hàng" /><section className={feature.contentCard}><p className={feature.error} role="alert">{error}</p><button className={feature.primary} type="button" onClick={() => { setError(""); setRetryKey((value) => value + 1); }}>Thử lại</button></section></>;
   if (!order) return <LoadingState />;
   const checkout = order.checkout;
+  const shipping = order.cross_border_shipping;
+  const acceptService = async () => {
+    if (serviceBusy) return;
+    setServiceBusy(true); setServiceError("");
+    try {
+      const { order: updated } = await acceptCrossBorderProposal(id, shipping.version);
+      setOrder((current) => ({ ...current, ...updated }));
+    } catch (reason) {
+      setServiceError(errorText(reason));
+    } finally {
+      setServiceBusy(false);
+    }
+  };
   const saveCheckout = async (input) => {
     if (checkoutLock.current) return;
     checkoutLock.current = true;
@@ -533,7 +552,7 @@ export function RealOrderDetailPage({ routes }) {
   };
   return <>
     <OrderPurchaseDetail order={order} routes={routes} copyOrderCode={copyOrderCode} copyState={copyState}
-      productSource={productSource} onEditCheckout={() => { setCheckoutError(""); setEditingCheckout(true); }} />
+      onAcceptService={acceptService} serviceBusy={serviceBusy} serviceError={serviceError} onEditCheckout={() => { setCheckoutError(""); setEditingCheckout(true); }} />
     {editingCheckout && <PurchaseCheckoutModal initial={checkout} busy={checkoutBusy} submitError={checkoutError} onConfirm={saveCheckout} onClose={() => { if (!checkoutLock.current) setEditingCheckout(false); }} />}
   </>;
 }

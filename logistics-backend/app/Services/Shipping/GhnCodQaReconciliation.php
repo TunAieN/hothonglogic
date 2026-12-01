@@ -84,12 +84,13 @@ final class GhnCodQaReconciliation
     public function recordStatement(User $actor, array $input): object
     {
         $this->authorize($actor);
+        $localToday = now('Asia/Ho_Chi_Minh')->toDateString();
         $data = Validator::make($input, [
             'shop_id' => 'required|integer|min:1',
             'statement_reference' => 'required|string|max:100',
             'statement_evidence' => 'required|string|min:8|max:250',
             'period_from' => 'required|date_format:Y-m-d',
-            'period_to' => 'required|date_format:Y-m-d|after_or_equal:period_from|before_or_equal:today',
+            'period_to' => ['required', 'date_format:Y-m-d', 'after_or_equal:period_from', 'before_or_equal:'.$localToday],
             'lines' => 'required|array|min:1|max:100',
             'lines.*.dispatch_id' => 'required|integer|min:1|distinct',
             'lines.*.gross_vnd' => 'required|integer|min:1|max:50000000',

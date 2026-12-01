@@ -104,7 +104,9 @@
       normalized_url: normalizedUrl,
       title,
       title_original: text(raw?.title_original || raw?.title) || null,
-      seller_name: text(raw?.seller_name || raw?.seller) || null,
+      seller_name: text(raw?.seller_name || raw?.seller).replace(/\s*(?:\d+(?:\.\d+)?\s*(?:好评率|综合评分|评分)|好评率|平均\s*\d+\s*(?:小时|天)).*$/u, "").trim() || null,
+      shop_source: normalizeShopSource(raw, normalizedUrl),
+      seller_name_original: text(raw?.seller_name || raw?.seller) || null,
       seller_url: text(raw?.seller_url || raw?.sellerUrl) || null,
       main_image: normalizedImages[0] || null,
       images: normalizedImages,
@@ -131,5 +133,31 @@
     };
   };
 
-  globalThis.VietTrungProductContract = Object.freeze({ PROTOCOL_VERSION, platformForUrl, normalizeUrl, normalizeProduct });
+  function normalizeShopSource(raw, productUrl) {
+    const sourcePlatform = platformForUrl(productUrl);
+    const platform = sourcePlatform === "1688" ? "1688" : sourcePlatform ? "taobao" : null;
+    const product_id = productId(productUrl);
+    const candidate = text(raw?.seller_url || raw?.sellerUrl || raw?.shop_url);
+    let shop_url = null, shop_id = null;
+    try {
+      const url = new URL(candidate);
+      const host = url.hostname.toLowerCase();
+      if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.port) throw new Error("INVALID_SHOP_URL");
+      const numeric = /^shop(\d+)\.(?:taobao\.com|world\.taobao\.com|tmall\.com)$/.exec(host);
+      const reserved = ["detail","www","m","s","login","passport","work","trade","member","offer","open","buyer","seller"];
+      if (platform !== "1688" && numeric) shop_id = numeric[1];
+      else if (platform === "1688" && /^[a-z0-9-]+\.1688\.com$/.test(host) && !reserved.includes(host.split(".")[0])) shop_id = `url:${host}`;
+      if (shop_id) shop_url = `https://${host}/`;
+    } catch { /* Missing or unknown structures remain unidentified. */ }
+    const observed = text(raw?.shop_id) || null;
+    if (!shop_id && platform === "taobao" && raw?.shop_id_source === "shop_block_attribute" && /^\d+$/.test(observed || "")) { shop_id=observed; shop_url=`https://shop${shop_id}.taobao.com/`; }
+    if (shop_id && observed && platform === "taobao" && observed !== shop_id) { shop_id=null; shop_url=null; }
+    return { platform, product_id, shop_id_observed: observed, product_url: productUrl, source_url: text(raw?.source_url || productUrl),
+      shop_id, shop_url, shop_url_original: candidate || null,
+      shop_name: text(raw?.seller_name || raw?.seller).replace(/\s*(?:\d+(?:\.\d+)?\s*(?:好评率|综合评分|评分)|好评率|平均\s*\d+\s*(?:小时|天)).*$/u, "").trim() || null,
+      seller_id: text(raw?.seller_id) || null, collected_at: new Date().toISOString(), collection_source: "customer_extension",
+      verification_status: shop_id && product_id ? "identified" : "unavailable" };
+  }
+
+  globalThis.VietTrungProductContract = Object.freeze({ PROTOCOL_VERSION, platformForUrl, normalizeUrl, normalizeProduct, normalizeShopSource });
 })();

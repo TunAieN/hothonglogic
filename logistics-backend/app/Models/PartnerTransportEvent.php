@@ -1,0 +1,29 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+class PartnerTransportEvent extends Model
+{
+    protected $casts = [
+        'occurred_at' => 'datetime',
+        'recorded_at' => 'datetime',
+    ];
+
+    public function batch(): BelongsTo
+    {
+        return $this->belongsTo(CnBatch::class, 'cn_batch_id');
+    }
+
+    public function partner(): BelongsTo
+    {
+        return $this->belongsTo(LogisticsPartner::class);
+    }
+
+    public function recorder(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'recorded_by');
+    }
+}

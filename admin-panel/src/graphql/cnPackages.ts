@@ -6,6 +6,9 @@ export const CN_PACKAGE_FIELDS = {
     order_tracking_id
     receiver_name
     receiver_user_id
+    cross_border_service_id
+    cross_border_route_id
+    cross_border_service { id code name }
     tracking_number
     declared_value
     carrier

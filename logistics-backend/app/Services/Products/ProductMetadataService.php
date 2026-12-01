@@ -17,7 +17,7 @@ final class ProductMetadataService
 
     public function __construct(private readonly ?Closure $hostResolver = null) {}
 
-    public function fetch(string $input): array
+    public function fetch(string $input, int $timeoutSeconds = 7): array
     {
         $url = $this->normalizeSupportedUrl($input);
         $current = $url;
@@ -29,7 +29,7 @@ final class ProductMetadataService
                 $response = Http::withHeaders([
                     'Accept' => 'text/html,application/xhtml+xml',
                     'User-Agent' => 'VietTrungOrder-ProductPreview/1.0',
-                ])->connectTimeout(3)->timeout(7)->withOptions(['allow_redirects' => false, 'stream' => true])->get($current);
+                ])->connectTimeout(min(3, $timeoutSeconds))->timeout($timeoutSeconds)->withOptions(['allow_redirects' => false, 'stream' => true])->get($current);
             } catch (ConnectionException) {
                 throw new HttpException(504, 'Nguồn hàng không phản hồi trong thời gian cho phép.');
             }
@@ -140,7 +140,43 @@ final class ProductMetadataService
             'source' => $this->sourceForHost((string) parse_url($url, PHP_URL_HOST)),
             'normalized_url' => $url, 'title' => $title ?: null, 'image' => $images[0] ?? null,
             'images' => $images, 'price_cny' => $numericPrice, 'skus' => array_values($skus),
+            'shop_source' => $this->shopSource($xpath, $url, $title !== ''),
+            ...($title !== '' ? $this->shopDisplay($xpath, $url) : []),
         ];
+    }
+
+    private function shopDisplay(DOMXPath $xpath, string $url): array
+    {
+        $profile = $this->shopSource($xpath, $url, true);
+        return ['seller_name'=>$profile['shop_name'], 'seller_url'=>$profile['shop_url']];
+    }
+
+    private function shopSource(DOMXPath $xpath, string $url, bool $readable): array
+    {
+        if (!\App\Services\Orders\ShopSourceSnapshot::productId($url)) return \App\Services\Orders\ShopSourceSnapshot::fromInput(["product_url"=>$url]);
+        $shopUrl = null; $name = null;
+        if ($readable) {
+            foreach ($xpath->query('//script[@type="application/ld+json"]') ?: [] as $node) {
+                foreach ($this->jsonLdProducts(json_decode(trim($node->textContent), true)) as $product) {
+                    if (!\App\Services\Orders\ShopSourceSnapshot::sameProduct($product['url'] ?? $product['@id'] ?? null, $url)) continue;
+                    $offers = is_array($product['offers'] ?? null) ? $product['offers'] : []; $offer = array_is_list($offers) ? ($offers[0] ?? []) : $offers;
+                    $seller = $offer['seller'] ?? $product['seller'] ?? [];
+                    if (!is_array($seller)) continue;
+                    $shopUrl = \App\Services\Orders\PurchaseShopIdentity::sourceUrl(is_string($seller['url'] ?? null) ? $seller['url'] : null, $url);
+                    if ($shopUrl) { $name = is_string($seller['name'] ?? null) ? $seller['name'] : null; break 2; }
+                }
+            }
+            if (!$shopUrl) foreach ($xpath->query('//*[contains(@class,"shopName") or contains(@class,"shop-name") or @data-shop-url]') ?: [] as $node) {
+                $anchor = $xpath->query('ancestor-or-self::a[@href][1]', $node)?->item(0) ?? $xpath->query('.//a[@href][1]', $node)?->item(0);
+                $candidate = $node->attributes?->getNamedItem('data-shop-url')?->nodeValue ?? $anchor?->attributes?->getNamedItem('href')?->nodeValue;
+                if ($candidate && str_starts_with($candidate,'//')) $candidate='https:'.$candidate;
+                $shopUrl = \App\Services\Orders\PurchaseShopIdentity::sourceUrl($candidate, $url);
+                if ($shopUrl) { $name = trim($node->textContent); break; }
+            }
+        }
+        return \App\Services\Orders\ShopSourceSnapshot::fromInput(['product_url'=>$url,'seller_url'=>$shopUrl,'shop_name'=>$name,
+            'shop_source'=>['platform'=>\App\Services\Orders\PurchaseShopIdentity::platform($url),'product_id'=>\App\Services\Orders\ShopSourceSnapshot::productId($url),
+                'product_url'=>$url,'shop_url'=>$shopUrl,'collection_source'=>'backend_public_page','collected_at'=>now()->toISOString()]]);
     }
 
     private function sourceForHost(string $host): ?string

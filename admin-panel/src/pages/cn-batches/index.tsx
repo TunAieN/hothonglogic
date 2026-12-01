@@ -776,6 +776,7 @@ export const CnBatchesPage = () => {
               >
                 <Select
                   showSearch
+                  disabled={Boolean(editingBatch?.crossBorder)}
                   options={receivingWarehouseOptions}
                   placeholder="Chọn kho nhận"
                 />
@@ -806,7 +807,7 @@ export const CnBatchesPage = () => {
                 name="shippingType"
                 rules={[{ required: true, message: "Vui lòng chọn loại hình vận chuyển." }]}
               >
-                <Select options={SHIPPING_TYPE_OPTIONS as unknown as { label: string; value: string }[]} />
+                <Select disabled={Boolean(editingBatch?.crossBorder)} options={SHIPPING_TYPE_OPTIONS as unknown as { label: string; value: string }[]} />
               </Form.Item>
             </Col>
             <Col xs={24} md={12} xl={8}>

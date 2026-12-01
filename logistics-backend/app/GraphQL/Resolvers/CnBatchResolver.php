@@ -9,6 +9,9 @@ use App\Models\CnPackage;
 use App\Models\CnWarehouse;
 use App\Models\VnWarehouse;
 use App\Services\Auth\PermissionService;
+use App\Services\Orders\CrossBorderShipping;
+use App\Services\Shipping\PartnerBatchCostService;
+use App\Services\Warehouses\China\CrossBorderBatch;
 use App\Services\Warehouses\China\DispatchProgress;
 use App\Support\BusinessWriteGuard;
 use Carbon\Carbon;
@@ -77,13 +80,18 @@ class CnBatchResolver
         return [
             'preview_code' => $this->generateBatchCode($source),
             'destinations' => VnWarehouse::query()->where('status', 'active')->orderBy('name')->orderBy('id')->get(),
+            'cross_border_enabled' => app(CrossBorderShipping::class)->enabled(),
+            'cross_border_offerings' => app(CrossBorderShipping::class)->enabled()
+                ? app(CrossBorderShipping::class)->offerings()->whereHas('route', fn ($route) => $route->where('cn_warehouse_id', $source->id))
+                    ->with(['service', 'route', 'partner'])->orderBy('id')->get()
+                : [],
         ];
     }
 
-    public function dispatchReview($_, array $args): array
+    public function dispatchReview($_, array $args, mixed $context = null, mixed $info = null, bool $partner = false): array
     {
         $batch = CnBatch::query()->findOrFail($args['id']);
-        $this->assertSourceAccess($batch->warehouse_id);
+        $this->assertBatchAccess($batch, $partner);
         $batch->load(['packages.packageItems', 'destinationWarehouse']);
         $review = $this->reviewState($batch, $batch->packages);
         $canPrepare = $this->canPrepareDispatch();
@@ -91,21 +99,23 @@ class CnBatchResolver
         return $review + [
             'destination_ready' => $batch->destinationWarehouse?->status === 'active',
             'destinations' => $canPrepare && $batch->status === CnBatch::STATUS_PENDING
-                ? VnWarehouse::query()->where('status', 'active')->orderBy('name')->get() : [],
+                ? VnWarehouse::query()->where('status', 'active')
+                    ->when($batch->cross_border_service_id, fn ($query) => $query->whereKey($batch->destination_warehouse_id))
+                    ->orderBy('name')->get() : [],
             'progress' => $canPrepare ? $this->progressView($batch, $review['version']) : null,
         ];
     }
 
-    public function saveDispatchProgress($_, array $args): array
+    public function saveDispatchProgress($_, array $args, mixed $context = null, mixed $info = null, bool $partner = false): array
     {
         BusinessWriteGuard::assertEnabled(__METHOD__);
         if (! $this->canPrepareDispatch()) {
             throw new CnPackageInputException('Bạn không có quyền lưu tiến độ xuất kho.', null, 'CN_BATCH_FORBIDDEN', 403);
         }
 
-        return DB::transaction(function () use ($args) {
+        return DB::transaction(function () use ($args, $partner) {
             $batch = CnBatch::query()->lockForUpdate()->findOrFail($args['id']);
-            $this->assertSourceAccess($batch->warehouse_id);
+            $this->assertBatchAccess($batch, $partner);
             if ($batch->status !== CnBatch::STATUS_PENDING) {
                 throw new CnPackageInputException('Chỉ lô chờ xuất kho mới được sửa tiến độ.');
             }
@@ -126,7 +136,10 @@ class CnBatchResolver
             if ($step < 1 || $step > 4 || ($step === 4 && $complete)) {
                 throw new CnPackageInputException('Bước lưu tiến độ không hợp lệ.');
             }
-            $fields = DispatchProgress::normalize($input['fields']);
+            $fields = DispatchProgress::normalize($partner
+                ? ['freight_cost' => $saved['fields']['freight_cost'] ?? null] + $input['fields']
+                : $input['fields']);
+            app(CrossBorderBatch::class)->assertDispatchFields($batch, $fields);
             $destinationId = $fields['destination_warehouse_id'];
             if ($destinationId !== null && ! VnWarehouse::query()->whereKey($destinationId)->where('status', 'active')->lockForUpdate()->first()) {
                 throw new CnPackageInputException('Kho nhận Việt Nam không còn hoạt động. Hãy chọn lại kho nhận.', 'destination_warehouse_id');
@@ -177,6 +190,15 @@ class CnBatchResolver
                 'saved_by' => (string) Auth::id(), 'saved_at' => now()->utc()->toDateTimeString(),
             ];
             $batch->dispatch_progress = $progress;
+            if ($batch->cross_border_service_id) {
+                if ($complete && $step === 2) {
+                    $batch->partner_confirmed_by = Auth::id();
+                    $batch->partner_confirmed_at = now();
+                } elseif ($done < 2) {
+                    $batch->partner_confirmed_by = null;
+                    $batch->partner_confirmed_at = null;
+                }
+            }
             $batch->save();
             $this->audit($batch, 'cn_batch_dispatch_progress_saved', [
                 'revision' => $revision, 'completed_through' => $saved['completed_through'] ?? 0,
@@ -220,12 +242,21 @@ class CnBatchResolver
         return $progress + ['needs_review' => $stale];
     }
 
-    public function addPackages($_, array $args): CnBatch
+    public function addPackages($_, array $args, mixed $context = null, mixed $info = null, bool $partner = false): CnBatch
     {
         BusinessWriteGuard::assertEnabled(__METHOD__);
 
-        return DB::transaction(function () use ($args) {
+        return DB::transaction(function () use ($args, $partner) {
             $input = $args['input'];
+            $crossBorder = app(CrossBorderBatch::class);
+            $partnerOffering = null;
+            if ($partner) {
+                $partnerOffering = $crossBorder->partnerOfferings()->with('route')->find($input['cross_border_offering_id'] ?? null);
+                if (! $partnerOffering || isset($input['cn_batch_id'])) {
+                    throw new CnPackageInputException('Không có quyền tạo lô với đối tác và kho đã chọn.', null, 'CN_BATCH_FORBIDDEN', 403);
+                }
+                $crossBorder->assertScope((int) $partnerOffering->route->cn_warehouse_id, (int) $partnerOffering->partner_id);
+            }
             $packageIds = collect($input['cn_package_ids'] ?? [])
                 ->map(fn ($id) => (string) $id)
                 ->filter()
@@ -239,6 +270,7 @@ class CnBatchResolver
             $packages = CnPackage::query()
                 ->withExists(['batchPackages', 'packageItems' => fn (Builder $query) => $query->where('quantity', '>', 0), 'vnPackages'])
                 ->whereIn('id', $packageIds)
+                ->when($partnerOffering, fn ($query) => $query->where('warehouse_id', $partnerOffering->route->cn_warehouse_id))
                 ->orderBy('id')
                 ->lockForUpdate()
                 ->get();
@@ -261,7 +293,10 @@ class CnBatchResolver
             }
 
             $warehouseId = (int) $warehouseIds->first();
-            $this->assertSourceAccess($warehouseId);
+            if (! $partner) {
+                $this->assertSourceAccess($warehouseId);
+            }
+            $offering = isset($input['cross_border_offering_id']) ? $crossBorder->offering($warehouseId, (int) $input['cross_border_offering_id']) : null;
             foreach ($packages as $package) {
                 $issues = $this->packageIssues($package, $warehouseId);
                 if ($issues !== []) {
@@ -282,6 +317,10 @@ class CnBatchResolver
                 if (! $batch) {
                     throw new CnPackageInputException('Lô hàng đã chọn không còn tồn tại.');
                 }
+                $this->assertBatchAccess($batch, $partner);
+                if ($offering) {
+                    throw new CnPackageInputException('Dùng cấu hình của lô đã chọn khi thêm kiện.');
+                }
 
                 if ((int) $batch->warehouse_id !== $warehouseId) {
                     throw new CnPackageInputException('Lô hàng đã chọn thuộc kho Trung Quốc khác.');
@@ -292,11 +331,15 @@ class CnBatchResolver
                 }
             } else {
                 $warehouse = CnWarehouse::query()->lockForUpdate()->findOrFail($warehouseId);
-                $destination = VnWarehouse::query()->lockForUpdate()->find($input['destination_warehouse_id'] ?? null);
+                $destination = VnWarehouse::query()->lockForUpdate()->find($offering?->route->vn_warehouse_id ?? $input['destination_warehouse_id'] ?? null);
                 if (! $destination || $destination->status !== 'active') {
                     throw new CnPackageInputException('Vui lòng chọn kho đích Việt Nam đang hoạt động.', 'destination_warehouse_id');
                 }
-                $shippingType = $input['shipping_type'] ?? 'normal';
+                $shippingType = $offering?->service->code ?? $input['shipping_type'] ?? 'normal';
+                if ($offering && ((isset($input['destination_warehouse_id']) && (int) $input['destination_warehouse_id'] !== (int) $destination->id)
+                    || (isset($input['shipping_type']) && $input['shipping_type'] !== $shippingType))) {
+                    throw new CnPackageInputException('Kho đích hoặc dịch vụ không khớp với tuyến đã chọn.');
+                }
                 if (! in_array($shippingType, ['fast', 'normal'], true)) {
                     throw new CnPackageInputException('Hình thức vận chuyển không hợp lệ.', 'shipping_type');
                 }
@@ -305,7 +348,7 @@ class CnBatchResolver
                     throw new CnPackageInputException('Ghi chú tối đa 500 ký tự.', 'note');
                 }
 
-                $batch = CnBatch::query()->create([
+                $batch = new CnBatch([
                     'batch_code' => $this->generateBatchCode($warehouse, true),
                     'warehouse_id' => $warehouse->id,
                     'destination_warehouse_id' => $destination->id,
@@ -316,8 +359,18 @@ class CnBatchResolver
                     'expected_arrival_at' => $input['expected_arrival_at'] ?? null,
                     'note' => $note,
                 ]);
+                if ($offering) {
+                    $batch->forceFill([
+                        'logistics_partner_id' => $offering->partner_id, 'cross_border_route_id' => $offering->route_id,
+                        'cross_border_service_id' => $offering->service_id, 'created_by' => Auth::id(),
+                    ]);
+                }
             }
 
+            $crossBorder->assertPackages($batch, $packages);
+            if (! $batch->exists) {
+                $batch->save();
+            }
             $batch->packages()->attach($packageIds->all());
 
             $batch->update([
@@ -329,6 +382,7 @@ class CnBatchResolver
                 'package_ids_added' => $packageIds->all(),
                 'destination_warehouse_id' => $batch->destination_warehouse_id,
                 'status' => $batch->status,
+                ...($batch->cross_border_service_id ? $batch->only(['cross_border_service_id', 'cross_border_route_id', 'logistics_partner_id', 'created_by']) : []),
             ]);
 
             return $batch->fresh($this->relations());
@@ -350,6 +404,12 @@ class CnBatchResolver
             $before = $this->editableAuditState($batch);
             $input = $args['input'] ?? [];
             $payload = [];
+            if ($batch->cross_border_service_id && (
+                (array_key_exists('destination_warehouse_name', $input) && $this->normalizeOptionalString($input['destination_warehouse_name']) !== $batch->destination_warehouse_name)
+                || (array_key_exists('shipping_type', $input) && $input['shipping_type'] !== $batch->shipping_type)
+            )) {
+                throw new CnPackageInputException('Kho đích và dịch vụ được xác định theo tuyến của lô.');
+            }
 
             if (array_key_exists('destination_warehouse_name', $input)) {
                 $payload['destination_warehouse_name'] = $this->normalizeOptionalString($input['destination_warehouse_name']);
@@ -438,16 +498,21 @@ class CnBatchResolver
         });
     }
 
-    public function dispatch($_, array $args): CnBatch
+    public function dispatch($_, array $args, mixed $context = null, mixed $info = null, bool $partner = false): CnBatch
     {
         BusinessWriteGuard::assertEnabled(__METHOD__);
 
-        return DB::transaction(function () use ($args) {
+        return DB::transaction(function () use ($args, $partner) {
             $batch = CnBatch::query()->lockForUpdate()->findOrFail($args['id']);
-            $this->assertSourceAccess($batch->warehouse_id);
+            $this->assertBatchAccess($batch, $partner);
             $permissions = app(PermissionService::class);
             if (! $permissions->allows(Auth::user(), 'cn_batches.read') || ! $permissions->allows(Auth::user(), 'cn_batches.dispatch')) {
                 throw new CnPackageInputException('Bạn không có quyền xem hoặc xuất lô hàng.', null, 'CN_BATCH_FORBIDDEN', 403);
+            }
+            if ($batch->cross_border_service_id && $batch->status === CnBatch::STATUS_EXPORTING
+                && (int) ($batch->dispatch_progress['revision'] ?? 0) === (int) ($args['input']['progress_revision'] ?? -1)
+                && $batch->partnerCost()->exists()) {
+                return $batch->fresh($this->relations());
             }
             $packages = $batch->packages()->orderBy('cn_packages.id')->lockForUpdate()
                 ->with(['packageItems.orderItem', 'order.customer', 'orderTracking'])->get();
@@ -479,6 +544,7 @@ class CnBatchResolver
             }
 
             $input = DispatchProgress::normalize($progress['fields']);
+            app(CrossBorderBatch::class)->assertDispatchFields($batch, $input);
             $destination = VnWarehouse::query()->lockForUpdate()->find($input['destination_warehouse_id']);
             if (! $destination || $destination->status !== 'active') {
                 throw new CnPackageInputException('Kho nhận Việt Nam không còn hoạt động. Hãy chọn lại kho nhận.');
@@ -486,11 +552,19 @@ class CnBatchResolver
             $packageWeight = $this->calculateTotalWeight($packages);
             DispatchProgress::checkPacking($input, $packageWeight);
             DispatchProgress::checkTransport($input);
+            if ($batch->cross_border_service_id && ! $batch->partner_confirmed_at) {
+                throw new CnPackageInputException('Cần xác nhận thông tin đóng gói trước khi bàn giao.');
+            }
 
             $packagingType = $input['packaging_type'];
             $actualBatchWeight = $input['actual_batch_weight'];
             $packageMaterialWeight = $input['package_material_weight'];
             $departedAt = Carbon::parse($input['departed_at'], 'UTC');
+            if ($batch->cross_border_service_id && config('cross_border.partner_cost_enabled')) {
+                app(PartnerBatchCostService::class)->estimateAtDispatch(
+                    $batch, $packages, $input, $departedAt->copy()->setTimezone('Asia/Ho_Chi_Minh')->toDateString(), Auth::id(),
+                );
+            }
             $expectedArrivalAt = Carbon::parse($input['expected_arrival_at'], 'UTC');
             $length = $input['actual_length'];
             $width = $input['actual_width'];
@@ -504,6 +578,7 @@ class CnBatchResolver
                 'weight' => (float) $package->weight,
                 'status' => $package->status,
                 'package_condition' => $package->package_condition,
+                ...($package->cross_border_service_id ? ['cross_border_service' => $package->service_snapshot] : []),
                 'items' => $package->packageItems->map(fn ($item) => [
                     'order_item_id' => (string) $item->order_item_id,
                     'product_name' => $item->orderItem?->product_name,
@@ -514,6 +589,12 @@ class CnBatchResolver
             ])->values()->all();
 
             $carrierName = $input['carrier_name'];
+            if ($batch->cross_border_service_id) {
+                foreach ($packages as $package) {
+                    $package->service_locked_at = now();
+                    $package->save();
+                }
+            }
             $batch->update([
                 'destination_warehouse_name' => $destination->name,
                 'destination_warehouse_id' => $destination->id,
@@ -544,6 +625,7 @@ class CnBatchResolver
                     'package_weight' => round($packageWeight, 2),
                     'item_reviewed_package_ids' => $reviewedPackageIds->all(),
                     'packages' => $snapshot,
+                    ...($batch->cross_border_service_id ? $batch->only(['cross_border_service_id', 'cross_border_route_id', 'logistics_partner_id', 'partner_confirmed_by']) : []),
                 ],
                 'dispatch_note' => $this->normalizeOptionalString($input['dispatch_note'] ?? null),
                 'status' => CnBatch::STATUS_EXPORTING,
@@ -634,12 +716,26 @@ class CnBatchResolver
     private function allowedWarehouses(): ?array
     {
         $actor = Auth::user();
+        if (app(CrossBorderBatch::class)->partnerActor()) {
+            return [];
+        }
         $assignments = config('cn_warehouse.batch_warehouse_assignments', []);
         if ($actor && array_key_exists($actor->id, $assignments)) {
             return array_map('strval', $assignments[$actor->id]);
         }
 
-        return $actor?->role?->key === 'china_warehouse_partner' ? [] : null;
+        return null;
+    }
+
+    private function assertBatchAccess(CnBatch $batch, bool $partner): void
+    {
+        if ($partner) {
+            app(CrossBorderBatch::class)->assertScope((int) $batch->warehouse_id, (int) $batch->logistics_partner_id);
+
+            return;
+        }
+
+        $this->assertSourceAccess($batch->warehouse_id);
     }
 
     private function assertSourceAccess(int|string $warehouseId): void
@@ -682,7 +778,7 @@ class CnBatchResolver
             $issues[] = 'Lô hàng chưa có kiện để xuất kho.';
         }
         $packages = $packages->sortBy('id')->values();
-        $version = hash('sha256', json_encode([
+        $versionData = [
             $batch->id, $batch->warehouse_id, $batch->status, $batch->destination_warehouse_id,
             $batch->destination_warehouse_name, $batch->shipping_type,
             $packages->map(fn (CnPackage $package) => [
@@ -691,7 +787,17 @@ class CnBatchResolver
                 $package->package_condition, $package->actual_length, $package->actual_width, $package->actual_height,
                 $package->packageItems->sortBy('id')->values()->map(fn ($item) => [$item->id, $item->order_item_id, $item->quantity]),
             ]),
-        ], JSON_THROW_ON_ERROR));
+        ];
+        if ($batch->cross_border_service_id) {
+            $versionData[] = [$batch->cross_border_service_id, $batch->cross_border_route_id, $batch->logistics_partner_id,
+                $packages->map(fn ($package) => [$package->cross_border_service_id, $package->service_snapshot])->all()];
+        }
+        try {
+            app(CrossBorderBatch::class)->assertPackages($batch, $packages);
+        } catch (CnPackageInputException $exception) {
+            $issues[] = $exception->getMessage();
+        }
+        $version = hash('sha256', json_encode($versionData, JSON_THROW_ON_ERROR));
 
         return [
             'version' => $version,
@@ -831,6 +937,7 @@ class CnBatchResolver
         if ($removedPackageIds->isNotEmpty()) {
             $batch->packages()->detach($removedPackageIds->all());
         }
+        app(CrossBorderBatch::class)->assertPackages($batch, $batch->packages()->get());
 
         $freshPackages = $batch->packages()->get();
         $batch->update([

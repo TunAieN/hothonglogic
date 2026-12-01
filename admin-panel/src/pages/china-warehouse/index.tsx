@@ -687,6 +687,15 @@ export const ChinaWarehousePage = () => {
       render: (value: number) => formatWeight(value),
     },
     {
+      title: "Dịch vụ Trung–Việt",
+      key: "crossBorderService",
+      width: 165,
+      filters: [...new Set(packages.map((pkg) => pkg.crossBorderServiceName).filter(Boolean))]
+        .map((name) => ({ text: name || "", value: name || "" })),
+      onFilter: (value, pkg) => pkg.crossBorderServiceName === value,
+      render: (_, pkg) => pkg.crossBorderServiceName ? <Tag color="blue">{pkg.crossBorderServiceName}</Tag> : "—",
+    },
+    {
       title: "Tên KH / Mã hóa đơn",
       key: "customerInfo",
       width: 220,

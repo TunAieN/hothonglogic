@@ -57,7 +57,10 @@ class CnTrackingPurchaseLinkResolver
         if ($reason === '' || mb_strlen($reason) > 1000) {
             throw new CnPackageInputException('Nhập căn cứ xác minh, tối đa 1000 ký tự.', 'reason');
         }
-        $selected = $this->ids($input['purchase_ids']);
+        $selected = app(\App\Services\Orders\DomesticTrackingPurchase::class)->single($input['purchase_ids']);
+        if (count($selected) !== 1) {
+            throw new CnPackageInputException('Chọn một đơn mua đã xác nhận cho mã vận đơn.', 'purchase_ids');
+        }
         $expected = $this->ids($input['expected_purchase_ids']);
         $orderId = CnPackage::query()->findOrFail($input['package_id'])->order_id;
 
@@ -73,9 +76,7 @@ class CnTrackingPurchaseLinkResolver
             if ($before !== $expected) {
                 throw new CnPackageInputException('Liên kết đã được người khác cập nhật. Hãy mở lại cửa sổ xác minh.');
             }
-            if ($order->taobaoPurchaseOrders()->whereIn('id', $selected)->count() !== count($selected)) {
-                throw new CnPackageInputException('Đơn mua Taobao đã chọn phải thuộc đúng đơn VietTrung.');
-            }
+            app(\App\Services\Orders\DomesticTrackingPurchase::class)->validateLink($tracking, $selected);
             $added = array_values(array_diff($selected, $before));
             $removed = array_values(array_diff($before, $selected));
             if ($input['add_only'] ?? false) {
@@ -85,14 +86,8 @@ class CnTrackingPurchaseLinkResolver
                 if ($added === []) {
                     return ['purchase_ids' => $before];
                 }
-                $inspectedIds = $package->packageItems()->where('quantity', '>', 0)->pluck('order_item_id');
-                $matchingPurchases = $order->taobaoPurchaseOrders()->whereIn('id', $added)
-                    ->whereHas('items', fn ($query) => $query->whereIn('order_item_id', $inspectedIds)->where('quantity', '>', 0))
-                    ->count();
-                if ($matchingPurchases !== count($added)) {
-                    throw new CnPackageInputException('Đơn mua bổ sung phải chứa sản phẩm đã xác nhận trong kiện.');
-                }
             }
+            if ($added === [] && $removed === []) return ['purchase_ids' => $before];
             if ($removed !== []) {
                 $tracking->taobaoPurchaseOrders()->detach($removed);
             }
@@ -139,40 +134,24 @@ class CnTrackingPurchaseLinkResolver
             throw new CnPackageInputException('Các dòng đối chiếu phải có số lượng hợp lệ và thuộc đúng đơn VietTrung.');
         }
 
-        $elsewhere = CnPackageItem::query()->whereIn('order_item_id', $orderItems->keys())
-            ->where('cn_package_id', '<>', $package->id)->groupBy('order_item_id')
-            ->selectRaw('order_item_id, SUM(quantity) AS quantity')->pluck('quantity', 'order_item_id');
-        $quantities = $orderItems->map(fn ($item) => [
-            'order_item_id' => $item->id,
-            'checked_elsewhere' => (int) $elsewhere->get($item->id, 0),
-            'remaining' => max(0, (int) $item->quantity - (int) $elsewhere->get($item->id, 0)),
-        ])->values()->all();
-
+        $context = app(\App\Services\Orders\DomesticTrackingPurchase::class)->inspection($tracking, $package);
+        $quantities = $context['quantities'];
         $linkedIds = $this->linkedIds($tracking);
-        $purchases = $order->taobaoPurchaseOrders()->with('items')->orderBy('id')->get();
-        $linked = $purchases->filter(fn ($purchase) => in_array((string) $purchase->id, $linkedIds, true));
-        $candidates = $purchases->diff($linked)->filter(fn ($purchase) => $purchase->items->contains(
-            fn ($item) => $item->quantity > 0 && $selected->has($item->order_item_id)
-        ));
-        $linkedTotals = $linked->flatMap->items->groupBy('order_item_id')->map(fn ($items) => $items->sum('quantity'));
-        $conflict = $linked->count() !== count($linkedIds) || ($linkedIds !== [] && $selected->contains(
-            fn (array $item) => $linkedTotals->get($item['order_item_id'], 0) < $item['quantity']
-        ));
-        $ambiguous = $selected->keys()->contains(fn ($id) => $purchases->filter(fn ($purchase) => $purchase->items->contains(
-            fn ($item) => (string) $item->order_item_id === (string) $id && $item->quantity > 0
-        ))->count() > 1);
-
+        $purchases = $order->taobaoPurchaseOrders()->where('status', 'confirmed')->with('items')->orderBy('id')->get();
+        $linked = $purchases->where('id', $context['purchase']?->id);
+        $candidates = $linkedIds === [] ? $purchases : $purchases->take(0);
+        $linkedTotals = $linked->flatMap->items->groupBy('order_item_id')->map(fn ($rows) => $rows->sum('quantity'));
+        $conflict = ($linkedIds !== [] && $linked->isEmpty()) || $selected->contains(
+            fn (array $line) => $linkedIds !== [] && $linkedTotals->get($line['order_item_id'], 0) < $line['quantity']
+        );
+        $ambiguous = count($linkedIds) > 1;
         $status = match (true) {
             $conflict => 'conflict',
-            $linkedIds !== [] => 'linked',
-            $selected->isEmpty() => 'no_items',
+            $linked->isNotEmpty() => 'linked',
             $candidates->isNotEmpty() => 'candidates',
-            $purchases->isEmpty() => 'no_purchase_data',
+            $context['legacy'] => 'no_purchase_data',
             default => 'unknown',
         };
-
-        // Purchase membership and quantity alone are not delivery evidence.
-        // The current schema only stores a purchase/tracking relation once linked.
         return [
             'quantities' => $quantities, 'status' => $status, 'ambiguous' => $ambiguous,
             'purchase_ids' => $canVerify ? $linkedIds : [],
@@ -186,7 +165,7 @@ class CnTrackingPurchaseLinkResolver
         return [
             'id' => $purchase->id, 'code' => $purchase->external_order_code, 'shop' => $purchase->shop_name,
             'tracking_numbers' => [],
-            'items' => $purchase->items->filter(fn ($item) => $selected->has($item->order_item_id))
+            'items' => $purchase->items
                 ->map(fn ($item) => [
                     'order_item_id' => $item->order_item_id, 'name' => $item->orderItem?->product_name,
                     'variant' => $this->variant($item->orderItem), 'quantity' => $item->quantity,

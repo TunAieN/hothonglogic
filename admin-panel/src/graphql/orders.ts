@@ -168,6 +168,7 @@ export const ORDER_FIELDS = {
           seller
           shop_id
           shop_name
+          shop_source { platform product_id product_url source_url shop_id shop_url shop_name seller_id collected_at collection_source verification_status }
           size
           color
         }
@@ -254,6 +255,7 @@ export const ORDER_FIELDS = {
       seller
       shop_id
       shop_name
+      shop_source { platform product_id product_url source_url shop_id shop_url shop_name seller_id collected_at collection_source verification_status }
       size
       color
     }
@@ -443,6 +445,7 @@ export const ORDER_FIELDS = {
       seller
       shop_id
       shop_name
+      shop_source { platform product_id product_url source_url shop_id shop_url shop_name seller_id collected_at collection_source verification_status }
       size
       color
     }

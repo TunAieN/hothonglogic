@@ -3,6 +3,8 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class CnPackage extends Model
 {
@@ -30,6 +32,8 @@ class CnPackage extends Model
     ];
 
     protected $casts = [
+        'service_locked_at' => 'datetime',
+        'service_snapshot' => 'array',
         'declared_value' => 'float',
         'weight' => 'float',
         'actual_length' => 'float',
@@ -40,6 +44,21 @@ class CnPackage extends Model
         'chargeable_weight' => 'float',
         'received_at' => 'datetime',
     ];
+
+    public function crossBorderService(): BelongsTo
+    {
+        return $this->belongsTo(CrossBorderService::class);
+    }
+
+    public function crossBorderRouteId(): ?int
+    {
+        return $this->service_snapshot['route_id'] ?? null;
+    }
+
+    public function partnerCostAllocations(): HasMany
+    {
+        return $this->hasMany(PartnerBatchCostAllocation::class, 'cn_package_id');
+    }
 
     public function warehouse()
     {

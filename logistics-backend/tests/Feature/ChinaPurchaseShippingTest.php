@@ -64,6 +64,8 @@ final class ChinaPurchaseShippingTest extends TestCase
             $table->id();
             $table->unsignedBigInteger('order_id');
             $table->unsignedInteger('quantity');
+            $table->string('shop_id')->nullable();
+            $table->string('product_link')->nullable();
         });
         Schema::create('order_trackings', fn (Blueprint $table) => $table->id());
         Schema::create('exchange_rates', function (Blueprint $table) {
@@ -153,9 +155,9 @@ final class ChinaPurchaseShippingTest extends TestCase
     public function test_new_purchase_can_save_pending_draft_but_needs_evidence_to_confirm(): void
     {
         DB::table('users')->insert(['id' => 7]);
-        DB::table('order_items')->insert(['id' => 81, 'order_id' => 1, 'quantity' => 2]);
+        DB::table('order_items')->insert(['id' => 81, 'order_id' => 1, 'quantity' => 2, 'shop_id' => 'qa-shop', 'product_link' => 'https://detail.1688.com/offer/81.html']);
         $input = ['purchases' => [[
-            'platform' => '1688', 'external_order_code' => '1688-PROOF', 'shop_name' => 'Shop QA',
+            'platform' => '1688', 'external_order_code' => '1688-PROOF', 'shop_id' => 'qa-shop', 'shop_name' => 'Shop QA',
             'purchased_at' => now()->toDateTimeString(), 'items' => [['order_item_id' => 81, 'quantity' => 2]],
         ]]];
         $workflow = app(TaobaoPurchaseOrderService::class);
@@ -260,11 +262,159 @@ final class ChinaPurchaseShippingTest extends TestCase
         $this->assertSame([], Storage::disk('local')->allFiles('private/china-purchase-evidence'));
     }
 
+    public function test_different_shops_confirm_independently_with_retry_and_separate_fees(): void
+    {
+        $this->preparePurchaseForm();
+        DB::table('order_items')->where('id', 82)->update(['shop_id' => 'second-shop']);
+        $first = $this->formPurchase('SHOP-A-CODE', 81, 'confirmed', '8.00');
+        $second = [...$this->formPurchase('SHOP-B-CODE', 82, 'free', null), 'shop_id' => 'second-shop'];
+        $send = ['request_id'=>(string)Str::uuid(), 'confirm'=>'1', 'confirm_purchase_code'=>'SHOP-A-CODE',
+            'purchases_json'=>json_encode([$first]), 'images'=>[[UploadedFile::fake()->image('a.png')]]];
+        $result = Order::withoutEvents(fn () => $this->post('/api/orders/1/china-purchases', $send, ['Accept'=>'application/json']));
+        $result->assertOk()->assertJsonPath('purchased_quantity',1)->assertJsonPath('remaining_quantity',1)->assertJsonPath('is_complete',false)->assertJsonPath('order_status','purchasing');
+        $this->post('/api/orders/1/china-purchases', $send, ['Accept'=>'application/json'])->assertOk();
+        $this->assertDatabaseCount('taobao_purchase_orders',1);
+        $this->assertDatabaseCount('china_purchase_evidence',1);
+        $first['id']=$result->json('purchases.0.id');
+        $first['purchased_at']=$result->json('purchases.0.purchased_at');
+        unset($first['shipping']); $first['evidence_types']=[];
+        $send=['request_id'=>(string)Str::uuid(), 'confirm'=>'1', 'confirm_purchase_code'=>'SHOP-B-CODE',
+            'purchases_json'=>json_encode([$first,$second]), 'images'=>[1=>[UploadedFile::fake()->image('b.png')]]];
+        Order::withoutEvents(fn () => $this->post('/api/orders/1/china-purchases',$send,['Accept'=>'application/json']))
+            ->assertOk()->assertJsonPath('purchased_quantity',2)->assertJsonPath('remaining_quantity',0)->assertJsonPath('purchase_order_count',2)->assertJsonPath('order_status','awaiting_tracking');
+        $this->assertDatabaseCount('orders',2);
+        $this->assertDatabaseCount('china_purchase_evidence',2);
+        $this->assertSame(28800,app(ChinaPurchaseShipping::class)->forVoucher([1],false)['china_domestic_shipping_total']);
+        $this->assertDatabaseCount('order_trackings',0);
+    }
+
+    public function test_forged_mixed_shop_request_is_rejected_even_with_exception_reason(): void
+    {
+        $this->preparePurchaseForm();
+        DB::table('order_items')->where('id',82)->update(['shop_id'=>'other']);
+        $row=$this->formPurchase('BAD-MIX',81,'free',null);
+        $row['items'][]=['order_item_id'=>82,'quantity'=>1];
+        $row['shop_exception_reason']='An exception must not bypass shop isolation';
+        $this->post('/api/orders/1/china-purchases',['request_id'=>(string)Str::uuid(),'confirm'=>'0','purchases_json'=>json_encode([$row]),'images'=>[[UploadedFile::fake()->image('bad.png')]]],['Accept'=>'application/json'])
+            ->assertUnprocessable()->assertJsonPath('message','Sản phẩm thuộc shop khác. Vui lòng tạo đơn mua riêng cho shop này.');
+        $this->assertDatabaseCount('taobao_purchase_orders',0);
+        $this->assertDatabaseCount('taobao_purchase_order_items',0);
+        $this->assertDatabaseCount('china_purchase_evidence',0);
+        $this->assertSame(0,app(TaobaoPurchaseOrderService::class)->progress(1)['purchased_quantity']);
+    }
+
+    public function test_same_shop_can_share_one_purchase_and_fee_without_double_counting(): void
+    {
+        $this->preparePurchaseForm();
+        $row=$this->formPurchase('SAME-SHOP',81,'confirmed','8.00');
+        $row['items'][]=['order_item_id'=>82,'quantity'=>1];
+        $row['shop_name']='Renamed display name';
+        Order::withoutEvents(fn () => $this->post('/api/orders/1/china-purchases',['request_id'=>(string)Str::uuid(),'confirm'=>'1','purchases_json'=>json_encode([$row]),'images'=>[[UploadedFile::fake()->image('same.png')]]],['Accept'=>'application/json']))
+            ->assertOk()->assertJsonPath('purchase_order_count',1)->assertJsonPath('purchased_quantity',2);
+        $this->assertSame(28800,app(ChinaPurchaseShipping::class)->forVoucher([1],false)['china_domestic_shipping_total']);
+        $this->assertDatabaseCount('taobao_purchase_order_items',2);
+    }
+
+    public function test_product_bound_world_shop_snapshots_can_confirm_two_skus_in_one_purchase(): void
+    {
+        $this->preparePurchaseForm();
+        Schema::table('order_items', function (Blueprint $table) {
+            $table->text('note')->nullable();
+            $table->text('seller')->nullable();
+            $table->string('shop_name')->nullable();
+        });
+        $products = ['891431366210', '1000990203581'];
+        $shops = [
+            'https://shop229132718.world.taobao.com/category.htm?spm=pc_detail.30350276.shop_block.dshopinfo.3964113dkCZvoc&topIds=891431366210',
+            'https://shop229132718.world.taobao.com/category.htm?spm=pc_detail.30350276.shop_block.dshopinfo.32cb7dd6jWaV7N&topIds=1000990203581',
+        ];
+        foreach ($products as $index => $productId) {
+            $profile = \App\Services\Orders\ShopSourceSnapshot::fromInput([
+                'product_url' => 'https://item.taobao.com/item.htm?id='.$productId,
+                'seller_url' => $shops[$index],
+                'shop_source' => ['product_url' => 'https://item.taobao.com/item.htm?id='.$productId, 'collection_source' => 'customer_extension'],
+            ]);
+            DB::table('order_items')->where('id', 81 + $index)->update([
+                'product_link' => $profile['product_url'], 'shop_id' => $profile['shop_id'],
+                'seller' => $profile['shop_url'],
+                'note' => \App\Services\Orders\ShopSourceSnapshot::append(null, $profile),
+            ]);
+        }
+        $row = $this->formPurchase('WORLD-SOURCE-CONFIRMED', 81, 'confirmed', '8.00');
+        $row['shop_id'] = '229132718';
+        $row['items'][] = ['order_item_id' => 82, 'quantity' => 1];
+        Order::withoutEvents(fn () => $this->post('/api/orders/1/china-purchases', [
+            'request_id' => (string) Str::uuid(), 'confirm' => '1',
+            'purchases_json' => json_encode([$row]), 'images' => [[UploadedFile::fake()->image('source.png')]],
+        ], ['Accept' => 'application/json']))->assertOk()
+            ->assertJsonPath('purchase_order_count', 1)->assertJsonPath('purchased_quantity', 2)
+            ->assertJsonPath('remaining_quantity', 0)->assertJsonPath('is_complete', true);
+        $this->assertDatabaseHas('taobao_purchase_orders', ['shop_id' => '229132718', 'external_order_code' => 'WORLD-SOURCE-CONFIRMED']);
+        $this->assertDatabaseCount('taobao_purchase_order_items', 2);
+        $this->assertSame(28800, app(ChinaPurchaseShipping::class)->forVoucher([1], false)['china_domestic_shipping_total']);
+    }
+
+    public function test_platform_mismatch_is_rejected_and_unknown_shop_name_cannot_identify_a_shop(): void
+    {
+        $this->preparePurchaseForm();
+        foreach ([['product_link'=>'https://detail.1688.com/offer/82.html'], ['shop_id'=>null]] as $patch) {
+            DB::table('order_items')->where('id',82)->update(['product_link'=>'https://item.taobao.com/item.htm?id=82','shop_id'=>'qa-shop',...$patch]);
+            $row=$this->formPurchase('BAD-PLATFORM',81,'free',null);
+            $row['items'][]=['order_item_id'=>82,'quantity'=>1];
+            $this->post('/api/orders/1/china-purchases',['request_id'=>(string)Str::uuid(),'confirm'=>'0','purchases_json'=>json_encode([$row]),'images'=>[[UploadedFile::fake()->image('p.png')]]],['Accept'=>'application/json'])->assertUnprocessable();
+            $this->assertDatabaseCount('taobao_purchase_orders',0);
+        }
+    }
+
+    public function test_draft_allocation_is_not_confirmed_purchase_progress(): void
+    {
+        $this->preparePurchaseForm();
+        $row=$this->formPurchase('DRAFT-ONLY',81,'pending',null); $row['evidence_types']=[];
+        $this->post('/api/orders/1/china-purchases',['request_id'=>(string)Str::uuid(),'confirm'=>'0','purchases_json'=>json_encode([$row])],['Accept'=>'application/json'])
+            ->assertOk()->assertJsonPath('allocated_quantity',1)->assertJsonPath('purchased_quantity',0)->assertJsonPath('remaining_quantity',2)->assertJsonPath('is_complete',false);
+    }
+
+    public function test_locked_historical_purchase_and_allocations_are_preserved_but_edits_are_rejected(): void
+    {
+        $this->preparePurchaseForm();
+        $legacy=$this->purchase('LEGACY-MIXED');
+        $legacy->update(['purchased_at'=>now(),'shop_name'=>'Historical shop']);
+        $legacy->items()->create(['order_item_id'=>81,'quantity'=>1]);
+        DB::table('order_items')->where('id',81)->update(['shop_id'=>null,'product_link'=>null]);
+        $lineId=$legacy->items()->sole()->id;
+        $before=$legacy->fresh()->getAttributes();
+        $historical=['id'=>$legacy->id,'platform'=>'taobao','external_order_code'=>'LEGACY-MIXED','shop_name'=>'Historical shop','purchased_at'=>$legacy->purchased_at->toDateTimeString(),'items'=>[['order_item_id'=>81,'quantity'=>1]]];
+        $new=$this->formPurchase('NEW-VALID',82,'free',null);
+        $workflow=app(TaobaoPurchaseOrderService::class);
+        $progress=Order::withoutEvents(fn ()=>$workflow->save(1,['purchases'=>[$historical,$new]],7));
+        $this->assertSame(1,$progress['purchased_quantity']);
+        $this->assertSame($before,$legacy->fresh()->getAttributes());
+        $this->assertSame($lineId,$legacy->items()->sole()->id);
+        $historical['shop_name']='Tampered';
+        try { $workflow->save(1,['purchases'=>[$historical,$new]],7); $this->fail('Historical purchase mutated'); }
+        catch(TaobaoPurchaseValidationException $e){$this->assertSame('PURCHASE_LOCKED',$e->getExtensions()['code']);}
+        $this->assertSame($before,$legacy->fresh()->getAttributes());
+    }
+
+    public function test_audited_alternative_seller_accepts_only_a_single_verified_source_shop(): void
+    {
+        $this->preparePurchaseForm();
+        $row=$this->formPurchase('AUDITED-ALTERNATIVE',81,'free',null);
+        $row['shop_id']='actual-alternative-shop';
+        $row['shop_exception_reason']='Shop nguồn hết hàng; nhân viên đã xác minh shop thay thế cho toàn bộ nhóm.';
+        $row['evidence_types']=[];
+        $this->post('/api/orders/1/china-purchases',['request_id'=>(string)Str::uuid(),'confirm'=>'0','purchases_json'=>json_encode([$row])],['Accept'=>'application/json'])->assertOk();
+        $this->assertDatabaseHas('taobao_purchase_orders',['external_order_code'=>'AUDITED-ALTERNATIVE','shop_id'=>'actual-alternative-shop','shop_exception_reason'=>$row['shop_exception_reason']]);
+        $audit=DB::table('audit_logs')->where('action','taobao_purchase_created')->sole();
+        $this->assertSame('actual-alternative-shop',json_decode($audit->after_data,true)['shop_id']);
+    }
+
     private function preparePurchaseForm(): void
     {
         Storage::fake('local');
         DB::table('users')->insert(['id' => 7]);
         DB::table('order_items')->insert([['id' => 81, 'order_id' => 1, 'quantity' => 1], ['id' => 82, 'order_id' => 1, 'quantity' => 1]]);
+        DB::table('order_items')->update(['shop_id' => 'qa-shop', 'product_link' => 'https://item.taobao.com/item.htm?id=81']);
         $user = new User(['status' => 'active']);
         $user->id = 7;
         $user->setRelation('role', new Role(['permissions' => ['orders.read', 'orders.update']]));
@@ -274,7 +424,7 @@ final class ChinaPurchaseShippingTest extends TestCase
     private function formPurchase(string $code, int $item, string $status, ?string $amount): array
     {
         return [
-            'platform' => 'taobao', 'external_order_code' => $code, 'shop_name' => 'Shop QA',
+            'platform' => 'taobao', 'external_order_code' => $code, 'shop_id' => 'qa-shop', 'shop_name' => 'Shop QA',
             'purchased_at' => now()->toDateTimeString(), 'items' => [['order_item_id' => $item, 'quantity' => 1]],
             'shipping' => ['status' => $status, 'amount_cny' => $amount, 'reason' => 'QA'],
             'evidence_types' => ['purchase_confirmation'],

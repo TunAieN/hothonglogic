@@ -14,6 +14,8 @@ export const ADMIN_PANEL_DEV_SERVER = Object.freeze({
 export const CUSTOMER_EXTENSION_LOCAL_ORIGINS = Object.freeze([
   `http://localhost:${CUSTOMER_WEB_DEV_SERVER.port}`,
   `http://127.0.0.1:${CUSTOMER_WEB_DEV_SERVER.port}`,
+  `http://localhost:${ADMIN_PANEL_DEV_SERVER.port}`,
+  `http://127.0.0.1:${ADMIN_PANEL_DEV_SERVER.port}`,
 ]);
 
 export function parseExplicitOrigins(value, fallback = CUSTOMER_EXTENSION_LOCAL_ORIGINS) {

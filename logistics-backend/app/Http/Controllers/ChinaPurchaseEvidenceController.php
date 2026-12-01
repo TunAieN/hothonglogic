@@ -25,11 +25,36 @@ final class ChinaPurchaseEvidenceController extends Controller
 
     public function __construct(private readonly PermissionService $permissions) {}
 
+    public function shopSources(Request $request, int $order, \App\Services\Orders\AutomaticShopSource $resolver)
+    {
+        abort_unless($this->permissions->allows($request->user('api'), 'orders.update'), 403);
+        $input=$request->validate(['item_ids'=>'required|array|min:1|max:100','item_ids.*'=>'required|integer|distinct|min:1','refresh'=>'sometimes|boolean','extension_sources'=>'sometimes|array|max:2','extension_sources.*.item_id'=>'required|integer','extension_sources.*.shop_source'=>'required|array:platform,product_id,product_url,source_url,shop_id,shop_url,shop_url_original,shop_name,shop_id_observed,seller_id,collected_at,collection_source,verification_status','extension_sources.*.shop_source.*'=>'nullable|string|max:4000']);
+        $owned=Order::query()->findOrFail($order);
+        $items=$owned->items()->whereIn('id',$input['item_ids'])->orderBy('id')->get();
+        abort_unless($items->count()===count($input['item_ids']),422,'Sản phẩm không thuộc đơn hàng đang đồng bộ.');
+        $profiles=[];
+        foreach($input['extension_sources']??[] as $source){
+            abort_unless(in_array((int)$source['item_id'],array_map('intval',$input['item_ids']),true),422,'Nguồn Extension không thuộc SKU đang đồng bộ.');
+            $profiles[(string)$source['item_id']]=$source['shop_source'];
+        }
+        return response()->json($resolver->resolve($items->all(),(bool)($input['refresh']??false),$profiles));
+    }
+
+    public function verifyShop(Request $request, int $order, \App\Services\Orders\PurchaseShopVerification $verification)
+    {
+        abort_unless($this->permissions->allows($request->user('api'), 'orders.update'), 403);
+        $input = $request->validate(['item_ids'=>'required|array|min:1|max:100', 'item_ids.*'=>'required|integer|distinct|min:1', 'shop_url'=>'nullable|string|max:4000']);
+        $owned = Order::query()->findOrFail($order);
+        $sources = $owned->items()->whereIn('id', $input['item_ids'])->orderBy('id')->get();
+        abort_unless($sources->count() === count($input['item_ids']), 422, 'Sản phẩm không thuộc đơn hàng đang kiểm tra.');
+        return response()->json($verification->check($sources->all(), $input['shop_url'] ?? null));
+    }
+
     public function submit(Request $request, int $order, TaobaoPurchaseOrderService $workflow, ChinaPurchaseShipping $shipping)
     {
         $this->staff($request, 'orders.update');
         BusinessWriteGuard::assertEnabled(__METHOD__);
-        $form = $request->validate(['request_id' => 'required|uuid', 'confirm' => 'required|boolean', 'purchases_json' => 'required|json']);
+        $form = $request->validate(['request_id' => 'required|uuid', 'confirm' => 'required|boolean', 'confirm_purchase_code' => 'nullable|string|max:191', 'purchases_json' => 'required|json']);
         $purchases = json_decode($form['purchases_json'], true);
         abort_unless(is_array($purchases) && array_is_list($purchases), 422, 'Danh sách đơn mua không hợp lệ.');
         $files = $request->file('images', []);
@@ -40,7 +65,7 @@ final class ChinaPurchaseEvidenceController extends Controller
             'purchases.*.platform' => 'nullable|in:taobao,1688',
             'purchases.*.shop_id' => 'nullable|string|max:191',
             'purchases.*.shop_name' => 'nullable|string|max:255',
-            'purchases.*.purchased_at' => 'required|date_format:Y-m-d H:i:s',
+            'purchases.*.purchased_at' => 'nullable|date_format:Y-m-d H:i:s',
             'purchases.*.note' => 'nullable|string',
             'purchases.*.shop_exception_reason' => 'nullable|string',
             'purchases.*.items' => 'required|array',
@@ -68,11 +93,14 @@ final class ChinaPurchaseEvidenceController extends Controller
             }
         }
         $confirm = (bool) $form['confirm'];
-        $signature = hash('sha256', json_encode([$purchases, $confirm, $hashes], JSON_THROW_ON_ERROR));
+        $targetCode = $form['confirm_purchase_code'] ?? null;
+        $signatureData = [$purchases, $confirm, $hashes];
+        if ($targetCode !== null) $signatureData[] = $targetCode;
+        $signature = hash('sha256', json_encode($signatureData, JSON_THROW_ON_ERROR));
         $actor = (int) $request->user('api')->id;
         $storedPaths = [];
         try {
-            $progress = DB::transaction(function () use ($request, $order, $workflow, $shipping, $form, $purchases, $files, $signature, $actor, $confirm, &$storedPaths) {
+            $progress = DB::transaction(function () use ($request, $order, $workflow, $shipping, $form, $purchases, $files, $signature, $actor, $confirm, $targetCode, &$storedPaths) {
                 $model = Order::query()->lockForUpdate()->findOrFail($order);
                 $receipt = AuditLog::query()->where('action', 'taobao_purchase_form_submitted')
                     ->where('entity_type', Order::class)->where('entity_id', (string) $order)->where('user_id', $actor)
@@ -82,7 +110,7 @@ final class ChinaPurchaseEvidenceController extends Controller
 
                     return $workflow->progress($order);
                 }
-                $result = $workflow->save($order, ['purchases' => $purchases], $actor, $confirm,
+                $result = $workflow->save($order, ['purchases' => $purchases, 'confirm_purchase_code' => $targetCode], $actor, $confirm,
                     function (TaobaoPurchaseOrder $purchase, int $index) use ($request, $shipping, $purchases, $files, &$storedPaths) {
                         $row = $purchases[$index];
                         if (isset($row['shipping'])) {

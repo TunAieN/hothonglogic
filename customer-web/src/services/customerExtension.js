@@ -4,7 +4,7 @@ export const PRODUCT_PROTOCOL_VERSION = "1.0";
 const extensionIds = String(import.meta.env.VITE_CUSTOMER_EXTENSION_IDS || import.meta.env.VITE_CUSTOMER_EXTENSION_ID || "")
   .split(",").map((value) => value.trim()).filter(Boolean);
 export const CUSTOMER_EXTENSION_LOCAL_ORIGINS = Object.freeze(
-  String(import.meta.env.VITE_CUSTOMER_EXTENSION_LOCAL_ORIGINS || "http://localhost:5173,http://127.0.0.1:5173")
+  String(import.meta.env.VITE_CUSTOMER_EXTENSION_LOCAL_ORIGINS || "http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174")
     .split(",").map((value) => value.trim()).filter(Boolean),
 );
 
@@ -101,6 +101,7 @@ export function mapExtensionProduct(product) {
     title: product.title,
     seller_name: product.seller_name,
     seller_url: product.seller_url,
+    shop_source: product.shop_source || null,
     image: product.main_image,
     images: product.images || [],
     price_cny: product.price_cny ?? product.min_price_cny ?? null,

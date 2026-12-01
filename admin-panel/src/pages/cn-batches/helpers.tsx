@@ -86,6 +86,10 @@ export const mapApiBatchToViewModel = (record: BatchApiRecord): BatchViewModel =
     receivingWarehouseId: record.destination_warehouse_id ?? undefined,
     status: record.status,
     shippingType: record.shipping_type ?? "normal",
+    crossBorder: record.cross_border_service_id ? {
+      route: record.cross_border_route?.name, partner: record.logistics_partner?.name, creator: record.created_by ?? undefined,
+      packingBy: record.partner_confirmed_by ?? undefined, handoverBy: record.handed_over_by ?? undefined,
+    } : undefined,
     totalPackages: Number(record.total_packages ?? packages.length),
     totalWeight: Number(record.total_weight ?? packages.reduce((sum, pkg) => sum + Number(pkg.weight ?? 0), 0)),
     totalVolume: packages.reduce((sum, pkg) => sum + getPackageVolume(pkg), 0),

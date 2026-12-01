@@ -16,6 +16,7 @@ class CustomerPurchaseRequestService
     public function __construct(
         private readonly OrderPricingService $pricing,
         private readonly PurchaseCheckout $checkout,
+        private readonly CrossBorderShipping $crossBorder,
     ) {}
 
     public function submit(int $customerId, int $customerAccountId, array $input): array
@@ -62,8 +63,7 @@ class CustomerPurchaseRequestService
                         'quantity' => (int) $item['quantity'],
                         'note' => $this->itemNote($item),
                         'product_image' => $item['main_image'] ?? null,
-                        'seller' => $item['seller'] ?? null,
-                        'shop_name' => $item['shop_name'] ?? ($item['seller'] ?? null),
+                        ...PurchaseShopIdentity::sourceAttributes($item),
                         'size' => $item['size'] ?? null,
                         'color' => $item['color'] ?? null,
                         'subtotal_cny' => 0,
@@ -74,6 +74,7 @@ class CustomerPurchaseRequestService
                 }
 
                 $this->checkout->save($order, $customerAccountId, $input);
+                $this->crossBorder->requestSelection($order, $customerAccountId, $input);
 
                 return $this->pricing->recalculateOrderTotals($order->fresh('items'));
             }, 3);
@@ -137,6 +138,8 @@ class CustomerPurchaseRequestService
                 'selected_attributes' => $attributes, 'variant_label' => $item['variant_label'] ?? null,
                 'quantity' => (int) $item['quantity'], 'reference_price_cny' => $item['reference_price_cny'] ?? null,
                 'product_note' => $item['product_note'] ?? null, 'seller' => $item['seller'] ?? null,
+                ...(!empty($item['seller_url']) ? ['seller_url' => $item['seller_url']] : []),
+                ...(!empty($item['shop_source']) ? ['shop_source' => $item['shop_source']] : []),
                 'shop_name' => $item['shop_name'] ?? null, 'size' => $item['size'] ?? null, 'color' => $item['color'] ?? null,
             ];
         }, $input['items']);
@@ -147,6 +150,10 @@ class CustomerPurchaseRequestService
                 'delivery_method' => $input['delivery_method'], 'collection_method' => $input['collection_method'],
                 'vn_warehouse_id' => (int) ($input['vn_warehouse_id'] ?? 0), 'warehouse_confirmed' => (bool) ($input['warehouse_confirmed'] ?? false),
             ];
+        }
+
+        if (isset($input['cross_border_service_id']) || isset($input['cross_border_route_id'])) {
+            $snapshot['cross_border'] = [(int) ($input['cross_border_service_id'] ?? 0), (int) ($input['cross_border_route_id'] ?? 0)];
         }
 
         return hash('sha256', json_encode($snapshot, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
@@ -171,6 +178,6 @@ class CustomerPurchaseRequestService
             $parts[] = trim($item['product_note']);
         }
 
-        return $parts === [] ? null : implode("\n", $parts);
+        return ShopSourceSnapshot::append($parts === [] ? null : implode("\n", $parts), ShopSourceSnapshot::fromInput($item));
     }
 }

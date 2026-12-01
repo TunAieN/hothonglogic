@@ -12,6 +12,7 @@ describe("customer extension bridge", () => {
     globalThis.chrome = { runtime: { sendMessage: vi.fn((_id, message, callback) => callback({ ok: true, protocol_version: message.protocol_version, capabilities: ["Taobao"] })) } };
     const { detectCustomerExtension } = await import("./customerExtension.js");
     await expect(detectCustomerExtension({ origin: "http://localhost:5173" })).resolves.toMatchObject({ connected: true, extensionId: "extension-qa-id" });
+    await expect(detectCustomerExtension({ origin: "http://localhost:5174" })).resolves.toMatchObject({ connected: true, extensionId: "extension-qa-id" });
   });
 
   it("rejects a local port that is not allowlisted without messaging the extension", async () => {
@@ -19,7 +20,7 @@ describe("customer extension bridge", () => {
     globalThis.chrome = { runtime: { sendMessage } };
     const { detectCustomerExtension } = await import("./customerExtension.js");
 
-    await expect(detectCustomerExtension({ origin: "http://localhost:5174" })).resolves.toMatchObject({
+    await expect(detectCustomerExtension({ origin: "http://localhost:5175" })).resolves.toMatchObject({
       connected: false,
       reason: "unsupported_origin",
       expectedOrigin: "http://localhost:5173",

@@ -1,10 +1,11 @@
-import { AlertCircle, ArrowLeft, Box, CalendarDays, Check, CheckCircle2, Clock3, Coins, Copy, CreditCard, FileText, Headphones, Layers3, Link2, Mail, Phone, ShoppingBag, Truck, UserRound, Zap } from "lucide-react";
+import { AlertCircle, ArrowLeft, Box, CalendarDays, CheckCircle2, Coins, Copy, CreditCard, FileText, Headphones, Layers3, ExternalLink, Mail, Phone, ShoppingBag, UserRound, Zap } from "lucide-react";
 import { EmptyState, StatusBadge } from "../../components/customer/PortalComponents.jsx";
 import ProductThumbnail from "../../components/customer/ProductThumbnail.jsx";
-import { checkoutPaymentLabels, formatDateTime, formatVnd } from "../../utils/customerFormatters.js";
+import { formatDateTime, formatVnd } from "../../utils/customerFormatters.js";
 import { ChinaPurchaseGallery } from "./ChinaPurchaseGallery.jsx";
-import { OrderShipmentPanel } from "./RealCustomerLogisticsPages.jsx";
+import { OrderShippingWorkspace } from "./OrderShippingWorkspace.jsx";
 import styles from "./OrderPurchaseDetail.module.css";
+import { knownShopCount, productPresentation } from "./orderProductPresentation.js";
 
 const money = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 });
 const cny = (value) => value == null || value === "" ? "Chưa xác định" : `${money.format(value)} CNY`;
@@ -13,16 +14,10 @@ const depositStatuses = {
   paid: "Đã thanh toán cọc", partial_paid: "Đã thanh toán một phần cọc",
   waiting_payment: "Chờ thanh toán cọc", unpaid: "Chưa thanh toán cọc", draft: "Chưa phát hành phiếu cọc",
 };
-const historyLabels = {
-  created: "Đã gửi yêu cầu", order_updated: "Đơn hàng được cập nhật",
-  purchase_checkout_updated: "Đã xác nhận lại giao nhận hoặc thanh toán",
-  request_pickup_warehouse_confirmation: "Kho yêu cầu xác nhận lại địa điểm nhận",
-  tracking: "Cập nhật vận chuyển", cn_warehouse_received: "Đã tới kho Trung Quốc", invoice: "Đã phát hành thanh toán",
-};
 
-function Card({ icon: Icon, title, children, id }) {
+function Card({ icon: Icon, title, children, id, subtitle }) {
   return <section className={styles.card} aria-label={title}>
-    <header className={styles.cardHeader}><Icon size={19} aria-hidden="true" /><h2 id={id}>{title}</h2></header>
+    <header className={styles.cardHeader}><Icon size={19} aria-hidden="true" /><h2 id={id}>{title}</h2>{subtitle && <span className={styles.cardSubtitle}>{subtitle}</span>}</header>
     {children}
   </section>;
 }
@@ -75,84 +70,42 @@ function OrderOverview({ order, productCount, quantity, payment }) {
   </Card>;
 }
 
-function ProductTable({ items, status, reference, productSource }) {
+export function ProductTable({ items, status, reference }) {
   const priceLabel = reference ? "Đơn giá tham khảo" : "Đơn giá";
-  return <Card icon={Box} title={`Sản phẩm (${items.length})`} id="order-purchase-products">
+  const shopCount = knownShopCount(items);
+  return <Card icon={Box} title={`Sản phẩm (${items.length})`} subtitle={shopCount ? `${shopCount} cửa hàng` : null} id="order-purchase-products">
     {items.length ? <div className={styles.tableFrame}>
       <table className={styles.products} aria-labelledby="order-purchase-products">
-        <thead><tr><th scope="col">Sản phẩm</th><th scope="col">Phân loại / SKU</th><th scope="col">SL</th><th scope="col">{priceLabel} (CNY)</th><th scope="col">Thành tiền (CNY)</th><th scope="col">Trạng thái đơn</th></tr></thead>
+        <thead><tr><th scope="col">Sản phẩm</th><th scope="col">Cửa hàng</th><th scope="col">SL</th><th scope="col">{priceLabel} (CNY)</th><th scope="col">Thành tiền (CNY)</th><th scope="col">Trạng thái</th></tr></thead>
         <tbody>{items.map((item) => {
-          const attributes = Object.entries(item.selected_attributes || {});
-          const variant = item.variant_label || [item.color, item.size].filter(Boolean).join(" / ");
+          const display = productPresentation(item);
           const name = item.product_name || "Chưa có tên sản phẩm";
           const priceSubtotal = item.reference_subtotal_cny ?? (Number(item.subtotal_cny) > 0 ? item.subtotal_cny : null);
           return <tr key={item.id}>
             <td><div className={styles.product}>
               <ProductThumbnail src={item.product_image} alt={name} size="medium" />
-              <div><strong title={name}>{name}</strong>
+              <div className={styles.productInfo}><strong title={name}>{name}</strong>
+                {display.variant && <span className={styles.variant} title={display.variant}>{display.variant}</span>}
+                {item.source_sku_id && <span className={styles.sku} title={`SKU: ${item.source_sku_id}`}>SKU: {item.source_sku_id}</span>}
                 <div className={styles.productLinks}>
-                  <span>{productSource(item) || "Nguồn chưa xác định"}</span>
-                  {/^https?:\/\//i.test(item.product_link || "") && <a href={item.product_link} target="_blank" rel="noreferrer"><Link2 size={14} />Mở link</a>}
+                  {display.productUrl && <a href={display.productUrl} target="_blank" rel="noopener noreferrer"><ExternalLink size={12} aria-hidden="true" />Xem sản phẩm</a>}
+                  {display.note && <details className={styles.productNote}><summary><FileText size={12} aria-hidden="true" />Xem ghi chú</summary><p>{display.note}</p></details>}
                 </div>
-                {item.note && <small className={styles.productNote}>Ghi chú: {item.note}</small>}
               </div>
             </div></td>
-            <td><span className={styles.mobileLabel}>Phân loại / SKU</span>
-              <div className={styles.variant}>
-                {variant && <strong>{variant}</strong>}
-                {attributes.map(([name, value]) => <small key={name}>{name}: {value}</small>)}
-                {item.source_sku_id && <small>SKU: {item.source_sku_id}</small>}
-                {!variant && !attributes.length && !item.source_sku_id && "—"}
-              </div>
-            </td>
-            <td><span className={styles.mobileLabel}>Số lượng</span>{item.quantity}</td>
+            <td><span className={styles.mobileLabel}>Cửa hàng</span><div className={styles.shop}>
+              <strong title={display.shopName}>{display.shopName}</strong>
+              <small>{display.platform}</small>
+              {display.shopUrl && <a href={display.shopUrl} target="_blank" rel="noopener noreferrer"><ExternalLink size={12} aria-hidden="true" />Xem shop</a>}
+            </div></td>
+            <td><span className={styles.mobileLabel}>Số lượng</span><strong>{item.quantity}</strong></td>
             <td><span className={styles.mobileLabel}>{priceLabel}</span>{cny(item.price_cny)}</td>
-            <td><span className={styles.mobileLabel}>Thành tiền</span>{cny(priceSubtotal)}</td>
-            <td><span className={styles.mobileLabel}>Trạng thái đơn</span><StatusBadge status={status} /></td>
+            <td><span className={styles.mobileLabel}>Thành tiền</span><strong>{cny(priceSubtotal)}</strong></td>
+            <td><span className={styles.mobileLabel}>Trạng thái</span><StatusBadge status={status} /></td>
           </tr>;
         })}</tbody>
       </table>
     </div> : <EmptyState title="Đơn hàng chưa có sản phẩm" />}
-  </Card>;
-}
-
-function CheckoutDetails({ checkout, onEdit }) {
-  if (!checkout) return null;
-  const pickup = checkout.delivery_method
-    ? checkout.delivery_method === "pickup_at_warehouse"
-    : Boolean(checkout.warehouse);
-  const address = pickup ? checkout.warehouse?.address : checkout.address?.full_address;
-  return <Card icon={Truck} title="Giao nhận và thanh toán">
-    <div className={styles.checkout}>
-      <div><h3>Thông tin giao nhận</h3><Rows entries={[
-        ["Hình thức nhận", pickup ? "Nhận tại kho Việt Nam" : "Giao tận nơi"],
-        pickup ? ["Kho nhận", checkout.warehouse?.name || "Chưa xác định"] : ["Người nhận", checkout.address?.receiver_name || "Chưa xác định"],
-        ["Địa chỉ", address || "Chưa xác định"],
-      ]} /></div>
-      <div><h3>Thông tin thanh toán</h3><Rows entries={[
-        ["Phương thức", checkoutPaymentLabels[checkout.collection_method] || "Chưa xác định"],
-        ["Trạng thái lựa chọn", checkout.eligibility === "verify_at_voucher" ? "Đã đăng ký COD, chờ xác định số tiền và điều kiện khi lập phiếu" : "Đã xác nhận"],
-        ["Phiên bản", `${checkout.version} · ${formatDateTime(checkout.confirmed_at)}`],
-      ]} /></div>
-      {checkout.editable && <button type="button" className={styles.secondaryAction} onClick={onEdit}>Đổi lựa chọn</button>}
-    </div>
-  </Card>;
-}
-
-function OrderTimeline({ history = [], status }) {
-  const current = history.findLastIndex((event) => event.status === status);
-  return <Card icon={Clock3} title="Tiến trình xử lý">
-    {history.length ? <div className={styles.cardBody}>
-      <p className={styles.muted}>Các mốc đã được hệ thống ghi nhận.</p>
-      <ol className={styles.timeline}>{history.map((event, index) =>
-        <li key={`${event.type}-${event.occurred_at}-${index}`} aria-current={index === current ? "step" : undefined}>
-          <span className={styles.marker} aria-hidden="true">{index === current ? <Clock3 size={13} /> : <Check size={13} />}</span>
-          <div><strong>{historyLabels[event.type] || event.type.replaceAll("_", " ")}</strong>
-            <time dateTime={event.occurred_at}>{formatDateTime(event.occurred_at)}</time></div>
-          {event.status && <StatusBadge status={event.status} />}
-        </li>
-      )}</ol>
-    </div> : <EmptyState title="Chưa có lịch sử xử lý" description="Các mốc sẽ xuất hiện khi hệ thống ghi nhận thay đổi." />}
   </Card>;
 }
 
@@ -173,7 +126,7 @@ function OrderRequest({ order }) {
   </Card>;
 }
 
-export function OrderPurchaseDetail({ order, routes, copyOrderCode, copyState, productSource, onEditCheckout }) {
+export function OrderPurchaseDetail({ order, routes, copyOrderCode, copyState, onEditCheckout, onAcceptService, serviceBusy, serviceError }) {
   const items = order.items ?? [];
   const productCount = order.item_count ?? items.length;
   const quantity = order.quantity ?? items.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
@@ -210,10 +163,8 @@ export function OrderPurchaseDetail({ order, routes, copyOrderCode, copyState, p
     <div className={styles.columns}>
       <div className={styles.stack}>
         <ChinaPurchaseGallery orderId={order.id} purchases={order.purchases} />
-        <ProductTable items={items} status={order.status} reference={reference} productSource={productSource} />
-        <div className={styles.shipments}><OrderShipmentPanel orderId={order.id} routes={routes} /></div>
-        <CheckoutDetails checkout={order.checkout} onEdit={onEditCheckout} />
-        <OrderTimeline history={order.history ?? []} status={order.status} />
+        <ProductTable items={items} status={order.status} reference={reference} />
+
       </div>
       <aside className={styles.stack}>
         <OrderOverview order={order} productCount={productCount} quantity={quantity} payment={payment} />
@@ -224,5 +175,6 @@ export function OrderPurchaseDetail({ order, routes, copyOrderCode, copyState, p
         </div></Card>
       </aside>
     </div>
+    <OrderShippingWorkspace key={order.id} order={order} routes={routes} onEditCheckout={onEditCheckout} onAcceptService={onAcceptService} serviceBusy={serviceBusy} serviceError={serviceError} />
   </div>;
 }

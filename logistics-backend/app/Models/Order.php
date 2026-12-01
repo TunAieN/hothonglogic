@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Order extends Model
 {
@@ -56,6 +57,11 @@ class Order extends Model
         'submitted_at' => 'datetime',
         'approved_at' => 'datetime',
     ];
+
+    public function crossBorderSelection(): HasOne
+    {
+        return $this->hasOne(OrderCrossBorderService::class, 'order_id');
+    }
 
     public function items()
     {

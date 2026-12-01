@@ -15,6 +15,7 @@ vi.mock('../../api/customerPortal.js', async () => {
     getCustomerOrders: vi.fn(),
     getCustomerAddresses: vi.fn(),
     getPurchaseCheckoutOptions: vi.fn(),
+    acceptCrossBorderProposal: vi.fn(),
     submitCustomerPurchaseRequest: vi.fn(),
   }
 })
@@ -351,6 +352,32 @@ describe('real customer purchase pages', () => {
     expect(payload).not.toHaveProperty('customer_address_id')
   })
 
+  it('requires a database-backed service and submits it separately from domestic delivery', async () => {
+    addItem(12, { product_url: 'https://item.taobao.com/item.htm?id=cb', platform: 'Taobao', title: 'Kiện QA', quantity: 1, selected_attributes: {}, sku_required: false })
+    portalApi.getPurchaseCheckoutOptions.mockResolvedValue({
+      ready: true, cross_border_enabled: true, cross_border_options: [
+        { id: 11, code: 'normal', name: 'Vận chuyển Tiêu chuẩn', eta_min_days: 5, eta_max_days: 8, route_id: 31, route_name: 'Quảng Châu → Hà Nội', destination: 'Kho Hà Nội' },
+        { id: 22, code: 'fast', name: 'Vận chuyển Nhanh', eta_min_days: 2, eta_max_days: 4, route_id: 31, route_name: 'Quảng Châu → Hà Nội', destination: 'Kho Hà Nội' },
+      ],
+    })
+    portalApi.submitCustomerPurchaseRequest.mockResolvedValue({ order: { id: 897, order_code: 'REQ-897' } })
+    const user = userEvent.setup()
+    render(<RealCartAndDraftsPage routes={routes} customerId={12} navigate={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: 'Gửi 1 sản phẩm mua hộ' }))
+    await user.click(await screen.findByRole('radio', { name: 'Giao tận nơi' }))
+    await user.click(screen.getByRole('radio', { name: /Thanh toán trước/ }))
+    const confirm = screen.getByRole('button', { name: confirmLabel })
+    expect(confirm).toBeDisabled()
+    const choices = screen.getByRole('group', { name: 'Dịch vụ vận chuyển Trung Quốc → Việt Nam' })
+    expect(within(choices).getByText(/2–4 ngày kể từ khi xuất lô/)).toBeInTheDocument()
+    await user.click(within(choices).getByRole('radio', { name: /Vận chuyển Nhanh/ }))
+    await waitFor(() => expect(confirm).toBeEnabled())
+    await user.click(confirm)
+    await waitFor(() => expect(portalApi.submitCustomerPurchaseRequest).toHaveBeenCalledWith(expect.objectContaining({
+      cross_border_service_id: 22, cross_border_route_id: 31, delivery_method: 'delivery', collection_method: 'prepaid',
+    })))
+  })
+
   it('offers conditional COD when the backend permits registration and explains when it is blocked', async () => {
     addItem(12, { product_url: 'https://item.taobao.com/item.htm?id=cod', platform: 'Taobao', title: 'Sản phẩm COD', quantity: 1, selected_attributes: {}, sku_required: false })
     portalApi.getPurchaseCheckoutOptions
@@ -639,7 +666,7 @@ describe('real customer purchase pages', () => {
     expect(writeText).toHaveBeenCalledWith('REQ-6CFAE6E28AC2E7737BA0')
     expect(await screen.findByRole('status')).toHaveTextContent('Đã sao chép')
     expect(screen.getByText('Đã gửi yêu cầu')).toBeInTheDocument()
-    expect(screen.getAllByRole('link', { name: /Mở link/ })).toHaveLength(2)
+    expect(screen.getAllByRole('link', { name: /Xem sản phẩm/ })).toHaveLength(2)
   })
 
   it('keeps incomplete item, contact and payment data explicit on the detail page', async () => {

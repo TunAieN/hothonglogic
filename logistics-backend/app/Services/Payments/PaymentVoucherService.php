@@ -24,9 +24,12 @@ use App\Services\Auth\PermissionService;
 use App\Services\Customers\CustomerAddressService;
 use App\Services\Delivery\DeliveryRequestService;
 use App\Services\Orders\ChinaPurchaseShipping;
+use App\Services\Orders\CrossBorderShipping;
 use App\Services\Orders\OrderDepositPolicyService;
 use App\Services\Orders\OrderPricingService;
 use App\Services\Orders\PurchaseCheckout;
+use App\Services\Shipping\CrossBorderRetailQuote;
+use App\Services\Shipping\CrossBorderTierPricing;
 use App\Services\Shipping\GhnInsuranceValueService;
 use App\Services\Shipping\GhnService;
 use App\Services\Shipping\ShippingRateService;
@@ -579,6 +582,9 @@ class PaymentVoucherService
                     'unit_price' => $row['unit_price'],
                     'price_type' => $row['price_type'],
                     'rate_description' => $row['rate_description'],
+                    ...(isset($row['rate_snapshot']) ? [
+                        'service_code_snapshot' => $row['service_code_snapshot'], 'service_name_snapshot' => $row['service_name_snapshot'],
+                    ] : []),
                     'shipping_fee' => $row['shipping_fee'],
                     'total_amount' => $row['total_amount'],
                 ]);
@@ -1014,7 +1020,9 @@ class PaymentVoucherService
                 'metadata' => $item->metadata,
                 ...$this->existingInvoiceItemColumns([
                     'vn_package_id' => $package?->vn_package_id,
-                    'weight' => $item->item_type === 'weight_fee' ? $item->quantity : 0,
+                    'weight' => $item->item_type === 'weight_fee'
+                        ? ($item->metadata['cross_border_rate']['chargeable_weight'] ?? $item->quantity)
+                        : 0,
                     'volume' => $package?->vnPackage?->actual_volume ?? 0,
                     'shipping_fee' => $item->amount,
                 ]),
@@ -1151,20 +1159,47 @@ class PaymentVoucherService
 
     private function calculatePackageRows($packages, array $surcharges, float $domesticShippingFee = 0): array
     {
+        $crossBorder = app(CrossBorderShipping::class);
+        $managed = $crossBorder->managedOrders($packages->map(fn ($package) => $package->cnPackage?->order_id));
+        $date = now('Asia/Ho_Chi_Minh')->toDateString();
         $rows = [];
-        foreach ($packages as $index => $package) {
-            $actualWeight = (float) ($package->actual_weight ?? 0);
-            $volumetricWeight = $this->volumetricWeight($package);
-            $chargeableWeight = max($actualWeight, $volumetricWeight);
-            if ($chargeableWeight <= 0) {
-                throw new HttpException(422, 'Vận đơn '.$package->tracking_number_snapshot.' chưa có cân tính phí.');
+        foreach ($packages as $package) {
+            $china = $package->cnPackage;
+            $usesService = $china?->cross_border_service_id || ($china && $managed->contains($china->order_id));
+            if ($usesService && ! config('cross_border.customer_billing_enabled')) {
+                $message = 'Kiện '.$package->tracking_number_snapshot.' có lựa chọn vận chuyển Trung–Việt. Tính cước theo dịch vụ chưa được kích hoạt.';
+                if ($china?->cross_border_service_id && ! $this->shippingRateService->findExactCrossBorderRate(
+                    (int) $china->cross_border_service_id, (int) ($china->service_snapshot['route_id'] ?? 0),
+                    ['warehouse_id' => $package->receipt?->vn_warehouse_id, 'customer_type' => $china->order?->customer?->vip_group]
+                )) {
+                    $message = 'Kiện '.$package->tracking_number_snapshot.' chưa có bảng giá khả dụng khớp dịch vụ và tuyến Trung–Việt.';
+                }
+                throw new HttpException(422, $message);
             }
-            $rateResult = $this->shippingRateService->calculateFee($chargeableWeight, [
-                'date' => now()->toDateString(),
-                'warehouse_id' => $package->receipt?->vn_warehouse_id,
-                'customer_type' => $package->cnPackage?->order?->customer?->vip_group,
-            ]);
-            $shippingFee = $this->money($rateResult['shipping_fee']);
+            if ($usesService) {
+                $rateResult = app(CrossBorderRetailQuote::class)->forPackage($package, $date);
+                $actualWeight = $rateResult['actual_weight'];
+                $volumetricWeight = $rateResult['volumetric_weight'];
+                $chargeableWeight = $rateResult['chargeable_weight'];
+                $unitPrice = $rateResult['unit_price'];
+                $shippingFee = $rateResult['shipping_fee'];
+            } else {
+                $actualWeight = $this->weight((float) ($package->actual_weight ?? 0));
+                $rawVolumeWeight = $this->volumetricWeight($package);
+                $volumetricWeight = $this->weight($rawVolumeWeight);
+                $rawWeight = max((float) ($package->actual_weight ?? 0), $rawVolumeWeight);
+                if ($rawWeight <= 0) {
+                    throw new HttpException(422, 'Vận đơn '.$package->tracking_number_snapshot.' chưa có cân tính phí.');
+                }
+                $chargeableWeight = $this->weight($rawWeight);
+                $rateResult = $this->shippingRateService->calculateFee($rawWeight, [
+                    'date' => now()->toDateString(),
+                    'warehouse_id' => $package->receipt?->vn_warehouse_id,
+                    'customer_type' => $china?->order?->customer?->vip_group,
+                ]);
+                $unitPrice = $this->money($rateResult['unit_price']);
+                $shippingFee = $this->money($rateResult['shipping_fee']);
+            }
             $packageSurcharge = $this->packageSurchargeTotal((int) $package->id, $surcharges);
             $rows[] = [
                 'id' => (string) $package->id,
@@ -1172,18 +1207,19 @@ class PaymentVoucherService
                 'order_id' => $package->cnPackage?->order_id,
                 'order_code' => $package->cnPackage?->order?->order_code ?? $package->order_code_snapshot,
                 'customer_name' => $package->cnPackage?->order?->customer?->name ?? $package->customer_name_snapshot,
-                'actual_weight' => $this->weight($actualWeight),
-                'volumetric_weight' => $this->weight($volumetricWeight),
-                'chargeable_weight' => $this->weight($chargeableWeight),
+                'actual_weight' => $actualWeight,
+                'volumetric_weight' => $volumetricWeight,
+                'chargeable_weight' => $chargeableWeight,
                 'shipping_rate_id' => $rateResult['rate']->id,
                 'shipping_rate_detail_id' => $rateResult['detail']->id,
-                'price_per_kg' => $this->money($rateResult['unit_price']),
-                'unit_price' => $this->money($rateResult['unit_price']),
+                'price_per_kg' => $unitPrice,
+                'unit_price' => $unitPrice,
                 'price_type' => $rateResult['price_type'],
                 'rate_description' => $rateResult['rate_description'],
                 'shipping_fee' => $shippingFee,
                 'additional_charge_amount' => $this->money($packageSurcharge),
                 'total_amount' => $shippingFee,
+                ...($usesService ? array_intersect_key($rateResult, array_flip(['rate_snapshot', 'service_code_snapshot', 'service_name_snapshot'])) : []),
             ];
         }
 
@@ -1319,16 +1355,19 @@ class PaymentVoucherService
         $packageModels = $voucher->packages()->get()->keyBy(fn (PaymentVoucherPackage $package) => (string) $package->vn_package_id);
         foreach ($preview['packages'] as $row) {
             $packageModel = $packageModels->get((string) $row['id']);
+            $progressive = $row['price_type'] === CrossBorderTierPricing::PROGRESSIVE;
             PaymentVoucherItem::query()->create([
                 'payment_voucher_id' => $voucher->id,
                 'item_type' => 'weight_fee',
-                'description' => 'Cước Trung Quốc → Việt Nam - '.($row['tracking_number'] ?? $row['id']),
-                'quantity' => $row['chargeable_weight'],
-                'unit_price' => $row['price_per_kg'],
+                'description' => 'Cước Trung Quốc → Việt Nam - '.($row['tracking_number'] ?? $row['id'])
+                    .($progressive ? ' (lũy tiến, '.$row['chargeable_weight'].' kg)' : ''),
+                'quantity' => $progressive ? 1 : $row['chargeable_weight'],
+                'unit_price' => $progressive ? $row['shipping_fee'] : $row['price_per_kg'],
                 'amount' => $row['shipping_fee'],
                 'reference_type' => 'PaymentVoucherPackage',
                 'reference_id' => $packageModel?->id,
-                'metadata' => ['vn_package_id' => $row['id'], 'price_type' => $row['price_type']],
+                'metadata' => ['vn_package_id' => $row['id'], 'price_type' => $row['price_type']]
+                    + (isset($row['rate_snapshot']) ? ['cross_border_rate' => $row['rate_snapshot']] : []),
             ]);
         }
 

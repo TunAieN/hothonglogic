@@ -49,6 +49,7 @@ type Order {
 }
 
 type OrderItem {
+    shop_source: ProductShopSource
     id: ID!
     product_name: String!
     product_link: String
@@ -222,6 +223,7 @@ input OrderPackageInput {
     package_items: [OrderPackageItemInput!]
     tracking_items: [OrderPackageItemInput!]
     taobao_purchase_order_ids: [ID!]
+    expected_taobao_purchase_order_ids: [ID!]
 }
 
 input OrderPackageItemInput {
@@ -288,6 +290,8 @@ type TaobaoPurchaseOrder {
   note: String
   shop_exception_reason: String
   status: String!
+  domestic_receipt_remaining: Int
+  domestic_tracking_quota: DomesticTrackingQuota!
   created_by: ID
   updated_by: ID
   confirmed_by: ID
@@ -296,6 +300,13 @@ type TaobaoPurchaseOrder {
   updated_at: DateTime!
   items: [TaobaoPurchaseOrderItem!]! @hasMany
   trackings: [OrderTracking!]! @belongsToMany
+}
+
+type DomesticTrackingQuota {
+  sku_count: Int!
+  tracking_count: Int!
+  remaining: Int!
+  over_limit: Boolean!
 }
 
 type TaobaoPurchaseOrderItem {
@@ -307,6 +318,7 @@ type TaobaoPurchaseOrderItem {
 }
 
 input TaobaoPurchaseProgressInput {
+  confirm_purchase_code: String
   purchases: [TaobaoPurchaseOrderInput!]!
 }
 
@@ -325,4 +337,18 @@ input TaobaoPurchaseOrderInput {
 input TaobaoPurchaseOrderItemInput {
   order_item_id: ID!
   quantity: Int!
+}
+
+type ProductShopSource {
+    platform: String
+    product_id: String
+    product_url: String
+    source_url: String
+    shop_id: String
+    shop_url: String
+    shop_name: String
+    seller_id: String
+    collected_at: String
+    collection_source: String
+    verification_status: String
 }

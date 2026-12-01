@@ -1,0 +1,1 @@
+export function extractProductWithExtension(url: string, options?: { signal?: AbortSignal; timeoutMs?: number }): Promise<{ status: string; product?: { shop_source?: Record<string, string | null> }; connection?: { reason?: string } }>;

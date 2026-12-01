@@ -32,6 +32,10 @@ class PermissionService
         }
 
         $permissions = $user->role?->permissions ?? [];
+        if ($user->role?->key === 'china_warehouse_partner') {
+            return in_array($permission, ['cn_batches.read', 'cn_batches.create', 'cn_batches.update', 'cn_batches.dispatch'], true)
+                && in_array($permission, $permissions, true);
+        }
         if (in_array('all', $permissions, true) || in_array($permission, $permissions, true)) {
             return true;
         }

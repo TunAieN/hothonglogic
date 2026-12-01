@@ -57,6 +57,7 @@ Route::prefix('customer-portal')->middleware(['auth:customer', 'customer.session
     Route::middleware('business.writes')->group(function () {
         Route::post('purchase-requests', [CustomerPurchaseController::class, 'submitPurchaseRequest']);
         Route::put('orders/{order}/checkout', [CustomerPurchaseController::class, 'updateCheckout'])->whereNumber('order');
+        Route::post('orders/{order}/cross-border/accept', [CustomerPurchaseController::class, 'acceptCrossBorderProposal'])->whereNumber('order');
         Route::post('addresses', [CustomerAddressController::class, 'store']);
         Route::put('addresses/{address}', [CustomerAddressController::class, 'update'])->whereNumber('address');
         Route::delete('addresses/{address}', [CustomerAddressController::class, 'destroy'])->whereNumber('address');

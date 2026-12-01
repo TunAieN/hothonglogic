@@ -1,5 +1,6 @@
 import { lazy, Suspense } from "react";
 import type { ReactNode } from "react";
+import { useGetIdentity } from "@refinedev/core";
 import { ErrorComponent } from "@refinedev/antd";
 import { Navigate, Outlet, Route, Routes } from "react-router";
 
@@ -8,6 +9,7 @@ import { RouteLoadingFallback } from "../shared/components/admin-loading";
 import { RequireAuth } from "./auth/RequireAuth";
 import { RequirePermission } from "./auth/RequirePermission";
 import { ForbiddenPage } from "../pages/errors/ForbiddenPage";
+import type { User } from "../shared/types";
 
 const allow = (permission: string, element: ReactNode) => (
   <RequirePermission permission={permission}>{element}</RequirePermission>
@@ -42,6 +44,14 @@ const ChinaWarehousePage = lazy(() =>
 const CnBatchesPage = lazy(() =>
   import("../pages/cn-batches").then((module) => ({ default: module.CnBatchesPage })),
 );
+const PartnerBatchPage = lazy(() =>
+  import("../pages/cn-batches/PartnerBatchPage").then((module) => ({ default: module.PartnerBatchPage })),
+);
+function CnBatchesEntry() {
+  const { data: user, isLoading } = useGetIdentity<User>();
+  if (isLoading) return <RouteLoadingFallback />;
+  return user?.role?.key === "china_warehouse_partner" ? <PartnerBatchPage /> : allow("cn_batches.read", <CnBatchesPage />);
+}
 const OrderEdit = lazy(() =>
   import("../pages/orders/edit").then((module) => ({ default: module.OrderEdit })),
 );
@@ -159,7 +169,7 @@ export const AppRoutes = () => (
         <Route path="/product-lookups" element={allow("orders.read", <ProductLookupRequestsPage />)} />
         <Route path="/vip-policies" element={allow("vip_policies.manage", <VipPoliciesPage />)} />
 
-        <Route path="/cn-batches" element={allow("cn_batches.read", <CnBatchesPage />)} />
+        <Route path="/cn-batches" element={<CnBatchesEntry />} />
         <Route path="/china-warehouse" element={allow("cn_packages.read", <ChinaWarehousePage />)} />
         <Route path="/vietnam-warehouse" element={allow("vn_warehouse.read", <VietnamWarehousePage />)} />
         <Route path="/payment-vouchers" element={allow("payment_vouchers.read", <PaymentVouchersPage />)} />

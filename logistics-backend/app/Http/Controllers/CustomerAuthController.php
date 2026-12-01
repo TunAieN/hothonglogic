@@ -149,7 +149,7 @@ class CustomerAuthController extends Controller
         $request->session()->regenerateToken();
         $this->audit($account?->id, $account?->customer_id, 'logout', $request);
 
-        return response()->json(['message' => 'Đã đăng xuất.']);
+        return response()->json(['message' => 'Đã đăng xuất.'])->header('Cache-Control', 'no-store, private');
     }
 
     public function verify(Request $request, string $token): JsonResponse

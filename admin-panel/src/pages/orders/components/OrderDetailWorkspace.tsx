@@ -1,3 +1,4 @@
+import { CrossBorderOrderCard } from "./CrossBorderOrderCard";
 import { useState, type ReactNode } from "react";
 import {
   CheckCircleOutlined,
@@ -316,26 +317,25 @@ export const OrderDetailWorkspace = ({
   );
 
   const shippingTab = (
+    <CrossBorderOrderCard key={order.id} orderId={String(order.id)}>
     <div className="order-workspace__shipping-grid">
       <section>
         <div className="order-workspace__section-heading">
           <TruckOutlined />
-          <div><Title level={4}>Thông tin vận chuyển</Title><Text type="secondary">Tracking thực tế thuộc đơn hàng.</Text></div>
+          <div><Title level={4}>Thông tin nhận hàng tại Việt Nam</Title><Text type="secondary">Thông tin giao nhận và mã vận đơn của đơn hàng.</Text></div>
         </div>
-        {checkoutMethod && <Tag color="blue">{{ prepaid: "Thanh toán trước", cod: "Khách yêu cầu COD", pickup: "Thanh toán tại kho" }[checkoutMethod]}</Tag>}
+        {checkoutMethod && <div className="shipping-payment-method"><DollarCircleOutlined />Phương thức thanh toán · {{ prepaid: "Thanh toán trước", cod: "Khách yêu cầu COD", pickup: "Thanh toán tại kho" }[checkoutMethod]}</div>}
         {pickupWarehouse ? <div className="order-workspace__delivery-address">
           <div className="order-workspace__delivery-address-full"><span>Nhận tại kho {pickupWarehouse.name}</span><strong>{pickupWarehouse.address}</strong></div>
         </div> : shippingAddress ? (
           <div className="order-workspace__delivery-address">
-            <div><span>Người nhận</span><strong>{shippingAddress.receiver_name}</strong></div>
-            <div><span>Số điện thoại</span><strong>{shippingAddress.receiver_phone}</strong></div>
-            <div className="order-workspace__delivery-address-full"><span>Địa chỉ nhận hàng</span><strong>{shippingAddress.full_address ?? [shippingAddress.address_line, shippingAddress.ward_name, shippingAddress.district_name, shippingAddress.province_name].filter(Boolean).join(", ")}</strong></div>
-            {order.deliveryRequest?.delivery_note ? <div className="order-workspace__delivery-address-full"><span>Ghi chú giao hàng</span><strong>{order.deliveryRequest.delivery_note}</strong></div> : null}
+            <div><span><UserOutlined />Người nhận</span><strong>{shippingAddress.receiver_name}</strong></div>
+            <div><span><PhoneOutlined />Số điện thoại</span><strong>{shippingAddress.receiver_phone}</strong></div>
+            <div className="order-workspace__delivery-address-full"><span><EnvironmentOutlined />Địa chỉ nhận hàng</span><strong>{shippingAddress.full_address ?? [shippingAddress.address_line, shippingAddress.ward_name, shippingAddress.district_name, shippingAddress.province_name].filter(Boolean).join(", ")}</strong></div>
+            {order.deliveryRequest?.delivery_note ? <div className="order-workspace__delivery-address-full"><span><FileTextOutlined />Ghi chú giao hàng</span><strong>{order.deliveryRequest.delivery_note}</strong></div> : null}
           </div>
         ) : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Đơn lịch sử chưa có snapshot địa chỉ nhận hàng." />}
-        {trackingRows.length === 0 ? (
-          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Đơn hàng chưa có thông tin vận chuyển." />
-        ) : (
+        {trackingRows.length > 0 && (
           <>
             <div className="order-workspace__shipping-facts">
               <div><span>Đơn vị vận chuyển</span><strong>{trackingRows[0].carrier}</strong></div>
@@ -377,18 +377,22 @@ export const OrderDetailWorkspace = ({
       <section className="order-workspace__shipping-timeline">
         <div className="order-workspace__section-heading">
           <HistoryOutlined />
-          <div><Title level={4}>Lộ trình vận chuyển</Title><Text type="secondary">Không tạo sự kiện giả khi chưa có tracking.</Text></div>
+          <div><Title level={4}>Lộ trình vận chuyển</Title><Text type="secondary">Theo dõi hành trình vận chuyển và các sự kiện liên quan.</Text></div>
         </div>
         {shippingEvents.length === 0 ? (
-          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa có sự kiện vận chuyển." />
+          <div className="shipping-empty">
+            <svg viewBox="0 0 240 145" aria-hidden="true"><ellipse cx="135" cy="124" rx="84" ry="14" fill="#e9f0ff" /><path d="M24 116 C-2 62 178 121 202 31" stroke="#83acff" strokeWidth="2" strokeDasharray="5 5" fill="none" /><path d="M76 59 L125 42 L174 61 L123 82 Z" fill="#dceaff" stroke="#8db4ff" /><path d="M76 59 L123 82 L123 129 L76 108 Z" fill="#b5d1ff" stroke="#8db4ff" /><path d="M123 82 L174 61 L174 108 L123 129 Z" fill="#8db5fb" /><path d="M101 50 L150 70 L150 91 L135 96 L135 76 L88 57 Z" fill="#4b88ef" /><path d="M202 20 C185 20 186 38 202 52 C218 38 219 20 202 20" fill="#80aaff" /><circle cx="202" cy="31" r="5" fill="white" /></svg>
+            <strong>Chưa phát sinh mã vận đơn hoặc sự kiện vận chuyển.</strong><p>Timeline vận chuyển sẽ hiển thị khi đơn có tracking thực tế.</p>
+          </div>
         ) : (
           <Timeline items={shippingEvents.map((entry) => ({
             color: "#1764c0",
-            children: <div className="order-workspace__timeline-entry"><div><Text strong>{entry.title}</Text><p>{entry.description}</p></div><Text type="secondary" className="order-workspace__timeline-date">{formatDateTime(entry.createdAt)}</Text></div>,
+            content: <div className="order-workspace__timeline-entry"><div><Text strong>{entry.title}</Text><p>{entry.description}</p></div><Text type="secondary" className="order-workspace__timeline-date">{formatDateTime(entry.createdAt)}</Text></div>,
           }))} />
         )}
       </section>
     </div>
+    </CrossBorderOrderCard>
   );
 
   const notesTab = (

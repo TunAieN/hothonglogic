@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { getCustomerSession, logoutCustomer } from "../../api/customerAuth.js";
 import { CustomerSessionContext, isCustomerSessionChange, notifyCustomerSessionChange } from "./customerSessionContext.js";
 
@@ -47,9 +48,17 @@ export default function CustomerSessionProvider({ children }) {
     let active = true;
     const onVisible = () => { if (document.visibilityState === "visible") void refresh(); };
     const onRestore = (event) => { if (event.persisted) recheck(); };
+    const onPageHide = () => {
+      const pending = request.current;
+      request.current = null;
+      pending?.abort();
+      // Cache the loading screen so Back cannot restore customer data before verification.
+      flushSync(() => setSession(checking));
+    };
     const onStorage = (event) => { if (isCustomerSessionChange(event)) recheck(); };
     queueMicrotask(() => { if (active) void refresh(); });
     window.addEventListener("pageshow", onRestore);
+    window.addEventListener("pagehide", onPageHide);
     window.addEventListener("storage", onStorage);
     window.addEventListener("focus", onVisible);
     document.addEventListener("visibilitychange", onVisible);
@@ -59,6 +68,7 @@ export default function CustomerSessionProvider({ children }) {
       request.current = null;
       pending?.abort();
       window.removeEventListener("pageshow", onRestore);
+      window.removeEventListener("pagehide", onPageHide);
       window.removeEventListener("storage", onStorage);
       window.removeEventListener("focus", onVisible);
       document.removeEventListener("visibilitychange", onVisible);

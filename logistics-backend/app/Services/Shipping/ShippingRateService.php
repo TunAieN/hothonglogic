@@ -5,9 +5,13 @@ namespace App\Services\Shipping;
 use App\Models\ShippingRate;
 use App\Models\ShippingRateDetail;
 use App\Support\BusinessWriteGuard;
+use Brick\Math\BigDecimal;
+use Brick\Math\RoundingMode;
+use DomainException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class ShippingRateService
@@ -129,6 +133,103 @@ class ShippingRateService
 
     public function findActiveRate(array $criteria = []): ?ShippingRate
     {
+        return $this->activeRateQuery($criteria)
+            ->when(Schema::hasColumn('shipping_rates', 'cross_border_service_id'), fn ($query) => $query->whereNull('cross_border_service_id')->whereNull('cross_border_route_id'))
+            ->first();
+    }
+
+    public function findExactCrossBorderRate(int $serviceId, int $routeId, array $criteria = []): ?ShippingRate
+    {
+        $date = Carbon::parse($criteria['date'] ?? now('Asia/Ho_Chi_Minh'))->toDateString();
+        // International route identity comes from the foreign keys, not route_type.
+        unset($criteria['route_type']);
+        if (blank($criteria['customer_type'] ?? null)) {
+            unset($criteria['customer_type']);
+        }
+        $candidates = $this->activeRateQuery($criteria + ['date' => $date])
+            ->where('cross_border_service_id', $serviceId)
+            ->where('cross_border_route_id', $routeId)
+            ->where(fn ($query) => $query->whereDate('effective_to', '>=', $date)
+                ->orWhere(fn ($open) => $open->whereNull('effective_to')
+                    ->where(fn ($window) => $window->whereNotNull('effective_from')->orWhereDate('valid_to', '>=', $date))))
+            ->when(isset($criteria['warehouse_id']), fn ($query) => $query->whereHas('crossBorderRoute',
+                fn ($route) => $route->where('vn_warehouse_id', $criteria['warehouse_id'])),
+                fn ($query) => $query->whereNull('warehouse_id'))
+            ->when(! isset($criteria['customer_type']), fn ($query) => $query->whereNull('customer_type'))
+            ->limit(2)->get();
+        $rate = $candidates->first();
+        $next = $candidates->get(1);
+        abort_if($rate && $next && $rate->warehouse_id === $next->warehouse_id && $rate->customer_type === $next->customer_type,
+            422, 'Có nhiều bảng giá đang hiệu lực cho cùng dịch vụ, tuyến, kho và nhóm khách.');
+
+        return $rate;
+    }
+
+    public function calculateCrossBorderFee(BigDecimal $weight, int $serviceId, int $routeId, array $criteria): array
+    {
+        $criteria += ['date' => now('Asia/Ho_Chi_Minh')->toDateString()];
+        abort_unless($weight->isPositive(), 422, 'Cân tính phí Trung–Việt phải lớn hơn 0 kg.');
+        $rate = $this->findExactCrossBorderRate($serviceId, $routeId, $criteria);
+        abort_unless($rate, 422, 'Chưa có bảng giá khả dụng khớp dịch vụ và tuyến Trung–Việt.');
+        $method = $rate->calculation_method ?? CrossBorderTierPricing::WHOLE_WEIGHT;
+        if ($method === CrossBorderTierPricing::PROGRESSIVE) {
+            $weight = CrossBorderWeight::kg((string) $weight);
+        }
+
+        $matches = $rate->details->filter(function ($detail) use ($weight) {
+            $min = $detail->getRawOriginal('min_weight') ?? $detail->getRawOriginal('weight_from');
+            $max = $detail->getRawOriginal('max_weight') ?? $detail->getRawOriginal('weight_to');
+
+            return $min !== null && $weight->isGreaterThanOrEqualTo($min) && ($max === null || $weight->isLessThanOrEqualTo($max));
+        });
+        abort_unless($matches->count() === 1, 422, 'Cân tính phí Trung–Việt không khớp duy nhất một khung giá.');
+        $detail = $matches->first();
+        $price = BigDecimal::of($detail->getRawOriginal('price') ?? $detail->getRawOriginal('price_per_kg'))->toScale(2);
+        $type = $detail->price_type ?: 'per_kg';
+        abort_unless($price->isPositive() && in_array($type, ['fixed', 'per_kg'], true), 422, 'Đơn giá Trung–Việt không hợp lệ.');
+        $progressive = null;
+        if ($method === CrossBorderTierPricing::PROGRESSIVE) {
+            try {
+                $progressive = CrossBorderTierPricing::progressive($weight, $rate->details->map(fn ($band) => [
+                    'id' => $band->id, 'min_weight' => $band->getRawOriginal('min_weight') ?? $band->getRawOriginal('weight_from'),
+                    'max_weight' => $band->getRawOriginal('max_weight') ?? $band->getRawOriginal('weight_to'),
+                    'unit_price' => $band->getRawOriginal('price') ?? $band->getRawOriginal('price_per_kg'),
+                    'price_type' => $band->price_type ?: 'per_kg',
+                ]), true, 0);
+            } catch (DomainException $exception) {
+                throw new HttpException(422, $exception->getMessage(), $exception);
+            }
+        }
+        $fee = $progressive['total'] ?? ($type === 'fixed' ? $price : $weight->multipliedBy($price))->toScale(0, RoundingMode::HALF_UP);
+        abort_if($fee->isGreaterThan('9999999999999'), 422, 'Cước Trung–Việt vượt giới hạn lưu trữ.');
+
+        $terms = [
+            'rate_id' => $rate->id, 'rate_name' => $rate->name, 'detail_id' => $detail->id,
+            'rate_updated_at' => $rate->getRawOriginal('updated_at'), 'detail_updated_at' => $detail->getRawOriginal('updated_at'),
+            'effective_from' => $rate->getRawOriginal('effective_from') ?? $rate->getRawOriginal('valid_from'),
+            'effective_to' => $rate->getRawOriginal('effective_to')
+                ?? ($rate->getRawOriginal('effective_from') === null ? $rate->getRawOriginal('valid_to') : null),
+            'min_weight' => $detail->getRawOriginal('min_weight') ?? $detail->getRawOriginal('weight_from'),
+            'max_weight' => $detail->getRawOriginal('max_weight') ?? $detail->getRawOriginal('weight_to'),
+            'unit_price' => (string) $price, 'price_type' => $type, 'currency' => 'VND',
+            'calculation_method' => $method,
+            ...($progressive ? ['tier_schedule' => $progressive['schedule']] : []),
+        ];
+
+        return [
+            'rate' => $rate, 'detail' => $detail,
+            'unit_price' => $progressive ? (string) $fee->dividedBy($weight, 2, RoundingMode::HALF_UP) : (string) $price,
+            'price_type' => $progressive ? CrossBorderTierPricing::PROGRESSIVE : $type,
+            'shipping_fee' => (int) (string) $fee,
+            'rate_description' => $progressive ? 'Tính lũy tiến theo từng phần khối lượng' : ($detail->description ?: $this->describeDetail($detail)),
+            'rate_snapshot' => $terms + ['revision' => hash('sha256', json_encode($terms, JSON_THROW_ON_ERROR)),
+                'applied_on' => $criteria['date'], 'chargeable_weight' => (string) $weight, 'fee' => (string) $fee]
+                + ($progressive ? ['charged_tiers' => $progressive['tiers']] : []),
+        ];
+    }
+
+    private function activeRateQuery(array $criteria)
+    {
         $date = Carbon::parse($criteria['date'] ?? now())->toDateString();
 
         return ShippingRate::query()
@@ -147,8 +248,7 @@ class ShippingRateService
             ->when($criteria['route_type'] ?? null, fn ($query, $value) => $query->where(fn ($inner) => $inner->whereNull('route_type')->orWhere('route_type', $value)))
             ->orderByRaw('warehouse_id IS NULL ASC')
             ->orderByRaw('customer_type IS NULL ASC')
-            ->orderByDesc(DB::raw('COALESCE(effective_from, valid_from)'))
-            ->first();
+            ->orderByDesc(DB::raw('COALESCE(effective_from, valid_from)'));
     }
 
     public function calculateFee(float $weight, array $criteria = []): array
@@ -276,9 +376,13 @@ class ShippingRateService
         }
         $from = $rateData['effective_from'];
         $to = $rateData['effective_to'] ?? '2099-12-31';
+        $current = $ignoreId ? ShippingRate::query()->find($ignoreId) : null;
         $exists = ShippingRate::query()
             ->when($ignoreId, fn ($query) => $query->whereKeyNot($ignoreId))
             ->where('status', ShippingRate::STATUS_ACTIVE)
+            ->when(Schema::hasColumn('shipping_rates', 'cross_border_service_id'), fn ($query) => $query
+                ->where('cross_border_service_id', $current?->cross_border_service_id)
+                ->where('cross_border_route_id', $current?->cross_border_route_id))
             ->where(function ($query) use ($rateData) {
                 foreach (['customer_type', 'route_type', 'warehouse_id'] as $field) {
                     if (empty($rateData[$field])) {

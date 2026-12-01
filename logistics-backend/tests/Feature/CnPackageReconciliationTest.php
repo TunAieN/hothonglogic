@@ -459,6 +459,7 @@ class CnPackageReconciliationTest extends TestCase
     {
         DB::table('order_items')->insert(['id' => 20, 'order_id' => 5, 'quantity' => 10, 'price_cny' => 8]);
         DB::table('taobao_purchase_order_trackings')->delete();
+        DB::table('taobao_purchase_orders')->delete(); // Preserve manual inspection for legacy orders with no purchase data.
         $resolver = app(CnPackageResolver::class);
         $first = $resolver->create(null, ['input' => $this->receipt('YT-EXPECTED')]);
         $second = $resolver->create(null, ['input' => $this->receipt('YT-CORRECT')]);
@@ -480,73 +481,44 @@ class CnPackageReconciliationTest extends TestCase
 
     public function test_verification_updates_only_links_with_audit_and_rejects_stale_or_foreign_choices(): void
     {
-        DB::table('order_items')->insert(['id' => 20, 'order_id' => 5, 'quantity' => 10, 'price_cny' => 8, 'product_name' => 'SKU A']);
-        DB::table('taobao_purchase_order_items')->insert([
-            ['taobao_purchase_order_id' => 1, 'order_item_id' => 20, 'quantity' => 6],
-            ['taobao_purchase_order_id' => 2, 'order_item_id' => 20, 'quantity' => 4],
-        ]);
-        DB::table('taobao_purchase_orders')->insert(['id' => 3, 'order_id' => 6, 'external_order_code' => 'OTHER']);
-        $resolver = app(CnPackageResolver::class);
-        $package = $resolver->create(null, ['input' => $this->receipt('YT-EXPECTED')]);
-        $resolver->confirmItems(null, ['package_id' => $package->id, 'items' => [['order_item_id' => 20, 'quantity' => 5]]]);
-        $verification = app(CnTrackingPurchaseLinkResolver::class);
-        $view = $verification->show(null, ['package_id' => $package->id]);
-        $this->assertCount(2, $view['purchases']);
-        $this->assertEquals(5, $view['inspected_items'][0]['quantity']);
-        $input = [
-            'package_id' => $package->id, 'tracking_id' => 1,
-            'expected_purchase_ids' => [1, 2], 'purchase_ids' => [1, 1], 'reason' => 'Confirmed with seller handover',
-        ];
-        $this->assertSame(['1'], $verification->update(null, ['input' => $input])['purchase_ids']);
-        $audit = AuditLog::query()->sole();
-        $this->assertSame(['2'], $audit->after_data['removed']);
-        $this->assertEquals(5, $package->packageItems()->sum('quantity'));
-        $this->assertDatabaseCount('order_trackings', 2);
-        $this->assertEquals(5, DB::table('order_tracking_items')->sum('quantity'));
-        $this->assertEquals(10, DB::table('taobao_purchase_order_items')->sum('quantity'));
-        foreach ([
-            [$input, 'người khác cập nhật'],
-            [array_replace($input, ['expected_purchase_ids' => [1], 'purchase_ids' => [3]]), 'đúng đơn VietTrung'],
-        ] as [$invalid, $message]) {
-            try {
-                $verification->update(null, ['input' => $invalid]);
-                $this->fail('Expected verification to be refused.');
-            } catch (CnPackageInputException $exception) {
-                $this->assertStringContainsString($message, $exception->getMessage());
-            }
+        $this->domesticFixture();
+        DB::table('taobao_purchase_order_trackings')->where('order_tracking_id',1)->delete();
+        $warehouse=app(CnPackageResolver::class);
+        $package=$warehouse->create(null,['input'=>$this->receipt('YT-EXPECTED')]);
+        $resolver=app(CnTrackingPurchaseLinkResolver::class);
+        $input=['package_id'=>$package->id,'tracking_id'=>1,'expected_purchase_ids'=>[],'purchase_ids'=>[1],'reason'=>'Seller manifest'];
+        $this->assertSame(['1'],$resolver->update(null,['input'=>$input])['purchase_ids']);
+        $this->assertSame(['1'],$resolver->update(null,['input'=>[...$input,'expected_purchase_ids'=>[1]]])['purchase_ids']);
+        $this->assertDatabaseCount('audit_logs',1);
+        $warehouse->confirmItems(null,['package_id'=>$package->id,'items'=>[['order_item_id'=>20,'quantity'=>1]]]);
+        foreach([
+            [$input,'người khác cập nhật'],
+            [[...$input,'expected_purchase_ids'=>[1],'purchase_ids'=>[99]],'đã kiểm item'],
+            [[...$input,'expected_purchase_ids'=>[1],'purchase_ids'=>[2]],'đã kiểm item'],
+            [[...$input,'purchase_ids'=>[1,2]],'tối đa một'],
+        ] as [$bad,$message]) {
+            try{$resolver->update(null,['input'=>$bad]);$this->fail('Invalid relink accepted');}
+            catch(CnPackageInputException $error){$this->assertStringContainsString($message,$error->getMessage());}
         }
-        $this->assertDatabaseCount('audit_logs', 1);
+        $this->assertDatabaseCount('audit_logs',1);
+        $this->assertEquals(1,$package->packageItems()->sum('quantity'));
     }
 
-    public function test_order_tracking_sync_keeps_receipt_evidence_and_accepts_tracking_without_purchase(): void
+    public function test_order_tracking_sync_keeps_receipt_evidence_and_rejects_new_tracking_without_purchase(): void
     {
-        DB::table('order_items')->insert(['id' => 20, 'order_id' => 5, 'quantity' => 10, 'price_cny' => 8]);
-        $warehouse = app(CnPackageResolver::class);
-        $package = $warehouse->create(null, ['input' => $this->receipt('YT-EXPECTED')]);
-        $warehouse->confirmItems(null, ['package_id' => $package->id, 'items' => [['order_item_id' => 20, 'quantity' => 4]]]);
-        $sync = new ReflectionMethod(OrderResolver::class, 'syncOrderTrackings');
-        $orders = app(OrderResolver::class);
-        $order = Order::query()->findOrFail(5);
-        $existing = [
-            ['id' => 1, 'tracking_number' => 'YT-EXPECTED', 'note' => 'New handover note'],
-            ['id' => 2, 'tracking_number' => 'YT-CORRECT', 'taobao_purchase_order_ids' => [1, 2]],
-        ];
-        DB::transaction(fn () => $sync->invoke($orders, $order, [
-            ...$existing,
-            ['tracking_number' => 'YT-NO-PURCHASE', 'taobao_purchase_order_ids' => []],
-        ]));
-        $newTracking = $order->orderTrackings()->where('tracking_number', 'YT-NO-PURCHASE')->firstOrFail();
-        $this->assertFalse($newTracking->taobaoPurchaseOrders()->exists());
-        $this->assertEquals(4, $package->packageItems()->sum('quantity'));
-        $this->assertEquals(4, DB::table('order_tracking_items')->where('order_tracking_id', 1)->sum('quantity'));
-        $this->assertEquals(2, DB::table('taobao_purchase_order_trackings')->where('order_tracking_id', 2)->count());
-        try {
-            DB::transaction(fn () => $sync->invoke($orders, $order, [$existing[1]]));
-            $this->fail('Expected deletion of received tracking to be refused.');
-        } catch (HttpException $exception) {
-            $this->assertStringContainsString('đã được kho tiếp nhận', $exception->getMessage());
-        }
-        $this->assertDatabaseCount('order_trackings', 3);
+        $this->domesticFixture();
+        $warehouse=app(CnPackageResolver::class);
+        $package=$warehouse->create(null,['input'=>$this->receipt('YT-EXPECTED')]);
+        $warehouse->confirmItems(null,['package_id'=>$package->id,'items'=>[['order_item_id'=>20,'quantity'=>1]]]);
+        $sync=new ReflectionMethod(OrderResolver::class,'syncOrderTrackings');$resolver=app(OrderResolver::class);$order=Order::findOrFail(5);
+        $existing=[['id'=>1,'tracking_number'=>'YT-EXPECTED','note'=>'Keep receipt'],['id'=>2,'tracking_number'=>'YT-CORRECT','taobao_purchase_order_ids'=>[2]]];
+        try{DB::transaction(fn()=>$sync->invoke($resolver,$order,[...$existing,['tracking_number'=>'YT-NO-PURCHASE','taobao_purchase_order_ids'=>[]]]));$this->fail('Missing purchase accepted');}
+        catch(CnPackageInputException $error){$this->assertStringContainsString('Chọn một đơn mua',$error->getMessage());}
+        $this->assertEquals(1,$package->packageItems()->sum('quantity'));
+        $this->assertEquals(1,DB::table('taobao_purchase_order_trackings')->where('order_tracking_id',2)->count());
+        try{DB::transaction(fn()=>$sync->invoke($resolver,$order,[$existing[1]]));$this->fail('Received tracking deleted');}
+        catch(HttpException $error){$this->assertStringContainsString('đã được kho tiếp nhận',$error->getMessage());}
+        $this->assertDatabaseCount('order_trackings',2);
     }
 
     public function test_warehouse_inspector_without_order_permissions_cannot_verify_purchase_links(): void
@@ -564,116 +536,246 @@ class CnPackageReconciliationTest extends TestCase
 
     public function test_inspection_review_finds_candidates_without_writing_links_and_respects_existing_links(): void
     {
-        DB::table('order_items')->insert(['id' => 20, 'order_id' => 5, 'quantity' => 10, 'price_cny' => 8, 'product_name' => 'SKU A']);
-        DB::table('taobao_purchase_order_trackings')->where('order_tracking_id', 1)->delete();
-        DB::table('taobao_purchase_order_items')->insert(['taobao_purchase_order_id' => 1, 'order_item_id' => 20, 'quantity' => 6]);
-        $warehouse = app(CnPackageResolver::class);
-        $review = app(CnTrackingPurchaseLinkResolver::class);
-        $first = $warehouse->create(null, ['input' => $this->receipt('YT-EXPECTED')]);
-        $second = $warehouse->create(null, ['input' => $this->receipt('YT-CORRECT')]);
-        $warehouse->confirmItems(null, ['package_id' => $second->id, 'items' => [['order_item_id' => 20, 'quantity' => 4]]]);
-        $selection = ['package_id' => $first->id, 'items' => [['order_item_id' => '20', 'quantity' => 5]]];
-        $single = $review->inspectionReview(null, $selection);
-        $this->assertSame('candidates', $single['status']);
-        $this->assertFalse($single['ambiguous']);
-        $this->assertSame([1], array_column($single['candidates'], 'id'));
-        $this->assertSame(4, $single['quantities'][0]['checked_elsewhere']);
-        $this->assertSame(6, $single['quantities'][0]['remaining']);
-        $this->assertDatabaseCount('taobao_purchase_order_trackings', 1);
-        $this->assertSame('no_items', $review->inspectionReview(null, ['package_id' => $first->id])['status']);
-        $warehouse->confirmItems(null, $selection + ['preserve_unselected' => true]);
-        $this->assertSame($single, $review->inspectionReview(null, ['package_id' => $first->id]));
-        $this->assertDatabaseCount('taobao_purchase_order_trackings', 1);
-
-        DB::table('taobao_purchase_order_items')->insert(['taobao_purchase_order_id' => 2, 'order_item_id' => 20, 'quantity' => 4]);
-        $multiple = $review->inspectionReview(null, $selection);
-        $this->assertTrue($multiple['ambiguous']);
-        $this->assertSame([1, 2], array_column($multiple['candidates'], 'id'));
-        DB::table('taobao_purchase_order_trackings')->insert(['taobao_purchase_order_id' => 2, 'order_tracking_id' => 1]);
-        $conflict = $review->inspectionReview(null, $selection);
-        $this->assertSame('conflict', $conflict['status']);
-        $this->assertSame(['2'], $conflict['purchase_ids']);
-
-        DB::table('roles')->insert(['id' => 2, 'permissions' => '["cn_packages.read","cn_packages.inspect"]']);
-        DB::table('users')->where('id', 2)->update(['role_id' => 2]);
-        $this->actingAs(User::query()->findOrFail(2));
-        $restricted = $review->inspectionReview(null, $selection);
-        $this->assertSame([], $restricted['purchase_ids']);
-        $this->assertSame([], $restricted['linked_purchases']);
-        $this->assertSame([], $restricted['candidates']);
-        $this->assertDatabaseCount('audit_logs', 0);
-        try {
-            $review->update(null, ['input' => ['package_id' => $first->id]]);
-            $this->fail('An inspector must not be able to write purchase links.');
-        } catch (HttpException $exception) {
-            $this->assertSame(403, $exception->getStatusCode());
-        }
-        $this->expectException(CnPackageInputException::class);
-        $review->inspectionReview(null, array_replace($selection, ['items' => [['order_item_id' => '99', 'quantity' => 1]]]));
+        $this->domesticFixture();DB::table('taobao_purchase_order_trackings')->where('order_tracking_id',1)->delete();
+        $package=app(CnPackageResolver::class)->create(null,['input'=>$this->receipt('YT-EXPECTED')]);
+        $resolver=app(CnTrackingPurchaseLinkResolver::class);
+        $view=$resolver->inspectionReview(null,['package_id'=>$package->id]);
+        $this->assertSame('candidates',$view['status']);$this->assertCount(2,$view['candidates']);$this->assertSame([],$view['linked_purchases']);
+        $this->assertTrue(collect($view['quantities'])->every(fn($line)=>!$line['eligible']&&$line['remaining']===0));
+        $this->assertDatabaseCount('taobao_purchase_order_trackings',1);
+        $resolver->update(null,['input'=>['package_id'=>$package->id,'tracking_id'=>1,'expected_purchase_ids'=>[],'purchase_ids'=>[1],'reason'=>'Manifest']]);
+        $view=$resolver->inspectionReview(null,['package_id'=>$package->id]);
+        $this->assertSame('linked',$view['status']);$this->assertSame([],$view['candidates']);$this->assertSame([1],array_column($view['linked_purchases'],'id'));
+        $this->assertSame([20,21],array_column($view['linked_purchases'][0]['items'],'order_item_id'));
+        DB::table('roles')->insert(['id'=>2,'permissions'=>'["cn_packages.read","cn_packages.inspect"]']);DB::table('users')->where('id',2)->update(['role_id'=>2]);$this->actingAs(User::findOrFail(2));
+        $restricted=$resolver->inspectionReview(null,['package_id'=>$package->id]);
+        $this->assertSame([],$restricted['purchase_ids']);$this->assertSame([],$restricted['linked_purchases']);$this->assertSame([],$restricted['candidates']);
+        $this->expectException(HttpException::class);$resolver->update(null,['input'=>['package_id'=>$package->id]]);
     }
 
     public function test_partial_inspection_and_add_only_verification_preserve_existing_rows(): void
     {
-        DB::table('order_items')->insert([
-            ['id' => 20, 'order_id' => 5, 'quantity' => 10, 'price_cny' => 8],
-            ['id' => 21, 'order_id' => 5, 'quantity' => 5, 'price_cny' => 6],
-            ['id' => 22, 'order_id' => 6, 'quantity' => 5, 'price_cny' => 6],
-        ]);
-        DB::table('taobao_purchase_order_items')->insert(['taobao_purchase_order_id' => 1, 'order_item_id' => 20, 'quantity' => 8]);
-        $warehouse = app(CnPackageResolver::class);
-        $package = $warehouse->create(null, ['input' => $this->receipt('YT-CORRECT')]);
-        $oldItems = [['order_item_id' => '20', 'quantity' => 4], ['order_item_id' => '21', 'quantity' => 1]];
-        $warehouse->confirmItems(null, ['package_id' => $package->id, 'items' => $oldItems]);
-        $unchangedItem = DB::table('cn_package_items')->where('order_item_id', 21)->first();
-        $unchangedTrackingItem = DB::table('order_tracking_items')->where('order_item_id', 21)->first();
-        $warehouse->confirmItems(null, [
-            'package_id' => $package->id, 'items' => [['order_item_id' => '20', 'quantity' => 5]],
-            'expected_items' => $oldItems, 'preserve_unselected' => true,
-        ]);
-        $this->assertEquals($unchangedItem, DB::table('cn_package_items')->where('order_item_id', 21)->first());
-        $this->assertEquals($unchangedTrackingItem, DB::table('order_tracking_items')->where('order_item_id', 21)->first());
-        $this->assertEquals(6, $package->packageItems()->sum('quantity'));
-        foreach ([
-            [['order_item_id' => '20', 'quantity' => 5], ['expected_items' => $oldItems], 'đã thay đổi'],
-            [['order_item_id' => '22', 'quantity' => 1], [], 'không thuộc đơn VietTrung'],
-        ] as [$item, $extra, $message]) {
-            try {
-                $warehouse->confirmItems(null, $extra + [
-                    'package_id' => $package->id, 'items' => [$item], 'preserve_unselected' => true,
-                ]);
-                $this->fail('Expected the inspection update to be refused.');
-            } catch (CnPackageInputException $exception) {
-                $this->assertStringContainsString($message, $exception->getMessage());
-            }
-        }
+        $this->domesticFixture();$warehouse=app(CnPackageResolver::class);$package=$warehouse->create(null,['input'=>$this->receipt('YT-EXPECTED')]);
+        $old=[['order_item_id'=>20,'quantity'=>1],['order_item_id'=>21,'quantity'=>1]];
+        $warehouse->confirmItems(null,['package_id'=>$package->id,'items'=>$old]);$unchanged=DB::table('cn_package_items')->where('order_item_id',21)->first();
+        $warehouse->confirmItems(null,['package_id'=>$package->id,'items'=>[['order_item_id'=>20,'quantity'=>1]],'expected_items'=>$old,'preserve_unselected'=>true]);
+        $this->assertEquals($unchanged,DB::table('cn_package_items')->where('order_item_id',21)->first());$this->assertEquals(2,$package->packageItems()->sum('quantity'));
+        try{app(CnTrackingPurchaseLinkResolver::class)->update(null,['input'=>['package_id'=>$package->id,'tracking_id'=>1,'expected_purchase_ids'=>[1],'purchase_ids'=>[1,2],'reason'=>'Exception cannot merge shops','add_only'=>true]]);$this->fail('Mixed purchase accepted');}
+        catch(CnPackageInputException $error){$this->assertStringContainsString('tối đa một',$error->getMessage());}
+        DB::table('cn_batches')->insert(['id'=>2,'warehouse_id'=>7]);DB::table('cn_batch_packages')->insert(['cn_package_id'=>$package->id,'cn_batch_id'=>2]);
+        $this->expectExceptionMessage('Package is already assigned to a batch.');$warehouse->confirmItems(null,['package_id'=>$package->id,'items'=>[['order_item_id'=>20,'quantity'=>1]]]);
+    }
 
-        $review = app(CnTrackingPurchaseLinkResolver::class);
-        $input = ['package_id' => $package->id, 'tracking_id' => 2, 'expected_purchase_ids' => [2],
-            'purchase_ids' => [1], 'reason' => 'Seller shipping manifest', 'add_only' => true];
-        try {
-            $review->update(null, ['input' => $input]);
-            $this->fail('Expected removal to be refused.');
-        } catch (CnPackageInputException $exception) {
-            $this->assertStringContainsString('Phải giữ', $exception->getMessage());
+    public function test_one_purchase_can_split_across_trackings_but_cannot_receive_the_same_sku_twice(): void
+    {
+        $this->domesticFixture();
+        DB::table('taobao_purchase_order_trackings')->where('order_tracking_id',2)->update(['taobao_purchase_order_id'=>1]);
+        $warehouse=app(CnPackageResolver::class);
+        $first=$warehouse->create(null,['input'=>$this->receipt('YT-EXPECTED')]);
+        $second=$warehouse->create(null,['input'=>$this->receipt('YT-CORRECT')]);
+        $warehouse->confirmItems(null,['package_id'=>$first->id,'items'=>[['order_item_id'=>20,'quantity'=>1]]]);
+        $view=app(CnTrackingPurchaseLinkResolver::class)->inspectionReview(null,['package_id'=>$second->id]);
+        $quantities=collect($view['quantities'])->keyBy('order_item_id');
+        $this->assertSame(0,$quantities[20]['remaining']);$this->assertSame(1,$quantities[21]['remaining']);$this->assertFalse($quantities[22]['eligible']);
+        $this->assertSame(1,\App\Models\TaobaoPurchaseOrder::findOrFail(1)->domestic_receipt_remaining);
+        foreach([20,22] as $invalid){
+            try{$warehouse->confirmItems(null,['package_id'=>$second->id,'items'=>[['order_item_id'=>$invalid,'quantity'=>1]]]);$this->fail('Invalid SKU receipt accepted');}
+            catch(CnPackageInputException){$this->assertEquals(1,DB::table('cn_package_items')->sum('quantity'));}
         }
-        DB::unprepared("CREATE TRIGGER reject_verification_audit BEFORE INSERT ON audit_logs BEGIN SELECT RAISE(ABORT, 'fixture audit failure'); END");
-        $input['purchase_ids'] = [1, 2];
-        try {
-            $review->update(null, ['input' => $input]);
-            $this->fail('Expected the verification audit to fail.');
-        } catch (QueryException) {
-            $this->assertEquals(6, $package->packageItems()->sum('quantity'));
-            $this->assertDatabaseMissing('taobao_purchase_order_trackings', ['taobao_purchase_order_id' => 1, 'order_tracking_id' => 2]);
+        $request=['package_id'=>$second->id,'items'=>[['order_item_id'=>21,'quantity'=>1]]];
+        $warehouse->confirmItems(null,$request);$warehouse->confirmItems(null,$request);
+        $this->assertDatabaseCount('cn_package_items',2);$this->assertEquals(2,DB::table('cn_package_items')->sum('quantity'));
+        $this->assertSame(0,\App\Models\TaobaoPurchaseOrder::findOrFail(1)->domestic_receipt_remaining);
+        DB::table('order_trackings')->insert(['id'=>3,'order_id'=>5,'tracking_number'=>'SPLIT-EXCESS']);
+        $this->expectExceptionMessage('Không thể thêm mã vận đơn mới');
+        app(\App\Services\Orders\DomesticTrackingPurchase::class)->validateLink(\App\Models\OrderTracking::findOrFail(3),[1]);
+    }
+
+    public function test_tracking_payload_rejects_multiple_draft_or_foreign_purchases_atomically(): void
+    {
+        $this->domesticFixture();
+        $sync=new ReflectionMethod(OrderResolver::class,'syncOrderTrackings');
+        foreach([[1,2],[1,1],[99]] as $ids){
+            try{DB::transaction(fn()=>$sync->invoke(app(OrderResolver::class),Order::findOrFail(5),[
+                ['id'=>1,'tracking_number'=>'YT-EXPECTED','taobao_purchase_order_ids'=>$ids],['id'=>2,'tracking_number'=>'YT-CORRECT']
+            ]));$this->fail('Forged tracking link accepted');}
+            catch(CnPackageInputException){$this->assertDatabaseCount('taobao_purchase_order_trackings',2);}
         }
-        DB::statement('DROP TRIGGER reject_verification_audit');
-        $this->assertSame(['1', '2'], $review->update(null, ['input' => $input])['purchase_ids']);
-        $this->assertDatabaseHas('taobao_purchase_order_trackings', ['taobao_purchase_order_id' => 1, 'order_tracking_id' => 1]);
-        $this->assertSame(['1'], AuditLog::query()->sole()->after_data['added']);
-        DB::table('cn_batches')->insert(['id' => 2, 'warehouse_id' => 7]);
-        DB::table('cn_batch_packages')->insert(['cn_package_id' => $package->id, 'cn_batch_id' => 2]);
-        $this->expectExceptionMessage('Package is already assigned to a batch.');
-        $warehouse->confirmItems(null, [
-            'package_id' => $package->id, 'items' => [['order_item_id' => 20, 'quantity' => 4]], 'preserve_unselected' => true,
+        DB::table('taobao_purchase_orders')->where('id',1)->update(['status'=>'recorded']);
+        $this->expectExceptionMessage('Đơn mua phải đã xác nhận');
+        DB::transaction(fn()=>$sync->invoke(app(OrderResolver::class),Order::findOrFail(5),[
+            ['id'=>1,'tracking_number'=>'YT-EXPECTED','taobao_purchase_order_ids'=>[1]],['id'=>2,'tracking_number'=>'YT-CORRECT']
+        ]));
+    }
+
+    public function test_missing_or_legacy_multi_link_never_auto_matches_order_purchases(): void
+    {
+        $this->domesticFixture();DB::table('taobao_purchase_order_trackings')->where('order_tracking_id',1)->delete();
+        $warehouse=app(CnPackageResolver::class);$package=$warehouse->create(null,['input'=>$this->receipt('YT-EXPECTED')]);
+        try{$warehouse->confirmItems(null,['package_id'=>$package->id,'items'=>[['order_item_id'=>20,'quantity'=>1]]]);$this->fail('Unlinked SKU received');}
+        catch(CnPackageInputException){$this->assertDatabaseCount('cn_package_items',0);}
+        DB::table('taobao_purchase_order_trackings')->insert([['taobao_purchase_order_id'=>1,'order_tracking_id'=>1],['taobao_purchase_order_id'=>2,'order_tracking_id'=>1]]);
+        $view=app(CnTrackingPurchaseLinkResolver::class)->inspectionReview(null,['package_id'=>$package->id]);
+        $this->assertSame('conflict',$view['status']);$this->assertSame([],$view['linked_purchases']);
+        $this->assertTrue(collect($view['quantities'])->every(fn($line)=>$line['remaining']===0));
+        $this->expectExceptionMessage('lịch sử đang liên kết nhiều');
+        app(CnTrackingPurchaseLinkResolver::class)->update(null,['input'=>['package_id'=>$package->id,'tracking_id'=>1,'expected_purchase_ids'=>[1,2],'purchase_ids'=>[1],'reason'=>'Cannot silently repair history']]);
+    }
+
+    public function test_link_audit_failure_rolls_back_without_touching_inspections(): void
+    {
+        $this->domesticFixture();DB::table('taobao_purchase_order_trackings')->where('order_tracking_id',1)->delete();
+        $package=app(CnPackageResolver::class)->create(null,['input'=>$this->receipt('YT-EXPECTED')]);
+        DB::unprepared("CREATE TRIGGER reject_link_audit BEFORE INSERT ON audit_logs BEGIN SELECT RAISE(ABORT, 'fixture audit failure'); END");
+        try{app(CnTrackingPurchaseLinkResolver::class)->update(null,['input'=>['package_id'=>$package->id,'tracking_id'=>1,'expected_purchase_ids'=>[],'purchase_ids'=>[1],'reason'=>'Manifest']]);$this->fail('Audit failure ignored');}
+        catch(QueryException){$this->assertDatabaseMissing('taobao_purchase_order_trackings',['order_tracking_id'=>1]);$this->assertDatabaseCount('cn_package_items',0);}
+    }
+
+    public function test_stale_tracking_purchase_changes_cannot_overwrite_another_operator(): void
+    {
+        $this->domesticFixture();
+        $sync=new ReflectionMethod(OrderResolver::class,'syncOrderTrackings');$order=Order::findOrFail(5);
+        DB::table('taobao_purchase_order_items')->insert(['taobao_purchase_order_id'=>2,'order_item_id'=>20,'quantity'=>1]);
+        $changed=[['id'=>1,'tracking_number'=>'YT-EXPECTED','taobao_purchase_order_ids'=>[2],'expected_taobao_purchase_order_ids'=>[1]],['id'=>2,'tracking_number'=>'YT-CORRECT']];
+        DB::transaction(fn()=>$sync->invoke(app(OrderResolver::class),$order,$changed));
+        $this->assertEquals([2],DB::table('taobao_purchase_order_trackings')->where('order_tracking_id',1)->pluck('taobao_purchase_order_id')->all());
+        try{DB::transaction(fn()=>$sync->invoke(app(OrderResolver::class),$order,$changed));$this->fail('Stale expected link accepted');}
+        catch(CnPackageInputException $error){$this->assertStringContainsString('đã thay đổi',$error->getMessage());}
+        $this->assertDatabaseCount('taobao_purchase_order_trackings',2);
+    }
+    public function test_purchase_three_sku_accepts_one_or_three_tracking_without_declaring_items(): void
+    {
+        $this->quotaFixture([1, 1, 1]);
+        $this->syncQuota([['tracking_number'=>'QUOTA-1','taobao_purchase_order_ids'=>[1]]]);
+        $this->assertDatabaseCount('order_trackings',1);
+        $this->assertDatabaseCount('order_tracking_items',0);
+        $this->assertDatabaseCount('cn_packages',0);
+        $this->syncQuota([...$this->quotaRows(),['tracking_number'=>'QUOTA-2','taobao_purchase_order_ids'=>[1]],['tracking_number'=>'QUOTA-3','taobao_purchase_order_ids'=>[1]]]);
+        $this->assertDatabaseCount('order_trackings',3);
+        $this->assertDatabaseCount('taobao_purchase_order_trackings',3);
+        $this->assertSame(['sku_count'=>3,'tracking_count'=>3,'remaining'=>0,'over_limit'=>false],\App\Models\TaobaoPurchaseOrder::findOrFail(1)->domestic_tracking_quota);
+        try{$this->syncQuota([...$this->quotaRows(),['tracking_number'=>'QUOTA-4','taobao_purchase_order_ids'=>[1]]]);$this->fail('Fourth tracking accepted');}
+        catch(CnPackageInputException $error){$this->assertStringContainsString('có 3 sản phẩm',$error->getMessage());}
+        $this->assertDatabaseCount('order_trackings',3);
+    }
+
+    public function test_tracking_batch_counts_existing_omitted_rows_and_rolls_back_the_entire_request(): void
+    {
+        $this->quotaFixture([1,1,1]);
+        $this->syncQuota([['tracking_number'=>'QUOTA-1','taobao_purchase_order_ids'=>[1]],['tracking_number'=>'QUOTA-2','taobao_purchase_order_ids'=>[1]]]);
+        foreach ([true,false] as $includeExisting) {
+            try{$this->syncQuota([...($includeExisting?$this->quotaRows():[]),['tracking_number'=>'QUOTA-3','taobao_purchase_order_ids'=>[1]],['tracking_number'=>'QUOTA-4','taobao_purchase_order_ids'=>[1]]]);$this->fail('Bulk over-limit accepted');}
+            catch(CnPackageInputException){$this->assertDatabaseCount('order_trackings',2);$this->assertDatabaseCount('taobao_purchase_order_trackings',2);}
+        }
+    }
+
+    public function test_tracking_limits_are_per_purchase_and_count_lines_instead_of_units(): void
+    {
+        $this->quotaFixture([3,2]);
+        $this->syncQuota([['tracking_number'=>'SHOP-A-1','taobao_purchase_order_ids'=>[1]],['tracking_number'=>'SHOP-A-2','taobao_purchase_order_ids'=>[1]]]);
+        try{$this->syncQuota([...$this->quotaRows(),['tracking_number'=>'SHOP-A-3','taobao_purchase_order_ids'=>[1]]]);$this->fail('Other shop quota borrowed');}
+        catch(CnPackageInputException){$this->assertDatabaseCount('order_trackings',2);}
+        $this->syncQuota([...$this->quotaRows(),['tracking_number'=>'SHOP-B-1','taobao_purchase_order_ids'=>[2]]]);
+        $this->assertDatabaseCount('order_trackings',3);
+        $this->assertEquals(1,\App\Models\TaobaoPurchaseOrder::findOrFail(2)->domestic_tracking_quota['sku_count']);
+    }
+
+    public function test_one_sku_with_five_units_still_has_one_tracking_slot(): void
+    {
+        $this->quotaFixture([5]);
+        $this->syncQuota([['tracking_number'=>'FIVE-1','taobao_purchase_order_ids'=>[1]]]);
+        $this->expectExceptionMessage('có 1 sản phẩm');
+        $this->syncQuota([...$this->quotaRows(),['tracking_number'=>'FIVE-2','taobao_purchase_order_ids'=>[1]]]);
+    }
+
+    public function test_full_warehouse_receipt_blocks_new_tracking_but_preserves_predeclared_tracking(): void
+    {
+        $this->quotaFixture([1,1,1]);
+        $this->syncQuota([['tracking_number'=>'FULL-1','taobao_purchase_order_ids'=>[1]],['tracking_number'=>'FULL-2','taobao_purchase_order_ids'=>[1]]]);
+        $warehouse=app(CnPackageResolver::class);$package=$warehouse->create(null,['input'=>$this->receipt('FULL-1')]);
+        $warehouse->confirmItems(null,['package_id'=>$package->id,'items'=>array_map(fn($id)=>['order_item_id'=>$id,'quantity'=>1],[20,21,22])]);
+        $this->assertDatabaseCount('cn_package_items',3);
+        $this->syncQuota($this->quotaRows());
+        try{$this->syncQuota([...$this->quotaRows(),['tracking_number'=>'FULL-3','taobao_purchase_order_ids'=>[1]]]);$this->fail('Fully received purchase accepted new tracking');}
+        catch(CnPackageInputException $error){$this->assertStringContainsString('nhận đủ',$error->getMessage());}
+        $this->assertDatabaseCount('order_trackings',2);$this->assertDatabaseCount('cn_package_items',3);
+    }
+
+    public function test_warehouse_can_split_three_sku_across_two_predeclared_tracking_and_reject_duplicate_receipt(): void
+    {
+        $this->quotaFixture([1,1,1]);
+        $this->syncQuota([['tracking_number'=>'SPLIT-Q1','taobao_purchase_order_ids'=>[1]],['tracking_number'=>'SPLIT-Q2','taobao_purchase_order_ids'=>[1]]]);
+        $warehouse=app(CnPackageResolver::class);$first=$warehouse->create(null,['input'=>$this->receipt('SPLIT-Q1')]);$second=$warehouse->create(null,['input'=>$this->receipt('SPLIT-Q2')]);
+        $warehouse->confirmItems(null,['package_id'=>$first->id,'items'=>[['order_item_id'=>20,'quantity'=>1],['order_item_id'=>21,'quantity'=>1]]]);
+        try{$warehouse->confirmItems(null,['package_id'=>$second->id,'items'=>[['order_item_id'=>20,'quantity'=>1]]]);$this->fail('Duplicate received');}
+        catch(CnPackageInputException){$this->assertDatabaseCount('cn_package_items',2);}
+        $request=['package_id'=>$second->id,'items'=>[['order_item_id'=>22,'quantity'=>1]]];
+        $warehouse->confirmItems(null,$request);$warehouse->confirmItems(null,$request);
+        $this->assertDatabaseCount('cn_package_items',3);$this->assertEquals(3,DB::table('cn_package_items')->sum('quantity'));
+    }
+
+    public function test_warehouse_verification_cannot_bypass_tracking_quota(): void
+    {
+        $this->quotaFixture([5]);
+        $this->syncQuota([['tracking_number'=>'LIMIT-1','taobao_purchase_order_ids'=>[1]]]);
+        $other=\App\Models\OrderTracking::create(['order_id'=>5,'tracking_number'=>'LEGACY-UNLINKED','status'=>'pending']);
+        $package=app(CnPackageResolver::class)->create(null,['input'=>$this->receipt('LEGACY-UNLINKED')]);
+        try{app(CnTrackingPurchaseLinkResolver::class)->update(null,['input'=>['package_id'=>$package->id,'tracking_id'=>$other->id,'purchase_ids'=>[1],'expected_purchase_ids'=>[],'reason'=>'Cannot bypass quota']]);$this->fail('Verification bypassed quota');}
+        catch(CnPackageInputException){$this->assertDatabaseCount('taobao_purchase_order_trackings',1);$this->assertDatabaseCount('cn_package_items',0);}
+    }
+
+    public function test_existing_over_limit_links_are_not_deleted_or_silently_reassigned(): void
+    {
+        $this->quotaFixture([5]);
+        foreach(['OLD-1','OLD-2'] as $number){$tracking=\App\Models\OrderTracking::create(['order_id'=>5,'tracking_number'=>$number,'status'=>'received']);$tracking->taobaoPurchaseOrders()->attach(1);}
+        $this->syncQuota($this->quotaRows());
+        $this->assertTrue(\App\Models\TaobaoPurchaseOrder::findOrFail(1)->domestic_tracking_quota['over_limit']);
+        $this->expectException(CnPackageInputException::class);
+        $this->syncQuota([...$this->quotaRows(),['tracking_number'=>'OLD-3','taobao_purchase_order_ids'=>[1]]]);
+    }
+
+    public function test_retry_tracking_bulk_request_does_not_duplicate_rows_or_links(): void
+    {
+        $this->quotaFixture([1,1,1]);$request=[['tracking_number'=>'RETRY-1','taobao_purchase_order_ids'=>[1]]];
+        $this->syncQuota($request);$this->syncQuota($this->quotaRows());
+        try{$this->syncQuota($request);$this->fail('Old create request accepted again');}catch(HttpException){}
+        $this->assertDatabaseCount('order_trackings',1);$this->assertDatabaseCount('taobao_purchase_order_trackings',1);
+        $this->assertDatabaseCount('cn_packages',0);$this->assertDatabaseCount('order_tracking_items',0);
+    }
+
+    private function quotaFixture(array $quantities): void
+    {
+        $this->domesticFixture();DB::table('taobao_purchase_order_trackings')->delete();DB::table('order_trackings')->delete();
+        DB::table('taobao_purchase_order_items')->where('taobao_purchase_order_id',1)->delete();
+        foreach($quantities as $i=>$quantity){DB::table('order_items')->where('id',20+$i)->update(['quantity'=>$quantity]);DB::table('taobao_purchase_order_items')->insert(['taobao_purchase_order_id'=>1,'order_item_id'=>20+$i,'quantity'=>$quantity]);}
+    }
+
+    private function quotaRows(): array
+    {
+        return \App\Models\OrderTracking::where('order_id',5)->orderBy('id')->get()->map(fn($t)=>['id'=>$t->id,'tracking_number'=>$t->tracking_number])->all();
+    }
+
+    private function syncQuota(array $payload): void
+    {
+        DB::transaction(function()use($payload){$order=Order::whereKey(5)->lockForUpdate()->firstOrFail();(new ReflectionMethod(OrderResolver::class,'syncOrderTrackings'))->invoke(app(OrderResolver::class),$order,$payload);});
+    }
+
+    private function domesticFixture(): void
+    {
+        DB::table('taobao_purchase_order_trackings')->delete();
+        DB::table('taobao_purchase_orders')->update(['status'=>'confirmed']);
+        DB::table('order_items')->insert([
+            ['id'=>20,'order_id'=>5,'quantity'=>1,'price_cny'=>8,'product_name'=>'SKU A'],
+            ['id'=>21,'order_id'=>5,'quantity'=>1,'price_cny'=>6,'product_name'=>'SKU B'],
+            ['id'=>22,'order_id'=>5,'quantity'=>1,'price_cny'=>4,'product_name'=>'SKU C'],
+        ]);
+        DB::table('taobao_purchase_order_items')->insert([
+            ['taobao_purchase_order_id'=>1,'order_item_id'=>20,'quantity'=>1],
+            ['taobao_purchase_order_id'=>1,'order_item_id'=>21,'quantity'=>1],
+            ['taobao_purchase_order_id'=>2,'order_item_id'=>22,'quantity'=>1],
+        ]);
+        DB::table('taobao_purchase_order_trackings')->insert([
+            ['taobao_purchase_order_id'=>1,'order_tracking_id'=>1],['taobao_purchase_order_id'=>2,'order_tracking_id'=>2],
         ]);
     }
 

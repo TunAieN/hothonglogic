@@ -26,6 +26,9 @@ const text = (value, max = 4000) => String(value ?? "").trim().slice(0, max);
 const nullablePrice = (value) => value === "" || value == null || !Number.isFinite(Number(value)) ? null : Math.max(0, Number(value));
 const attributes = (value) => Object.fromEntries(Object.entries(value || {}).filter(([key, entry]) => text(key, 100) && text(entry, 255)).map(([key, entry]) => [text(key, 100), text(entry, 255)]).sort(([left], [right]) => left.localeCompare(right)));
 
+const normalizeShopSource = (source) => source && typeof source === "object" && !Array.isArray(source)
+  ? Object.fromEntries(["platform","product_id","product_url","source_url","shop_id","shop_url","shop_url_original","shop_name","shop_id_observed","seller_id","collected_at","collection_source","verification_status"].filter((key) => source[key] != null).map((key) => [key,text(source[key], key.includes("url") ? 4000 : 255)])) : null;
+
 const normalizeItem = (input, existing = null, touch = true) => ({
   local_item_id: text(existing?.local_item_id || input.local_item_id || id(), 100),
   product_url: text(input.product_url, 4000),
@@ -42,6 +45,8 @@ const normalizeItem = (input, existing = null, touch = true) => ({
   product_note: text(input.product_note, 2000) || null,
   seller: text(input.seller, 255) || null,
   shop_name: text(input.shop_name, 255) || null,
+  ...(normalizeShopSource(input.shop_source) ? {shop_source: normalizeShopSource(input.shop_source)} : {}),
+  ...(text(input.seller_url, 4000) ? { seller_url: text(input.seller_url, 4000) } : {}),
   sku_required: input.sku_required === true,
   created_at: existing?.created_at || input.created_at || now(),
   updated_at: touch ? now() : (input.updated_at || existing?.updated_at || now()),
@@ -199,13 +204,25 @@ const snapshotSignature = (items, requestNote) => JSON.stringify({
   items: items.map((item) => [item.local_item_id, item.revision ?? item.updated_at, item.quantity]),
 });
 
+const checkoutWithoutCrossBorder = (checkout) => {
+  if (!checkout) return null;
+  const copy = { ...checkout };
+  delete copy.cross_border_service_id;
+  delete copy.cross_border_route_id;
+  return copy;
+};
+
 export const getOrCreateSubmission = (customerId, items, requestNote, checkout) => {
   const key = customerKey(customerId, SUBMISSION_PREFIX);
   const signature = JSON.stringify([snapshotSignature(items, requestNote), checkout ?? null]);
   try {
     const existing = JSON.parse(localStorage.getItem(key) || "null");
     if (existing?.signature === signature && existing?.idempotency_key) return existing;
-    const submission = { idempotency_key: id(), signature, created_at: now() };
+    let previous;
+    try { previous = JSON.parse(existing?.signature || "null"); } catch { previous = null; }
+    const sameCheckout = Array.isArray(previous) && previous[0] === snapshotSignature(items, requestNote)
+      && JSON.stringify(checkoutWithoutCrossBorder(previous[1])) === JSON.stringify(checkoutWithoutCrossBorder(checkout));
+    const submission = { idempotency_key: (sameCheckout && existing.idempotency_key) || id(), signature, created_at: now() };
     localStorage.setItem(key, JSON.stringify(submission));
     return submission;
   } catch (error) { throw new CustomerCartStorageError("SUBMISSION_STORAGE_FAILED", "Không thể tạo khóa gửi yêu cầu an toàn trên trình duyệt.", error); }

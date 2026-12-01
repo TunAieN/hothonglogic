@@ -11,6 +11,7 @@ export type BatchViewModel = {
   receivingWarehouseId?: string;
   status: CnBatchStatus;
   shippingType: BatchShippingType;
+  crossBorder?: { route?: string; partner?: string; creator?: string; packingBy?: string; handoverBy?: string };
   totalPackages: number;
   totalWeight: number;
   totalVolume: number;
@@ -120,5 +121,11 @@ export type BatchPackageRow = {
 export type BatchApiRecord = CnBatch & {
   destination_warehouse_id?: string | null;
   destination_warehouse?: { id: string; name: string } | null;
+  cross_border_service_id?: string | null;
+  cross_border_route?: { name: string } | null;
+  logistics_partner?: { name: string } | null;
+  created_by?: string | null;
+  partner_confirmed_by?: string | null;
+  handed_over_by?: string | null;
 };
 export type BatchUpdateInput = CnBatchUpdateInput;
