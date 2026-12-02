@@ -4,7 +4,9 @@ namespace Tests\Feature;
 
 use App\Models\ShippingRate;
 use App\Services\Shipping\ShippingRateService;
+use Database\Seeders\CrossBorderFoundationSeeder;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class ShippingRateServiceTest extends TestCase
@@ -13,7 +15,12 @@ class ShippingRateServiceTest extends TestCase
 
     public function test_updating_rate_with_multiple_valid_details_preserves_each_price(): void
     {
+        DB::table('cn_warehouses')->updateOrInsert(['code' => 'QC'], ['name' => 'Quang Chau', 'status' => 'active']);
+        DB::table('vn_warehouses')->updateOrInsert(['code' => 'VN'], ['name' => 'Ha Noi', 'status' => 'active']);
+        $this->seed(CrossBorderFoundationSeeder::class);
         $rate = ShippingRate::query()->create([
+            'cross_border_service_id' => DB::table('cross_border_services')->where('code', 'normal')->value('id'),
+            'cross_border_route_id' => DB::table('cross_border_routes')->where('code', 'QC-HN-01')->value('id'),
             'name' => 'Bảng giá regression test',
             'valid_from' => '2026-02-02',
             'valid_to' => '2027-02-02',

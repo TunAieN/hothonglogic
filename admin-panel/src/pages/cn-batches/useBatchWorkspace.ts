@@ -11,6 +11,8 @@ const query = `query CnBatchWorkspace($id: ID!) {
   cnBatch(id: $id) {
     id batch_code warehouse_id status shipping_type created_at note departed_at expected_arrival_at arrived_at
     total_packages total_weight transport_container_count actual_batch_weight handed_over_at carrier_name transport_code dispatch_note
+    packaging_type package_material_weight actual_length actual_width actual_height actual_volume
+    route_name vehicle_plate driver_name driver_phone partner_confirmed_at
     destination_warehouse_id destination_warehouse_name destination_warehouse { id name }
     cross_border_service_id cross_border_route { name } logistics_partner { name } created_by partner_confirmed_by handed_over_by
     warehouse { id name }

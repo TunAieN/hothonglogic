@@ -11,6 +11,34 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware(['auth:api', 'throttle:60,1'])->group(function () {
+    Route::prefix('support-cases')->controller(\App\Http\Controllers\SupportCaseController::class)->group(function () {
+        Route::get('/', 'index');
+        Route::get('options', 'options');
+        Route::get('{case}', 'show')->whereNumber('case');
+        Route::get('{case}/attachments/{attachment}', 'download')->whereNumber(['case', 'attachment']);
+        Route::middleware('business.writes')->group(function () {
+            Route::post('/', 'store');
+            Route::post('warehouse', 'warehouse');
+            Route::post('notifications/{notification}/read', 'readNotification')->whereNumber('notification');
+            Route::post('{case}/sync-source', 'syncSource')->whereNumber('case');
+            Route::post('{case}/update', 'update')->whereNumber('case');
+            Route::post('{case}/messages', 'message')->whereNumber('case');
+            Route::post('{case}/attachments', 'upload')->whereNumber('case');
+            Route::post('{case}/cancel-order', 'cancel')->whereNumber('case');
+            Route::post('{case}/refunds', 'refund')->whereNumber('case');
+            Route::post('{case}/refunds/{refund}', 'refundAction')->whereNumber(['case', 'refund']);
+        });
+    });
+    Route::prefix('shipping-rate-workspace')->controller(\App\Http\Controllers\ShippingRateWorkspaceController::class)->group(function () {
+        Route::get('/', 'index');
+        Route::post('quote', 'quote');
+        Route::get('commercial-readiness', 'commercialReadiness');
+        Route::post('preview-draft', 'previewDraft');
+        Route::post('preview-catalogue', 'previewCatalogue');
+        Route::post('save-catalogue', 'saveCatalogue')->middleware('business.writes');
+        Route::post('save', 'save')->middleware('business.writes');
+        Route::post('deactivate', 'deactivate')->middleware('business.writes');
+    });
     Route::get('cn-batches/{batch}/partner-cost', [PartnerBatchCostController::class, 'show'])->whereNumber('batch');
     Route::post('cn-batches/{batch}/partner-cost/confirm', [PartnerBatchCostController::class, 'confirm'])->whereNumber('batch')->middleware('business.writes');
     Route::get('orders/{order}/cross-border', [CrossBorderOrderController::class, 'show'])->whereNumber('order');

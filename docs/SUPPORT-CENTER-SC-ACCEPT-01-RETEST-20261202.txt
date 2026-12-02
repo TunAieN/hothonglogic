@@ -1,0 +1,216 @@
+SC-ACCEPT-01 — SỬA LỖI VÀ NGHIỆM THU LẠI — 02/12/2026
+
+CẬP NHẬT TIẾP THEO: SC-REG-02 đã được xử lý; candidate52 đạt nghiệm thu mã nguồn,
+tổng thể vẫn NO-GO do điều kiện vận hành. Xem SUPPORT-CENTER-SC-REG-02-RETEST-20261202.txt.
+Phần dưới giữ kết quả tại thời điểm bàn giao SC-ACCEPT-01, trước khi sửa SC-REG-02.
+
+KẾT LUẬN
+SC-ACCEPT-01 đã được sửa và đạt nghiệm thu trên MySQL QA 127.0.0.1:3311 /
+logistics_system_test, cả working tree hiện tại và source candidate đã tách.
+Kết luận triển khai tổng thể vẫn NO-GO: còn lỗi hồi quy SePay cạnh tranh, cần duyệt
+baseline/release, backup mới có restore thử, deployment operator và ma trận quyền.
+Không có migration mới cho bản sửa. Không kích hoạt hoặc ghi DB 3310.
+
+1. NGUYÊN NHÂN GỐC
+CancellationEligibility cũ chấp nhận các khoản thu đã được hoàn/khấu trừ đối soát đủ.
+Execution lại dùng PaymentVoucherService.cancel cho waiting_payment/partial_paid,
+trong khi service này cố ý chặn mọi giao dịch confirmed. Phiếu paid bị bỏ qua, dẫn
+đến hai đường xử lý khác nhau. Eligibility cũng chưa loại hết intent/giao dịch chờ,
+chưa kiểm lại đầy đủ bằng chứng/khách/đơn/người duyệt của khoản hoàn được tính bao phủ.
+
+recalculateVoucherStatus trước đây luôn suy trạng thái phiếu từ confirmed receipts;
+nếu dùng sau hủy có thể mở lại nghĩa vụ. syncOrderDepositSnapshot dùng trạng thái
+phiếu để đặt đơn thành deposited/awaiting_deposit, vì vậy phải ngăn nguồn thanh toán
+và tính lại phiếu đã đóng, thay vì chỉ đổi status của order.
+
+2. THIẾT KẾ ĐÃ TRIỂN KHAI
+Đường xử lý chuyên biệt nằm trong SupportCaseService.cancelOrder, không gọi deleteOrder
+và không nới guard của PaymentVoucherService.cancel. Cần quyền đúng loại hồ sơ và approve,
+hồ sơ cancel/pending_approval, version mới nhất, kết quả có nội dung và cả hai write flags.
+
+Trong một transaction: khóa Customer → Order → SupportCase → các voucher/transactions
+theo id, rồi gọi lại CÙNG CancellationEligibility dùng khi hiển thị. Không sử dụng
+kết quả eligibility cũ từ client. Refund propose/advance cũng lấy Customer/Order lock
+trước hồ sơ và nguồn thu, đồng bộ với wallet/SePay/deposit confirmation.
+
+Chỉ quyết toán trực tiếp phiếu deposit. Chặn loại phiếu khác, kiện/giao nhận/ủy quyền
+thu tiền, giao dịch chờ, intent pending kể cả hết hạn chưa được xử lý và webhook liên
+quan đang received/processing/retryable_failed/reconciliation_needed. Giữ chặn hoạt động
+mua hàng, kiện, vận đơn và trạng thái đơn không thuộc giai đoạn cho phép.
+
+Khoản thu phải khớp paid_amount và được bao phủ chính xác bởi hoàn + khấu trừ đã
+reconciled. Kiểm khách/đơn của hồ sơ gốc, nguồn thu, basis/receipt đúng hồ sơ, chứng từ
+nội bộ, hạn mức thẩm định, đầy đủ người kiểm/duyệt/thực hiện/đối soát và tách người.
+Không dùng khoản thu ví/đã đi vào ledger để giả thành hoàn ngân hàng.
+Module không tự xác thực giao dịch ngân hàng: căn cứ và chứng từ vẫn phải được con
+người có trách nhiệm kiểm tra theo quy trình phê duyệt.
+
+Sau khi đạt mọi điều kiện, đóng các phiếu deposit bằng status=cancelled, cancelled_at,
+cancelled_by, lý do có mã hồ sơ. Giữ nguyên total_amount, paid_amount, mọi giao dịch
+confirmed, hóa đơn, khoản hoàn và policy snapshot. Phiếu đã thanh toán đủ cũng được
+đóng nghĩa vụ; không còn quy tắc giữ status=paid của bản bàn giao cũ.
+
+Order được cập nhật qua service kiểm soát này: status/deposit_status=cancelled,
+deposit_remaining_amount_vnd=0; deposit_paid_amount_vnd vẫn phản ánh gross đã thu.
+Giữ các thông tin đặt cọc lịch sử, thời điểm/người xác nhận và policy snapshot.
+Accessor remaining_amount của phiếu cọc đã hủy trả 0, không tạo khoản phải thu giả.
+Không giảm paid_amount hoặc sửa trạng thái giao dịch thu để đạt kết quả đó.
+
+Tính lại phiếu cọc đã hủy bị chặn dưới row lock; các đường xác nhận cọc, thanh toán
+exact/SePay, ví hiện có từ chối order/voucher đã hủy. Refund mới trên order đã hủy
+bị chặn; không tạo khoản hoàn mới hoặc ghi ví trong thao tác hủy. Version/status hồ
+sơ bảo đảm lần hủy thứ hai bị từ chối, chỉ có một order_cancelled action.
+
+Audit deposit_obligations_settled nội bộ ghi trước/sau phiếu và snapshot order,
+transaction_ids, refund_ids; order_cancelled ghi kết quả công khai. AuditLog liên kết
+case action. Chứng từ gốc luôn truy xuất được qua các liên kết này.
+
+3. FILE ĐÃ THAY ĐỔI TRONG LẦN SỬA
+logistics-backend/app/Services/Support/CancellationEligibility.php
+logistics-backend/app/Services/Support/SupportCaseService.php
+logistics-backend/app/Services/Support/CaseRefundService.php
+logistics-backend/app/Models/PaymentVoucher.php (remaining_amount cho deposit đã hủy)
+logistics-backend/app/Services/Payments/PaymentVoucherService.php
+  CHỈ recalculateVoucherStatus thuộc bản sửa; các hunk manual-bank/SePay có sẵn không
+  được coi là phần của task và không đưa vào patch release Support Center.
+logistics-backend/tests/Feature/SupportCenterTest.php (paid deposit sau quyết toán)
+logistics-backend/tests/Feature/SupportCancellationTest.php (mới)
+logistics-backend/tests/Feature/SupportCancellationConcurrencyTest.php (mới)
+ops/support-center/{build-release.py,verify-release.py} (đóng gói/kiểm tra, không DB)
+Các tài liệu acceptance/checkpoint/handover/runbook và manifest/release guide.
+Không thay đổi UI, service SePay, ledger, COD, trả sau hoặc service kho để sửa lỗi.
+Working tree của các task khác được giữ lại; không reset/clean/stash/commit/push/merge.
+
+4. KỊCH BẢN TRƯỚC/SAU
+100000 VND cọc, đã thu50000, đã hoàn/đối soát50000:
+Trước: eligibility=true nhưng cancel-order trả422, order=awaiting_deposit,
+voucher=partial_paid, còn khoản phải thu50000 được xem như còn hiệu lực.
+Sau: cancel-order trả200, case resolved, order cancelled, deposit snapshot cancelled,
+voucher cancelled có lý do/mã hồ sơ; remaining collectible=0. Gross paid vẫn50000,
+receipt confirmed50000 và refund reconciled50000 không đổi; không sinh refund lần nữa.
+Một request lặp bị409; late payment/recalculation không mở lại order/phiếu.
+
+5. KẾT QUẢ NHÓM A — THÀNH CÔNG
+A1 Chưa mua/chưa thu: PASS, gồm phiếu waiting_payment.
+A2 Partial-paid50000/100000, hoàn/đối soát đủ50000: PASS.
+A3 Paid100000, hoàn/đối soát toàn bộ100000: PASS, hóa đơn gốc giữ nguyên.
+A4 Thu50000, hoàn40000 + khấu trừ được duyệt10000: PASS.
+Mỗi ca đối chiếu bất biến tiền/receipt/refund/ledger/invoice/policy snapshot và audit.
+
+6. KẾT QUẢ NHÓM B — TỪ CHỐI
+B1 Không hoàn; B2 hoàn một phần; B3 proposed/approved; B4 executed chưa reconciled:
+PASS, eligibility=false và execution422, dữ liệu tài chính không đổi.
+B5 Receipt attachment thuộc hồ sơ khác: PASS.
+B6 Hồ sơ hoàn sai khách/sai order: PASS; source funding API cũ cũng có test từ chối.
+B7 Purchasing, purchase record, CN package hoặc order tracking: PASS.
+B8 Thiếu approve:403; financial flag tắt:423; không đóng phiếu.
+B9 Bốn ca hai tiến trình MySQL thật: double cancel, cancel/refund, cancel/late payment,
+cancel/recalculate: PASS. Parent giữ khóa nguồn đến khi hai worker sẵn sàng để buộc
+kiểm tình huống cạnh tranh. Chỉ một hủy, một khoản hoàn nguồn; không mở lại phiếu.
+Với recalculate, nó có thể xong trước cancel hoặc bị chặn sau cancel; kết quả cuối
+đều cancelled và receipt giữ nguyên. Không yêu cầu mọi writer đều phải thất bại.
+Ca bổ sung intent/giao dịch pending, khấu trừ thiếu approval, nguồn ví: PASS từ chối.
+
+7. KẾT QUẢ NHÓM C — HỒI QUY TÀI CHÍNH
+C1 Hủy phiếu chưa thu thông thường: PASS.
+C2 Ordinary cancel vẫn từ chối phiếu confirmed, kể cả sau hoàn: PASS.
+C3 CustomerFinanceSepay25 và dashboard đối soát6: PASS. Bộ race SePay riêng:
+  2 PASS, 1 FAIL lặp lại; KHÔNG coi toàn bộ hồi quy tài chính đạt.
+C4 Ví, late bank sau ví, chính xác số tiền/idempotency: PASS trong CustomerFinanceSepay
+  và GHN COD QA. Hủy không ghi customer_balance_ledgers.
+C5 GHN COD QA3, VipCodMysqlConcurrency1: PASS. Thêm test MySQL postpaid thực sự đi qua
+  setPolicy → request → approve → chặn Support cancel → revoke ở service nguồn: PASS.
+  Không ghi nhận approved COD/postpaid thành tiền đã thu.
+C6 Deposit policy activation1, payment voucher amounts26 và cọc SePay: PASS.
+C7 Support source TQ/VN và VietnamWarehousePartialReceipt5, CrossBorderFoundation4: PASS.
+C8 FinancialRevenueReport29 (bao gồm data providers): PASS. Gross cash đã nhận còn
+  nguyên; phiếu cancelled ra khỏi cohort active/công nợ; invoice/transaction giữ nguyên.
+  Doanh số active giảm là thay đổi đúng, không phải mất lịch sử tiền thu.
+  Báo cáo gross cash hiện có KHÔNG tự thành báo cáo dòng tiền ròng sau hoàn thủ công;
+  tổng hoàn/khấu trừ đối chiếu từ refund_requests và hồ sơ, không đổi ngầm KPI khác.
+C9 Phân tách người duyệt/thực hiện/đối soát và giới hạn liên hồ sơ: PASS.
+C10 So sánh nguyên bản rows payment_transactions/refund_requests/ledger/invoices/
+  invoice_items/order_deposit_policy_snapshots trước-sau hủy: PASS; chỉ thay nghĩa vụ,
+  trạng thái/snapshot được nêu, audit và notifications.
+
+Kết quả chạy cuối các nhóm MySQL được chọn: 178 PASS / 2264 assertions.
+Trong đó SupportCenter + SupportCancellation: 53 test, có chồng lặp; không cộng lại.
+Candidate đã tách: 53 PASS / 688 assertions. Không cộng số assertion với working tree.
+Admin/Customer build từ candidate đều PASS; Customer còn cảnh báo bundle >500KB.
+Pint các file thay đổi và git diff --check đạt. UI không đổi trong task; không tuyên bố
+đã chạy lại browser/UAT mọi thiết bị. Bằng chứng UI của nghiệm thu trước còn tham chiếu.
+
+GIỚI HẠN VÀ CÁC LỖI KHÔNG ĐƯỢC CHE BỎ
+Lượt mở rộng đầu đã gọi các bộ legacy tự đổi database.default sang SQLite :memory:
+(ChinaPurchaseShipping, PaymentCollectionWorkflow, PurchaseShopVerification,
+PurchaseCheckout, VietnamReceiptWarehouseCorrection). PurchaseCheckout có7 lỗi fixture
+thiếu order_items.shop_id; một số bộ khác pass nhưng KHÔNG được dùng làm bằng chứng
+MySQL QA. Đây là sai sót chọn bộ test so với ràng buộc môi trường của task. Sau phát
+hiện đã không chạy lại các bộ này và không sửa luồng ngoài phạm vi để làm test xanh.
+Không có kết nối/ghi3310 từ những bộ này. Hai CustomerFinanceConcurrency test phụ thuộc
+pcntl/Linux bị skip ở lượt mở rộng, không được coi đã đạt trên Windows.
+
+RỦI RO SC-REG-02: SepayVoucherMysqlConcurrencyTest::
+test_two_distinct_bank_transfers_for_one_intent_record_one_payment lỗi lặp lại:
+MySQL1213 deadlock tại SepayWebhookService.receive khi insert sepay_webhook_events,
+worker exit255, test không đạt. Hai race còn lại của lớp này đạt. Stack lỗi nằm ở
+bước ingest webhook, không đi qua đường hủy vừa sửa. Không sửa SePay trong task này.
+Thử đối chiếu chính test mới đó trên candidate baseline đã loại hunk SePay cũng FAIL,
+nhưng khác biểu hiện (voucher còn waiting_payment). Vì vậy KHÔNG kết luận đã tái hiện
+cùng deadlock trên baseline, và KHÔNG chứng nhận tính tương thích của feature SePay
+chưa được duyệt với baseline candidate. Cần xử lý/đánh giá riêng trước GO tổng thể.
+
+8. RELEASE ĐƯỢC TÁCH VÀ KHẢ NĂNG TÁI LẬP
+Source commit: 7878b02502f50d8ae4a51deba4204ef6df094a96.
+docs/SUPPORT-CENTER-RELEASE-MANIFEST-20261202.json chứa47 file, SHA256 candidate,
+SHA256 working tree, lựa chọn hunk, danh sách dependencies và khác biệt baseline.
+Guide: docs/SUPPORT-CENTER-RELEASE-GUIDE-20261202.txt.
+Artifact .codex-artifacts/support-center-release-20261202/ gồm patch, manifest,
+source-candidate.zip và verification.json. Không có .env/node_modules/vendor từ máy
+trong source ZIP. Vendor/node_modules được dùng lại CHỈ tại thư mục kiểm tra candidate;
+autoload shim chỉ phục vụ QA, không nằm trong package release.
+Candidate dựng từ Git HEAD + scoped patch, KHÔNG copy toàn working tree.
+api.php loại block shipping-rate-workspace dù cùng hunk; PaymentVoucherService chỉ lấy
+recalculateVoucherStatus, loại thay đổi manual bank có sẵn. Các file Reports, Customer-
+FinanceService, SepayWebhookService đang thay đổi không được mang vào candidate.
+Patch apply/check, toàn bộ47 hash và cú pháp PHP đều đạt trên thư mục cô lập.
+Candidate chưa commit/phê duyệt. Composer/npm lockfile và dependencies được ghi hash;
+chưa thực hiện clean install mới, dùng thư viện đã có để kiểm tra.
+
+9. MYSQL HIỆN TẠI VÀ DB IMPACT
+Đã kiểm lại READ ONLY: 127.0.0.1:3310/logistics_system,75 bảng,migration cuối71,
+chưa có6 bảng hỗ trợ; roles/migrations/tên bảng không đổi so với baseline nghiệm thu.
+Các counters ghi dữ liệu/DDL của phiên kiểm tra đều0, kết thúc rollback transaction.
+Không thay cấu hình/tài khoản MySQL runtime; không migration, --apply, seed/backfill.
+Không kết luận dữ liệu app khác đứng yên khi hệ thống đang hoạt động.
+
+Không cần schema mới để biểu diễn quyết toán này: dùng status/cancelled_at/cancelled_by/
+cancelled_reason hiện có của payment_vouchers, snapshot hiện có của orders và case audit.
+Khi tương lai được duyệt kích hoạt: vẫn chỉ72/73 (6 bảng mới,3 cột trên bảng module),
+và lệnh cộng quyền5 roles. Khi được duyệt hủy thật sau đó mới ghi trạng thái nghĩa vụ,
+order/case, audit/notifications; không thay receipts, refund amounts, ledger hay invoices.
+
+10. ĐIỀU KIỆN CÒN THIẾU VÀ ĐIỂM DỪNG
+- Review/duyệt release47 file, commit/hash và baseline tài chính thực sự sẽ triển khai;
+  không lấy bừa các thay đổi pending của module khác.
+- Giải quyết hoặc có đánh giá/phê duyệt riêng rủi ro SC-REG-02 và kiểm chứng SePay phù
+  hợp với baseline được chọn. Chưa đủ điều kiện chứng nhận hồi quy tài chính toàn phần.
+- Backup mới lúc freeze writer; restore thử đúng backup đó, backup evidence/config,
+  xác minh nhiệm vụ nightly chưa tìm thấy trong nghiệm thu trước. Không có backup/
+  restore/task mới nào được thực hiện trong lần sửa này.
+- Operator deployment đủ DDL, xác nhận đúng3310/database/UUID, không cấp DDL cho app.
+- Duyệt ma trận5 roles/7 nhân viên active, nhân sự độc lập cho duyệt/thực hiện/đối soát.
+- Duyệt maintenance, từng migration, --apply, smoke có ghi dữ liệu và mở lại traffic.
+
+SC-ACCEPT-01: ĐẠT. KÍCH HOẠT MYSQL HIỆN TẠI: NO-GO.
+Đã dừng trước triển khai; không có thao tác ghi lên MySQL3310.
+
+BẰNG CHỨNG
+.codex-artifacts/support-center-acceptance/sc-fix-accepted-groups.{log,xml}
+sc-fix-isolated-candidate.{log,xml}; sc-fix-final-focused.log;
+sc-fix-mysql-regression-intermittent-sepay.log; sc-fix-isolated-sepay-baseline.log;
+sc-fix-regression.log (lượt mở rộng có SQLite, không phải QA acceptance xanh);
+sc-fix-candidate-{admin,customer}-build.log; sc-fix-pint.log;
+sc-fix-main-unchanged.json; sc-fix-current-readonly.log.
+Diagnostic cũ qa-partial-deposit-blocker.json giữ nguyên làm lịch sử tái hiện trước sửa;
+không chạy lại nó như test mong lỗi trong nghiệm thu hiện tại.

@@ -1,0 +1,142 @@
+TRUNG TÂM XỬ LÝ YÊU CẦU & SỰ CỐ — BÀN GIAO 02/12/2026
+
+TRẠNG THÁI
+Trạng thái mới nhất: đọc SUPPORT-CENTER-SC-REG-02-RETEST-20261202.txt và manifest52;
+hai lỗi đã đạt QA, candidate mã nguồn đạt, vẫn chưa được kích hoạt MySQL hiện tại.
+Phụ lục sau nghiệm thu/sửa cùng ngày: đọc SUPPORT-CENTER-SC-ACCEPT-01-RETEST-20261202.txt.
+Đường hủy mới đóng nghĩa vụ cả phiếu paid/partial bằng cancelled và giữ amounts/receipts,
+thay cho mô tả giữ status paid bên dưới. NO-GO triển khai tổng thể vẫn còn hiệu lực.
+Đã triển khai trong nhánh feature/customer-finance-sepay, tích hợp vào hai ứng dụng hiện hữu.
+E:/issue_center_demo.html chỉ tham chiếu bố cục/navy/card/badge/bảng/drawer; không sao chép dữ liệu hoặc script demo.
+Giao diện thật dùng API/CSDL Laravel; Demo Mode cũ tách biệt.
+CHƯA chạy migration, cấp quyền, seed hoặc backfill trên MySQL hiện tại. Không push/merge.
+Các thay đổi có sẵn trước task ở kho/tài chính/bảng giá/báo cáo được giữ nguyên.
+
+KIẾN TRÚC VÀ INVARIANTS
+- support_cases: hồ sơ độc lập, liên kết customer/order/CN package/VN package/VN receipt, tác giả/phụ trách/bộ phận/hạn/kết quả/version.
+- case_messages: trao đổi công khai hoặc nội bộ; khách chỉ thấy công khai.
+- case_attachments: private local/support-cases; controller kiểm tra quyền tải.
+- case_actions + audit_logs: lịch sử tác giả, thay đổi, bằng chứng và phê duyệt.
+- refund_requests: giao dịch thu nguồn, đề xuất/khấu trừ, hạn mức kiểm tra có căn cứ, người kiểm/duyệt/thực hiện/đối soát, chứng từ.
+- case_staff_notifications: nhân viên; customer_notifications hiện có: khách.
+- Không sao chép số dư ví, trạng thái phiếu thu hoặc giao dịch SePay sang hồ sơ. Đã hoàn/đang dành/hạn mức còn lại được tính từ nguồn.
+- Duy nhất source_key/idempotency_key/payment_reference; cập nhật hồ sơ kiểm tra version.
+- Đóng ticket không đổi kiểm hàng hoặc giải phóng kiện; không xóa đơn/chứng từ.
+- Hoàn: khóa hồ sơ và payment_transaction trong transaction. Tổng hoàn + khấu trừ <= thực thu; tổng hoàn ròng <= hạn mức đã kiểm tra trên mọi hồ sơ cùng khoản thu.
+- Không tự đặt SLA/chính sách hoàn; quá hạn dựa due_at do người xử lý đặt.
+
+NĂM LUỒNG
+1. Hỗ trợ: chọn/tìm đơn cũ, nhóm, nội dung, bằng chứng; khách gửi thật; nhân viên tiếp nhận/phân công/trao đổi/yêu cầu bổ sung/ghi kết quả; khách xem tiến độ/lịch sử.
+2. Hủy: gửi hồ sơ chưa hủy đơn. Kiểm tra mua hàng/kho/lô/chứng từ/khoản thu. Đơn chưa mua/chưa có kiện hoặc vận đơn được phê duyệt riêng; phiếu chưa thu xử lý bằng PaymentVoucherService. Có cọc chỉ hủy sau khi toàn bộ khoản thu được bao phủ bởi hoàn/khấu trừ đã đối soát. Phiếu paid và giao dịch confirmed giữ nguyên lịch sử.
+3. Kho TQ: unmatched tạo/liên kết hồ sơ duy nhất qua observer sau commit hoặc nút trong ReconcilePackageModal. Đối chiếu vận đơn/sản phẩm vẫn qua service kho hiện có; hồ sơ chỉ điều phối/ghi kết quả nguồn.
+4. Kho VN: lỗi kiện/item/trọng lượng/điều kiện nguồn có hồ sơ. Phiếu đã xác nhận sai lệch thiếu kiện tạo hồ sơ receipt + expected CN package. Scan đang dở không bị coi là thiếu kiện. Không thay đổi inspection_status/error_resolution_status/delivery_status khi đóng ticket.
+5. Hoàn/bồi thường: proposed → reviewed → approved → executed → reconciled; có thể rejected trước thực hiện. Kiểm tra cần hạn mức hoàn ròng sau chi phí và bằng chứng. Hoàn thủ công cần chứng từ nội bộ và mã duy nhất. Không tự duyệt đề xuất mình tạo, không vừa duyệt vừa thực hiện, không tự đối soát khoản mình thực hiện.
+
+QUYỀN VÀ BẢO MẬT
+Tiền tố support_cases.:
+read, support.read, cancel.read, cn_warehouse.read, vn_warehouse.read, refund.read,
+update, assign, approve, refund.propose, refund.review, refund.approve, refund.execute, refund.reconcile, refund.reject.
+orders.read/customers.read vẫn bắt buộc khi tra cứu đối tượng ngoài hồ sơ đã được cấp quyền.
+
+Ma trận mặc định, cấp cộng thêm bằng lệnh riêng sau phê duyệt:
+- Admin: all hiện có, quản lý/duyệt/đối soát; vẫn chịu tách người.
+- Customer Service: xem các nhóm, cập nhật/phân công/đề xuất hoàn; không duyệt/thực hiện hoàn hoặc sửa kho.
+- China Warehouse Staff: xem/cập nhật hồ sơ kho TQ; không quyền tài chính.
+- Vietnam Warehouse Staff: xem/cập nhật hồ sơ kho VN; không quyết định bồi thường.
+- Sales Staff: hỗ trợ/hủy, cập nhật xác minh; không duyệt/thực hiện hoàn.
+- Accountant: xem hồ sơ để kiểm tài chính, cập nhật/đề xuất/kiểm tra/thực hiện; không quyền duyệt hoặc tự đối soát khoản mình thực hiện.
+- China Warehouse Partner: giữ nguyên giới hạn PermissionService, không mở quyền hỗ trợ.
+- Customer: guard customer + phạm vi customer_id, không dùng role nhân viên.
+
+Khách không xem/trả lời/tải tệp của người khác; không thấy ghi chú nội bộ, thông tin nhân sự hoặc chứng từ tài chính nội bộ.
+Tệp kiểm MIME thực tế bằng finfo và kiểm ảnh; 5 MB/tệp, 5 tệp/lần, 30 tệp/hồ sơ; download attachment/nosniff/private no-store.
+React render text, không dùng dangerouslySetInnerHTML cho nội dung hồ sơ.
+business.writes áp dụng API ghi; hoàn có thêm financial_writes_enabled.
+Từ chối giao dịch chưa confirmed/sai khách/sai đơn, nguồn ví hoặc khoản đã đi vào ledger.
+Không sửa ledger/SePay/COD/khoản thu khi cập nhật hồ sơ hoặc ghi nhận hoàn thủ công.
+
+MIGRATION VÀ KÍCH HOẠT — CHỜ PHÊ DUYỆT TRÊN MYSQL HIỆN TẠI
+000072: create_support_center, 5 bảng nghiệp vụ.
+000073: complete_support_center_links, phiếu nhận VN/căn cứ tài chính/thông báo nhân viên.
+Sau khi được phép và kiểm tra backup/đích kết nối, từ logistics-backend:
+  php artisan migrate --path=database/migrations/2026_12_02_000072_create_support_center.php
+  php artisan migrate --path=database/migrations/2026_12_02_000073_complete_support_center_links.php
+  php artisan support-center:grant-permissions
+  php artisan support-center:grant-permissions --apply
+Không --apply chỉ in kế hoạch; --apply cộng quyền theo config/support_center.php, không thay thế quyền cũ hoặc tạo nhân viên.
+Không dùng RolesAndTestEmployeesSeeder để kích hoạt. Không chạy migrate:fresh/db:wipe/backfill.
+Kiểm tra cấu hình business/financial writes theo quy trình vận hành; task này không tự mở trên môi trường hiện tại.
+
+API VÀ ĐƯỜNG DẪN
+Admin: /support-center; API /api/support-cases, auth:api + PermissionService.
+Customer: /tai-khoan/ho-tro; API /customer-portal/support-cases, auth:customer + customer.session.current + CSRF.
+API chung: index/options/show/create/messages/attachments.
+Admin thêm: update/warehouse/sync-source/cancel-order/refunds/refund-action/notification-read.
+Chi tiết đơn khách có hỗ trợ và yêu cầu hủy theo cancellation-eligibility từ Backend.
+
+FILE MỚI
+logistics-backend/database/migrations/2026_12_02_000072_create_support_center.php
+logistics-backend/database/migrations/2026_12_02_000073_complete_support_center_links.php
+logistics-backend/app/Models/{SupportCase,CaseMessage,CaseAttachment,CaseAction,RefundRequest}.php
+logistics-backend/app/Services/Support/{CaseWorkflow,SupportCaseService,CancellationEligibility,WarehouseCaseService,CaseRefundService}.php
+logistics-backend/app/Http/Controllers/SupportCaseController.php
+logistics-backend/app/Observers/WarehouseSupportObserver.php
+logistics-backend/app/Console/Commands/GrantSupportCenterPermissions.php
+logistics-backend/config/support_center.php
+logistics-backend/tests/Feature/{SupportCenterTest,SupportCenterConcurrencyTest}.php
+logistics-backend/scripts/{support-center-test-schema.php,support-center-qa-fixture.php}
+admin-panel/src/pages/support-center/{index.tsx,api.ts,CaseDetail.tsx,RefundPanel.tsx,WarehouseCaseLink.tsx,support-center.css}
+admin-panel/tests/{supportCenter.test.tsx,supportCenter.vitest.config.mjs}
+customer-web/src/pages/customer/{RealSupportRequestsPage.jsx,RealSupportRequestsPage.test.jsx,support-center.css}
+docs/SUPPORT-CENTER-CHECKPOINT-20261202.txt và tài liệu bàn giao này.
+
+ĐIỂM TÍCH HỢP ĐÃ SỬA
+logistics-backend/app/Providers/AppServiceProvider.php (observer)
+logistics-backend/routes/{api.php,web.php} (thêm route module)
+admin-panel/src/app/{resources.ts,routes.tsx}
+admin-panel/src/layouts/admin/sider.tsx
+admin-panel/src/pages/china-warehouse/components/ReconcilePackageModal.tsx
+admin-panel/src/pages/vietnam-warehouse/components/PackageErrorDetailModal.tsx
+customer-web/src/api/customerPortal.js (API hỗ trợ, FormData giữ JSON cũ)
+customer-web/src/config/customerPortal.js (capability hỗ trợ)
+customer-web/src/pages/customer/CustomerPortalPage.jsx (chọn trang thật)
+customer-web/src/pages/customer/RealPurchasePages.jsx (lối tạo hồ sơ theo đơn)
+
+KẾT QUẢ KIỂM THỬ
+- MySQL QA riêng logistics_system_test / 127.0.0.1:3311 / viettrung_qa_runner; DatabaseSafetyGuard kiểm allowlist.
+- Hai migration áp dụng thành công CHỈ trên QA.
+- Lượt hồi quy rộng 9 nhóm Backend: 157 passed / 1410 assertions. Sau đó bộ module bổ sung/chạy lại: 26 passed / 182 assertions. Các tập này có chồng lặp, không cộng số lượng.
+- Module có race hai tiến trình MySQL thật: hai đề xuất 60.000 từ khoản thu 100.000, chỉ một được nhận. Có test hạn mức ròng liên hồ sơ, khấu trừ không bị tính hai lần, chứng từ và tách người.
+- Customer: 5 file / 69 tests passed, gồm tài khoản/mua hộ/tài chính/API/hỗ trợ.
+- Admin: 3 tests passed; jsdom báo chưa hỗ trợ pseudo-element, không lỗi test.
+- CustomerLedgerService unit: 9 passed.
+- Build Admin/Customer thành công; Customer có cảnh báo bundle >500 KB, không chặn build.
+- ESLint code liên quan và Laravel Pint module: pass.
+- Browser: đăng nhập QA riêng, tải danh sách/drawer qua API, gửi yêu cầu từ form và thấy hồ sơ được tạo. Desktop1600/mobile390; Customer không tràn ngang.
+- Vite/Vitest từng bị sandbox Windows chặn spawn EPERM; các lần chạy lại ngoài sandbox được chấp thuận và hoàn tất. Không có bước bị từ chối còn treo.
+
+ẢNH QA
+.codex-artifacts/support-center/admin-desktop.jpg
+.codex-artifacts/support-center/admin-detail.jpg
+.codex-artifacts/support-center/admin-mobile.jpg
+.codex-artifacts/support-center/customer-desktop.jpg
+.codex-artifacts/support-center/customer-detail.jpg
+.codex-artifacts/support-center/customer-mobile.jpg
+Đây là dữ liệu lưu thật trên QA riêng, không phải mock nhúng vào UI. Cấu hình và phiên QA trong .codex-artifacts được gitignore.
+
+KỊCH BẢN DEMO ĐỒ ÁN
+1. Chuẩn bị schema bằng php scripts/support-center-test-schema.php; script chặn đích ngoài DB QA allowlist.
+2. Có thể tạo tài khoản/hồ sơ QA mới bằng php scripts/support-center-qa-fixture.php, không ghi đè nhân viên cũ. Thông tin đăng nhập lưu ở file phiên QA bị gitignore.
+3. Khách gửi yêu cầu; nhân viên phân công, phản hồi, chuyển waiting_customer; khách trả lời và hồ sơ về verifying.
+4. Khách yêu cầu hủy đơn chưa mua: cho thấy đơn chưa đổi khi gửi; quản trị viên duyệt bằng hành động riêng.
+5. Có cọc: đề xuất từ giao dịch thu trên DB test; tải căn cứ, kế toán kiểm hạn mức, người khác duyệt, kế toán ghi nhận chứng từ nội bộ, người khác đối soát; sau đó mới duyệt hủy nếu đủ điều kiện.
+6. Nhận unmatched hoặc ghi lỗi/thiếu tại kho: mở hồ sơ, xử lý bằng màn hình kho gốc, đồng bộ kết quả. Đóng ticket không tự giải phóng kiện lỗi.
+7. Kiểm tài khoản khác bị chặn hồ sơ/tệp và CSKH không được thực hiện hoàn.
+
+GIỚI HẠN
+- Không chuyển khoản thật, không hoàn vào ví, không tự sửa chứng từ paid/confirmed.
+- Không tự hủy đơn đã mua/đã vào kho/đã vận chuyển. Có hồ sơ xác minh/trao đổi/bằng chứng/đề xuất; trả shop và đổi trạng thái vận hành phải qua nghiệp vụ nguồn được xác nhận, không có đường tắt.
+- Không tự xác thực chứng từ ngân hàng hoặc tự đặt phí/khấu trừ; kế toán/người duyệt xác minh căn cứ.
+- Không email/Zalo/SMS, SLA tự động hoặc backfill sự cố cũ.
+- Đồng bộ kho sau commit: lỗi được report vào log Laravel, có thể thử lại liên kết từ modal nguồn hoặc đồng bộ trong hồ sơ; không coi lỗi là đồng bộ thành công.
+- Hoàn tất code chưa đồng nghĩa kích hoạt trên MySQL hiện tại: còn bước phê duyệt migration/quyền.

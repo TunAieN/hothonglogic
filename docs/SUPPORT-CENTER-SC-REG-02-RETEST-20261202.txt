@@ -1,0 +1,293 @@
+SC-REG-02 — SEPAY CONCURRENCY VÀ RELEASE SUPPORT CENTER — 02/12/2026
+
+BA KẾT LUẬN RIÊNG
+1. SC-REG-02: ĐÃ SỬA, đạt ma trận QA được mô tả dưới đây.
+2. Candidate mã nguồn: ĐẠT nghiệm thu trong phạm vi Support Center + các sửa SePay
+   được chọn rõ trong manifest52 file; chưa commit, chưa được phê duyệt triển khai.
+3. Kích hoạt MySQL hiện tại: NO-GO. Backup mới có restore thử, deployment operator,
+   phê duyệt quyền/release và maintenance window chưa hoàn tất trong task này.
+Không migration/cấp quyền/seed/backfill trên3310; không đổi runtime flags hoặc cấu hình
+thanh toán thật. Mọi test ghi dữ liệu chỉ chạy trên127.0.0.1:3311/logistics_system_test.
+
+1. TÀI LIỆU VÀ SOURCE ĐÃ ĐỐI CHIẾU
+Đã đọc retest SC-ACCEPT-01, acceptance, manifest47, release guide và activation runbook;
+đọc mã thực tế các service/model SePay, intent, voucher, transaction, ledger,
+notification, migration/index và test. Nội dung báo cáo cũ là bằng chứng lịch sử,
+không thay thế source. Các thay đổi chưa commit của module khác được giữ nguyên.
+
+A: Git HEAD 7878b02502f50d8ae4a51deba4204ef6df094a96, dựng từ git archive.
+B: ZIP candidate47 trước task, hash khớp manifest cũ, giải nén riêng, không sửa snapshot.
+C: Working tree trước bản sửa, worker thực sự nạp class từ logistics-backend gốc.
+Các worker ghi đường dẫn ReflectionClass, SHA256 source và connection identity vào
+bằng chứng. A/B dùng autoload QA riêng để không vô tình chạy class của C.
+Tất cả dùng cùng schema QA hiện hữu, cùng mẫu customer/account/order/voucher/intent,
+tổng100000 VND, fresh fixture/ID riêng và cùng config SePay QA được bật trong process.
+Không dùng vòng lặp tuần tự thay cho hai worker; mỗi lượt có2 PHP process chạy thật.
+
+2. NGUYÊN NHÂN GỐC VÀ BẰNG CHỨNG INNODB
+2.1. Missing-key gap lock trong receive
+Transaction receive cũ:
+  SELECT ... FROM sepay_webhook_events WHERE provider_transaction_id=? FOR UPDATE;
+  nếu chưa tồn tại → INSERT event.
+QA dùng REPEATABLE-READ. Hai provider ID khác nhau chưa tồn tại, nằm cùng khoảng unique
+index, có thể cùng giữ gap lock rồi cùng xin insert-intention trong khoảng đó.
+  T1 giữ gap(g), chờ insert-intention(g) bị T2 chặn.
+  T2 giữ gap(g), chờ insert-intention(g) bị T1 chặn.
+InnoDB chọn một transaction làm nạn nhân1213. ID ngân hàng thứ hai chưa được lưu;
+nhánh catch QueryException chung không tìm thấy event của ID đó nên exception thoát ra.
+
+Đã dùng tài khoản QA admin hiện có để ĐỌC SHOW ENGINE INNODB STATUS, không GRANT hoặc
+thay cấu hình. Runner không có quyền PROCESS/performance_schema.data_locks nên giới
+hạn đó được ghi nhận; không mở thêm quyền để lấy bằng chứng.
+Native graph lưu ở A-before-innodb-status.txt, timestamp server15:45:39 +07 ngày02/12,
+chỉ rõ unique index sepay_webhook_events_provider_transaction_id_unique, supremum,
+lock_mode X và insert intention waiting của cả hai INSERT. Có cả SQL và thread/trx ID.
+Đây không chỉ là suy luận từ PHP stack trace.
+
+2.2. Lỗi namespace riêng ở HEAD và candidate47
+processEvent dùng PaymentVoucher::STATUS_PAID nhưng A/B thiếu use App\Models\PaymentVoucher.
+Vì thế lỗi class resolution xảy ra sau các bước ghi thanh toán, transaction bị rollback,
+event chuyển retryable_failed/processing_exception và voucher còn waiting_payment.
+C đã có import này trong hunk chưa commit từ trước. Đây không phải lỗi schema/flag.
+Probe QA riêng dùng class_alias tương đương bổ sung import ở B: cả3 lượt ghi được đúng
+một khoản vào phiếu nhưng vẫn gặp deadlock ingestion/mất event thứ hai. Probe chỉ dùng
+để tách nguyên nhân, KHÔNG tính là acceptance pass. Không có alias trong ứng dụng thật.
+
+2.3. Vòng khóa Order/Voucher ở xác nhận cọc
+Sau sửa ingestion, lặp20 lần phát hiện3 lỗi1213 ở xác nhận cọc thủ công:
+  webhook giữ Customer → Event → Intent → Voucher, rồi chờ Order;
+  xác nhận cọc thủ công giữ Order, rồi chờ Voucher.
+Đã tái hiện riêng bằng barrier tại hai row lock. Native graph15:59:19 +07 nằm trong
+deposit-lock-before-innodb.txt: transaction100837 giữ orders.PRIMARY và chờ voucher;
+transaction100839 giữ payment_vouchers.PRIMARY và chờ order; InnoDB rollback một bên.
+Tiền không bị ghi hai lần nhờ transaction/unique, nhưng lỗi kỹ thuật chưa xử lý vẫn FAIL.
+
+3. KẾT QUẢ SO SÁNH A/B/C TRƯỚC SỬA
+Kịch bản hai bank ID khác nhau cùng intent, barrier sau truy vấn tìm event,20 lượt/bản:
+  A HEAD:        20/20 deadlock chưa xử lý;20 waiting_payment;20 lượt thiếu event thứ hai.
+  B candidate47: 20/20 deadlock chưa xử lý;20 waiting_payment;20 lượt thiếu event thứ hai.
+  C working:     20/20 deadlock chưa xử lý;20 paid đúng100000;20 lượt thiếu event thứ hai.
+Như vậy waiting_payment và deadlock không được gộp thành cùng một nguyên nhân.
+Native evidence và các JSON *-normalized-before-distinct.json giữ trạng thái trước cleanup.
+
+Một lượt test cũ không barrier ban đầu có thể PASS vì timing; không dùng một lần xanh
+để bác bỏ lỗi. Barrier tái hiện làm điều kiện tranh chấp có kiểm soát và lặp lại được.
+Các fixture thử đầu tiên có snapshot account chưa chuẩn hóa chữ hoa khiến guard C
+từ chối đúng receiving_account_not_verified. Đã sửa fixture theo mapping thực tế,
+chạy lại đủ A/B/C; chỉ kết quả normalized ở trên được dùng để so sánh source.
+
+API/schema/dependency:
+- Không đổi API, request/response hoặc schema cho SC-REG-02.
+- Unique provider_transaction_id và reference intent đã có từ000049; metadata/retry
+  fields từ000050; provenance/automation từ000053. Main đã có cả3 migration này.
+- Candidate47 thiếu hunk import PaymentVoucher cần cho đường voucher-payment hiện có.
+- Những khác biệt pending về QR snapshot/account matching/reference parser, manual-bank,
+  báo cáo/kho/bảng giá không được tự đưa toàn bộ vào release mới.
+
+4. PHƯƠNG ÁN SỬA CUỐI CÙNG
+SepayWebhookService.receive:
+- Tìm event ban đầu bằng SELECT thường, không khóa unique key chưa có.
+- Nếu row tồn tại, lấy row bằng primary key FOR UPDATE rồi kiểm payload hash/cập nhật
+  conflict như cũ. Unique constraint tiếp tục là trọng tài khi hai INSERT trùng ID.
+- Transaction tiếp nhận retry tối đa3 lần với deadlock do Laravel nhận diện.
+  Closure này chỉ đọc/ghi DB event; không thanh toán, gửi notification hay tác động
+  bên ngoài. Rollback rồi lặp không tạo tiền/notification lặp.
+ingest chỉ xử lý fallback duplicate khi driver MySQL1062 và tìm được đúng provider ID.
+Lỗi khác không được biến thành ACK giả. Hết retry mà chưa lưu được event thì exception
+được trả ra; controller không trả success cho lỗi kỹ thuật đó, ngân hàng có thể gửi lại.
+Không tắt unique, không đổi isolation, không đổi confirmed, không xóa event hoặc tự hoàn.
+
+PaymentVoucherService.createDepositVoucher và confirmDepositPayment:
+- Xác định customer ID trước khi mở transaction mới; trong transaction lấy Customer
+  mutex trước Order/Voucher, kiểm lại customer của order dưới lock.
+- Điểm vào thủ công/tạo lại phiếu cùng thứ tự với webhook, wallet và Support settlement.
+- Giữ nguyên quyền, số tiền, policy, hóa đơn và quy tắc idempotency hiện có.
+- Caller lồng từ webhook/wallet đã giữ Customer mutex; không mở thêm quyền hoặc ghi ví.
+
+Kiểm thử đã bắt một lỗi ở cách đặt mutex trung gian: lookup customer trong transaction
+trước khi chờ mutex tạo consistent read view cũ, có thể không nhìn thấy invoice vừa
+commit và gặp unique invoice. Đã chuyển lookup ra trước transaction, kiểm lại owner
+dưới lock; không nới unique invoice hoặc nuốt1062 ở nghiệp vụ hóa đơn. Lượt trung gian
+19/20 cọc không được tính đạt; lượt cuối20/20 xác nhận và20/20 tạo lại phiếu đều đạt.
+
+5. FILE/HUNK THUỘC TASK
+Product:
+  logistics-backend/app/Services/Payments/SepayWebhookService.php
+    ingest duplicate classification; receive missing-row lock và retry.
+    Import PaymentVoucher có sẵn trên C được chọn thêm vào candidate từ HEAD.
+  logistics-backend/app/Services/Payments/PaymentVoucherService.php
+    Chỉ mutex/read-view tại createDepositVoucher và confirmDepositPayment của SC-REG-02.
+    Giữ recalculate guard của SC-ACCEPT-01; không mang hunk manual-bank ngoài phạm vi.
+Test mới:
+  logistics-backend/tests/Feature/SepayConcurrencyAcceptanceTest.php
+  logistics-backend/tests/Support/SepayConcurrencyWorker.php
+Test được chọn vào release:
+  SepayVoucherMysqlConcurrencyTest.php (3 test hiện có, trước đây untracked).
+  CustomerFinanceSepayTest.php: CHỈ method chữ ký/timestamp/no-persistence, không copy
+  hơn200 dòng pending của các feature thanh toán khác trong cùng working-tree file.
+Ops source-only:
+  ops/support-center/{build-release.py,verify-release.py,prepare-qa-source.py,summarize-sc-reg02.py}
+Docs: retest này, manifest/guide, các con trỏ acceptance/checkpoint và runbook.
+Không sửa CustomerFinanceService, models tiền/ledger, quyền hoặc service COD/báo cáo/kho.
+
+6. MA TRẬN CONCURRENCY CUỐI — SOURCE CANDIDATE
+19 kịch bản x20 lượt =380 PASS /0 FAIL. Mỗi lượt2 PHP worker thực sự. Các ca event dùng
+start barrier; các ca phù hợp còn có barrier sau SELECT nhận event để buộc tranh chấp.
+Mỗi lượt ghi UTC start/end, connection ID, source path/hash, SQL trace, state trước cleanup.
+Đơn vị dưới đây VND, phiếu100000; mọi bank ID khác nhau đều còn event riêng:
+
+STT / scenario             PASS  Trạng thái và tiền cuối
+01 duplicate               20/20 1 event processed; intent completed; paid100000;1 receipt.
+02 distinct                20/20 2 event:1 processed,1 review/intent_already_completed;
+                                 intent completed; paid100000;1 receipt, không thêm ví.
+03 different_amounts       20/20 Event đúng100000 áp dụng1 lần;90000 review amount_mismatch
+                                 hoặc intent_already_completed theo thứ tự;2 event còn đủ.
+04 exact                   20/20 Đúng100000 → completed/paid;1 receipt/invoice.
+05 under                   20/20 2 event review amount_mismatch; pending/waiting; paid0.
+06 over                    20/20 2 event review amount_mismatch; pending/waiting; paid0.
+07 expired                 20/20 Intent expired;2 event review intent_expired; paid0.
+08 already_paid            20/20 Giữ receipt trả trước duy nhất;2 bank event review;
+                                 intent còn pending để đối soát, voucher paid100000.
+09 wallet                  20/20 Voucher paid đúng1 lần; bank event không mất;
+                                 nếu ví thắng: intent SePay cancelled,1 debit qua service;
+                                 nếu bank thắng: completed, không debit ví.
+10 deposit                 20/20 Webhook/xác nhận cọc không deadlock chưa xử lý;
+                                 order deposited, paid100000;1 receipt/invoice.
+11 cancelled               20/20 Thực hiện Support approval hủy hợp lệ trước webhook;
+                                 intent/voucher/order cancelled; event review; paid0.
+12 deadlock_retry          20/20 Gây deadlock MySQL THẬT bằng2 row customer QA chéo nhau
+                                 bên trong transaction receive. Một worker1 attempt,
+                                 nạn nhân2 attempts;2 event còn đủ,1 lần áp dụng tiền.
+13 technical_retry         20/20 Tiêm lỗi sau tạo transaction thu/trước invoice; DB rollback
+                                 về0 receipt/waiting, event retryable_failed được giữ;
+                                 manual retry thành processed,1 receipt/invoice/audit.
+14 repeat                  20/20 Mỗi worker gửi cùng payload10 lần:20 delivery/lượt,
+                                 vẫn1 event/receipt/invoice, notification/audit không lặp.
+15 same_reference          20/20 Hai provider ID riêng cùng mã tham chiếu:2 event, chỉ1
+                                 thanh toán; giao dịch còn lại chờ đối soát.
+16 duplicate_topup         20/20 Cùng provider ID nạp ví:1 event,1 ledger credit100000;
+                                 không tạo receipt thanh toán phiếu.
+17 distinct_topup          20/20 Hai bank ID cùng topup intent:2 event,1 credit100000;
+                                 giao dịch dư review, không tự cộng ví lần nữa.
+18 exhaust_retry           20/20 Tiêm1213 đủ3 attempts rồi bắt exception; không ACK giả;
+                                 gửi lại provider ID thành công, event được giữ và đối
+                                 soát nếu worker kia đã thanh toán. Không tiền lặp.
+19 deposit_prepare         20/20 Webhook/tạo lại phiếu cọc:1 nghĩa vụ, order deposited,
+                                 paid100000; không sinh phiếu/hóa đơn trùng.
+
+Ca12 là deadlock do test cố ý gây, không phải gap-lock regression còn tồn tại. Native
+graph được lưu controlled-retry-innodb.txt (16:12:18 +07); SQL/attempt counters xác nhận
+retry thật. Ca18 là injection exception để kiểm trần3 attempts, phân biệt với ca12.
+Thêm test lỗi1142 không liên quan duplicate: phải throw dù cùng provider ID đã tồn tại,
+event không đổi. Không thay quyền DB thật để chạy test này.
+
+Kết quả matrix trên candidate51 trước hunk test chữ ký cuối:
+  20 test /8802 assertions;19 dataset x20 lượt và1 test no-fake-ACK.
+Gói cuối52 chỉ thêm hunk TEST chữ ký. Đã đối chiếu toàn bộ51 source hash cũ không đổi,
+đặc biệt toàn bộ App product code/worker code được dùng trong380 race giữ nguyên.
+Sau đó chạy lại151 test trên gói52, gồm mỗi dataset và test chữ ký đã sửa, đều đạt.
+Không cộng chồng số test/assertion của những tập có giao nhau.
+
+7. HỒI QUY SUPPORT CENTER VÀ TÀI CHÍNH
+Working tree C cuối: 201 PASS /2934 assertions, không SQLite/skip trong tập đã chọn.
+Gồm SC-ACCEPT-01 partial-paid đã hoàn đủ, hủy chưa thu, không cho hủy thiếu hoàn,
+late payment, refund budget/race, ordinary voucher cancellation, ví/SePay, COD,
+postpaid, cọc/VIP, nguồn kho TQ/VN, quyền/sở hữu/tệp/chứng từ và báo cáo tài chính.
+FinancialRevenueReport29 trong working tree đạt, không thay code report để làm xanh.
+
+Candidate52 từ source đóng gói:151 PASS /2312 assertions. Bao gồm Support Center53,
+bộ SePay/race mới và regression có sẵn trong baseline HEAD được chọn. Pending report/
+dashboard/features khác không được thêm vào gói hoặc tính như đã được nghiệm thu ở đó.
+Support cancellation trên candidate gọi report baseline để đối chiếu bất biến tiền;
+không tráo báo cáo mới chưa được duyệt vào candidate.
+
+Giữ transaction confirmed, amounts/refund/ledger/invoice và policy snapshot theo
+SC-ACCEPT-01. Hủy đóng nghĩa vụ, không tự chuyển tiền ngân hàng hoặc refund ví.
+Sau mỗi race kiểm state intent/event/voucher/transaction/ledger,1 invoice và đúng1 audit
+thanh toán/issue_invoice; giữ JSON toàn bộ hàng liên quan trước cleanup fixture.
+Cleanup chỉ fixture riêng trên QA SAU khi ghi nhận kết quả/assertion; không xóa event
+thật của main hoặc xóa dữ liệu QA sẵn có để đổi kết quả test.
+
+8. PHÂN BIỆT LỖI FIXTURE KHI NGHIỆM THU CANDIDATE
+Lượt candidate51 mở rộng:130/131 pass, một test chữ ký sai đòi tổng event toàn DB=0,
+nhưng shared QA đã có2 event. Response chữ ký sai vẫn401 đúng. Đây không phải source
+thanh toán tạo thêm event. Không xóa hai event đó.
+Đã chọn đúng method test trước/sau count và bổ sung kiểm expired timestamp đã có trên
+working tree. Candidate52: toàn bộ151 test pass. Log thất bại trước sửa fixture được giữ.
+Không coi lỗi fixture này, namespace A/B và deadlock ingestion là cùng nguyên nhân.
+
+9. RELEASE MANIFEST VÀ HASH
+Nguồn HEAD:7878b02502f50d8ae4a51deba4204ef6df094a96 + patch52 file/hunk được chọn.
+docs/SUPPORT-CENTER-RELEASE-MANIFEST-20261202.json chứa từng file/hash/selection,
+dependency version/hash, kết quả QA và trạng thái NOT APPROVED FOR DEPLOYMENT.
+Patch SHA256:
+  fe89e45b607aee5bbe33efb472889c8b76ee9a3ba77830cf606defb01ca354d7
+Source ZIP SHA256:
+  2aeb598af99b09544a93d59d5dd8a00ae81ff07b94a2c3ad8572c39b2c75393e
+Đã kiểm patch áp dụng lên HEAD, hash source, PHP syntax; ZIP chuẩn hóa timestamp theo
+commit để tái lập, không lấy thời gian máy đóng gói làm thay đổi hash vô nghĩa.
+
+Phần thêm so với candidate47:
+- SepayWebhookService: import model + ingest duplicate classification + receive fix.
+-3 file test/worker SePay.
+-1 hunk test chữ ký trong CustomerFinanceSepayTest.
+PaymentVoucherService là file đã có: thêm chính xác mutex/read-view ở2 method cọc,
+giữ recalc guard. Không đưa hunk manual-bank, QR/account/reference hardening pending,
+CustomerFinanceService, báo cáo, bảng giá hoặc kho chưa duyệt vào release.
+Không đổi package/composer dependencies; không chứa .env/.env.testing thực, vendor,
+node_modules hoặc QA credentials trong ZIP. Dùng thư viện hiện có để kiểm; chưa làm
+clean install từ registry mới. Không commit/push/merge/reset/clean thay đổi task khác.
+
+Admin build candidate52 PASS; Customer build PASS, còn cảnh báo bundle>500KB.
+Pint và git diff --check đạt. Không đổi UI hoặc tuyên bố đã chạy lại UAT browser ở task này.
+Guide cập nhật có lệnh tái lập và test; không phải lệnh triển khai lên main.
+
+10. MYSQL HIỆN TẠI — READ ONLY
+Đã kiểm lại127.0.0.1:3310/logistics_system, viettrung_app@127.0.0.1,75 bảng,
+migration cuối000071.000049/50/53 đã có;000072/73 chưa chạy;6 bảng Support chưa có.
+Phiên kiểm tra READ ONLY, tất cả counters DML/DDL ghi đều0, kết thúc ROLLBACK.
+Business/financial flags vẫn true như baseline. Roles/migrations/tên bảng không đổi
+so với snapshot nghiệm thu trước. Không khẳng định dữ liệu app khác đứng yên khi app
+đang hoạt động. Không đổi tài khoản/quyền/config thật hoặc phát lệnh ghi lên3310.
+
+Không cần migration/index mới cho SC-REG-02. Unique/FK hiện có được giữ.
+Tác động kích hoạt tương lai vẫn chỉ migration72/73 và grants được duyệt riêng.
+User phải duyệt release52, baseline đích, backup, operator, quyền và maintenance trước
+khi bất kỳ command triển khai/ghi DB thật nào được thực hiện.
+
+11. RỦI RO VÀ ĐIỀU KIỆN VẬN HÀNH CÒN LẠI
+- Source candidate chưa commit/review/phê duyệt deployment. Đích release phải đúng
+  baseline đã chọn; nếu chuyển baseline hoặc nhập thêm feature pending phải retest.
+- Cần backup mới lúc freeze writer, restore thử đúng backup đó, evidence/private files,
+  config/release/role baseline; cơ chế nightly task chưa được chứng nhận lại ở task này.
+- Tài khoản app không có DDL; cần deployment operator được duyệt, không nâng quyền app.
+- Cần duyệt ma trận quyền5 roles/7 active staff và bố trí người độc lập cho hoàn tiền.
+- Cần maintenance window và dừng mọi writer, kể cả bank webhook/queue/scheduler/scanner,
+  trước72, giữ đóng giữa72/73; không có feature flag riêng hoàn chỉnh cho module.
+- QA mô phỏng webhook ngân hàng, không chuyển khoản thật.20 lượt/kịch bản không phải
+  chứng minh không còn deadlock ở mọi workload; cần theo dõi1213/1205, retry backlog,
+  reconciliation queue và invariant tiền sau mở traffic được phê duyệt.
+- DB outage kéo dài có thể làm receive hết3 retries: phải trả lỗi, không ACK giả.
+  Cần xác nhận provider redelivery/giám sát vận hành; retry sau phục hồi đã được test.
+- Ma trận dùng Windows/PHP/MySQL QA hiện có; các test phụ thuộc pcntl/Linux không được
+  coi như đã chạy. Gross cash/report hiện có không tự thành báo cáo hoàn ròng mới.
+- Các giao dịch dư/sai tham chiếu ở reconciliation_needed vẫn cần người xử lý, không
+  tự ghi doanh thu, tự hoàn ngân hàng hoặc chuyển ví.
+
+12. BẰNG CHỨNG VÀ ĐIỂM DỪNG
+.codex-artifacts/sc-reg-02-20261202/:
+  comparison-before.json; summary.json; candidate-financial-matrix.json;
+  A/B/C-normalized-before.log và runs/*-normalized-before-distinct.json;
+  A-before-innodb-status.txt; deposit-lock-before-innodb.txt;
+  controlled-retry-innodb.txt; diagnostics.json;
+  C-fixed20.log/.xml (còn3 lỗi cọc trung gian, không dùng làm PASS toàn phần);
+  C-final-deposit-v2.log; C-regression.log/.xml;
+  candidate-final20.log/.xml và runs/candidate-final20-*.json;
+  candidate-regression-before-fixture-fix.log;
+  candidate52-regression.log/.xml; candidate52-{admin,customer}-build.log;
+  repack-source-equivalence.json; main-readonly-final.log; QA snapshots/recipes.
+.codex-artifacts/support-center-release-20261202/:
+  support-center.patch; source-candidate.zip; manifest.json; verification.json.
+
+KẾT THÚC: SC-REG-02 ĐẠT; CANDIDATE MÃ NGUỒN ĐẠT TRONG PHẠM VI;
+KÍCH HOẠT TỔNG THỂ NO-GO. ĐÃ DỪNG, CHỜ PHÊ DUYỆT, CHƯA TRIỂN KHAI MYSQL HIỆN TẠI.

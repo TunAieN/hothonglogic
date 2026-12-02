@@ -102,6 +102,8 @@ class CustomerFinanceService
                 'metadata' => ['sepay_account_id' => $mapping['sepay_account_id'],
                     'verified_bank_code' => $mapping['bank_code'],
                     'verified_account_number' => $mapping['account_number'],
+                    'bank_snapshot' => ['name' => $account->bank_name, 'code' => $account->bank_code,
+                        'account_number' => $account->account_number, 'account_holder' => $account->account_holder],
                     ...($vipCodPrepayment ? ['vip_cod_prepayment' => true] : [])],
             ]);
             if ($voucher && $voucher->voucher_type !== 'deposit') {
@@ -243,7 +245,11 @@ class CustomerFinanceService
         $displayStatus = $eventStatus === 'reconciliation_needed' ? 'reconciliation_needed'
             : ($eventStatus === 'retryable_failed' ? 'confirmation_delayed'
                 : ($intent->status === 'pending' && $intent->expires_at?->isPast() ? 'expired' : $intent->status));
-        $qrAllowed = $intent->status === 'pending' && $intent->expires_at?->isFuture() && $mapping !== null;
+        $snapshotMatches = $mapping !== null
+            && $mapping['bank_code'] === ($intent->metadata['verified_bank_code'] ?? null)
+            && $mapping['account_number'] === ($intent->metadata['verified_account_number'] ?? null);
+        $qrAllowed = $intent->status === 'pending' && $intent->expires_at?->isFuture() && $snapshotMatches
+            && ! in_array($eventStatus, ['reconciliation_needed', 'retryable_failed'], true);
         $query = $qrAllowed ? http_build_query([
             'amount' => (int) $intent->amount_vnd,
             'addInfo' => $intent->reference,
@@ -264,8 +270,10 @@ class CustomerFinanceService
             'expires_at' => $intent->expires_at?->toIso8601String(),
             'created_at' => $intent->created_at?->toIso8601String(),
             'completed_at' => $intent->completed_at?->toIso8601String(),
-            'bank' => $account ? ['name' => $account->bank_name, 'code' => $account->bank_code,
-                'account_number' => $account->account_number, 'account_holder' => $account->account_holder] : null,
+            'bank' => $intent->metadata['bank_snapshot'] ?? ($account ? ['name' => $account->bank_name,
+                'code' => $intent->metadata['verified_bank_code'] ?? $account->bank_code,
+                'account_number' => $intent->metadata['verified_account_number'] ?? $account->account_number,
+                'account_holder' => $account->account_holder] : null),
             'qr_url' => $qrUrl,
         ];
     }

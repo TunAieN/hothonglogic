@@ -69,8 +69,10 @@ type PaymentVoucher {
 
 type DepositPaymentAutomation {
   enabled: Boolean!
+  manual_bank_blocked: Boolean!
   intent: DepositPaymentIntent
   latest_event: DepositWebhookEvent
+  review_event: DepositWebhookEvent
   notifications: [CustomerNotification!]!
 }
 

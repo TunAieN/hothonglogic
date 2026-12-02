@@ -306,6 +306,18 @@ type Query {
     @guard(with: ["api"])
     @permission(requires: "revenue_report.read")
     @field(resolver: "App\\GraphQL\\Resolvers\\RevenueReportResolver@report")
+  revenueFinancialReport(input: RevenueReportInput!): FinancialReport!
+    @guard(with: ["api"])
+    @permission(requires: "revenue_report.read")
+    @field(resolver: "App\\GraphQL\\Resolvers\\RevenueReportResolver@financial")
+  revenueFinancialTrace(input: RevenueReportInput!, voucherId: ID!): FinancialTrace!
+    @guard(with: ["api"])
+    @permission(requires: "revenue_report.read")
+    @field(resolver: "App\\GraphQL\\Resolvers\\RevenueReportResolver@trace")
+  revenueFinancialOptions: [FinancialFilterOption!]!
+    @guard(with: ["api"])
+    @permission(requires: "revenue_report.read")
+    @field(resolver: "App\\GraphQL\\Resolvers\\RevenueReportResolver@options")
   revenueReportDrilldown(input: RevenueReportInput!, periodKey: String!): [RevenueDrilldownItem!]!
     @guard(with: ["api"])
     @permission(requires: "revenue_report.read")

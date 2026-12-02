@@ -8,6 +8,7 @@ use App\Models\Order;
 use App\Models\OrderDepositPolicySnapshot;
 use App\Models\PaymentTransaction;
 use App\Models\PaymentVoucher;
+use App\Models\SepayWebhookEvent;
 use App\Services\Payments\CustomerFinanceService;
 use App\Services\Payments\CustomerNotificationService;
 use App\Services\Payments\DepositPaymentAutomationService;
@@ -28,12 +29,17 @@ class PaymentVoucherResolver
 
     public function automation(PaymentVoucher $voucher): array
     {
-        $intent = $voucher->paymentIntents()->with(['paymentAccount', 'webhookEvents'])->latest('id')->first();
+        $intent = $voucher->paymentIntents()->where('provider', 'sepay')->with(['paymentAccount', 'webhookEvents'])->latest('id')->first();
         $payload = $intent ? $this->finance->qrPayload($intent) : null;
         $event = $intent?->webhookEvents->sortByDesc('id')->first();
+        $reviewEvent = SepayWebhookEvent::query()->whereHas('intent', fn ($query) => $query
+            ->where('payment_voucher_id', $voucher->id)->where('provider', 'sepay'))
+            ->where('status', 'reconciliation_needed')->latest('id')->first();
 
         return [
-            'enabled' => $this->automation->enabled(),
+            'enabled' => config('sepay.enabled') === true && config('sepay.webhook_enabled') === true
+                && ($voucher->voucher_type === 'deposit' ? $this->automation->enabled() : config('sepay.direct_voucher_payment_enabled') === true),
+            'manual_bank_blocked' => $this->service->manualBankConfirmationBlocked($voucher),
             'intent' => $payload ? [
                 ...$payload,
                 // CustomerFinanceService::qrPayload() is also returned by the
@@ -49,6 +55,7 @@ class PaymentVoucherResolver
                 'account_number' => $payload['bank']['account_number'] ?? null,
                 'account_holder' => $payload['bank']['account_holder'] ?? null,
             ] : null,
+            'review_event' => $reviewEvent,
             'latest_event' => $event ? [
                 'provider_transaction_id' => $event->provider_transaction_id,
                 'status' => $event->status,

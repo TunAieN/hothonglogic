@@ -5,6 +5,7 @@ import {
   acceptCrossBorderProposal, getCustomerOrder, getCustomerOrders, submitCustomerPurchaseRequest, updatePurchaseCheckout,
 } from "../../api/customerPortal.js";
 import { EmptyState, LoadingState, PageHeader, StatusBadge } from "../../components/customer/PortalComponents.jsx";
+import { OrderSupportActions } from './RealSupportRequestsPage.jsx';
 import ProductThumbnail from "../../components/customer/ProductThumbnail.jsx";
 import { OrderPurchaseDetail } from "./OrderPurchaseDetail.jsx";
 import ProductPreviewPanel from "../../components/customer/ProductPreviewPanel.jsx";
@@ -553,6 +554,7 @@ export function RealOrderDetailPage({ routes }) {
   return <>
     <OrderPurchaseDetail order={order} routes={routes} copyOrderCode={copyOrderCode} copyState={copyState}
       onAcceptService={acceptService} serviceBusy={serviceBusy} serviceError={serviceError} onEditCheckout={() => { setCheckoutError(""); setEditingCheckout(true); }} />
+    <OrderSupportActions order={order} routes={routes} />
     {editingCheckout && <PurchaseCheckoutModal initial={checkout} busy={checkoutBusy} submitError={checkoutError} onConfirm={saveCheckout} onClose={() => { if (!checkoutLock.current) setEditingCheckout(false); }} />}
   </>;
 }

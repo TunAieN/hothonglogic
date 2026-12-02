@@ -1,0 +1,294 @@
+BÀN GIAO BÁO CÁO TÀI CHÍNH — VIỆT TRUNG ORDER
+Nhánh: feature/customer-finance-sepay
+Ngày: 02/12/2026, múi giờ Asia/Bangkok (+07)
+
+A. PHẠM VI VÀ FILE THAY ĐỔI
+
+Các thay đổi sau thuộc nhiệm vụ báo cáo. Workspace đã có nhiều thay đổi khác
+trước nhiệm vụ; không hoàn tác, commit hoặc gộp những thay đổi đó.
+
+Backend, trong logistics-backend/:
+- app/Services/Reports/FinancialReportScope.php: phạm vi phiếu/kiện, bộ lọc,
+  nhận diện demo qua quan hệ thật, ngày nghiệp vụ, tiền Decimal, phân trang SQL.
+- app/Services/Reports/SalesReporting.php: cấu phần phiếu, doanh số phải trả,
+  số đơn/phiếu/kiện riêng, nhóm kho/dịch vụ/tuyến và chi tiết từng dòng phí.
+- app/Services/Reports/CashCollectionReporting.php: giao dịch confirmed theo
+  received_at; nạp ví theo webhook processed + intent completed + ledger.
+- app/Services/Reports/ReceivablesReporting.php: số dư hiện tại của tập phiếu,
+  trả trước/một phần/trả sau/COD/nhận tại kho, hạn có căn cứ.
+- app/Services/Reports/FreightContributionReporting.php: nối kiện VN -> kiện CN
+  -> lô -> allocation, phân biệt estimated/confirmed, tỷ lệ bao phủ, biên cước.
+- app/Services/Reports/FinancialReconciliationReporting.php: cảnh báo hóa đơn,
+  phiếu legacy, phiếu đã trả thiếu hóa đơn, giao dịch thiếu ngày; truy nguồn
+  hóa đơn, phiếu, dòng chi tiết, giao dịch, đơn và kiện, không sửa chứng từ.
+- app/Services/Reports/FinancialReportService.php: tổng hợp 5 miền, KPI, kỳ trước,
+  biểu đồ và các định nghĩa trả về cùng dữ liệu.
+- app/Services/Reports/RevenueReportService.php: adapter contract v1; bỏ phép
+  đếm trộn ID và drilldown lặp tiền hóa đơn cho nhiều đơn. v1 vẫn giữ tên trường,
+  nhưng revenue/paid đã được chuẩn hóa và notes nêu rõ nghĩa. Frontend dùng v2.
+- app/GraphQL/Resolvers/RevenueReportResolver.php: resolver báo cáo, bộ lọc,
+  truy nguồn mới; không gọi dịch vụ ghi thanh toán.
+- graphql/reports.graphql, graphql/schema.graphql: contract v2 có kiểu rõ ràng,
+  bổ sung bộ lọc và các truy vấn revenueFinancialReport, revenueFinancialTrace,
+  revenueFinancialOptions; cùng guard api và permission revenue_report.read.
+- scripts/revenue-report-audit.php: CLI audit bằng transaction READ ONLY,
+  không ghi DB; output schema và số liệu tổng hợp, không tài khoản ngân hàng.
+- tests/Feature/FinancialRevenueReportTest.php: fixture ẩn danh, transaction
+  rollback trên logistics_system_test, kiểm tra allowlist MySQL 127.0.0.1:3311.
+
+Frontend, trong admin-panel/:
+- src/pages/revenue-report/api.ts: contract v2, hủy request cũ, xuất đủ trang,
+  kiểm tra số dòng/ID trùng, báo lỗi ngắn gọn thay vì in nguyên request GraphQL.
+- src/pages/revenue-report/index.tsx: 4 tab, KPI, biểu đồ, bảng, bộ lọc chờ áp
+  dụng, drawer truy nguồn, link chứng từ, trạng thái tải/rỗng/lỗi và nút hủy xuất.
+- src/pages/revenue-report/revenue-report.css: navy/xanh dương, lưới responsive,
+  bảng cuộn ngang và phân cấp thông tin.
+- src/pages/revenue-report/xlsx.ts: ZIP/OOXML XLSX thực, ô tiền là số, văn bản
+  inline chống thực thi công thức từ dữ liệu, nhiều sheet có định nghĩa/đơn vị.
+- tests/revenueReport.test.tsx, tests/revenueReport.vitest.config.mjs: kiểm thử
+  giao diện, áp dụng bộ lọc, drawer, xuất nhiều trang và cấu trúc XLSX.
+
+Không thêm dependency, migration hoặc backfill. Không sửa service thanh toán,
+SePay, COD, GHN, giá cước, xuất kho hay tạo đơn trong phạm vi nhiệm vụ này.
+
+B. QUY TẮC TÍNH VÀ CHỐNG ĐẾM TRÙNG
+
+1. Phạm vi thời gian
+Input dateFrom/dateTo là ngày lịch theo Asia/Bangkok. Lighthouse DateTime đang
+dùng định dạng YYYY-MM-DD HH:mm:ss không có offset, nên backend giữ phần Y-m-d
+trước khi đổi biên sang UTC. Khoảng lọc: [đầu ngày từ, đầu ngày sau ngày đến).
+DB/app lưu UTC; nhóm ngày/tuần ISO/tháng/quý/năm theo +07. Kỳ trước có cùng số
+ngày ngay trước kỳ chọn; biểu đồ điền nhóm rỗng và ghép nhóm theo thứ tự kỳ.
+Khoảng tối đa 10 năm. Ngày received_at không được thay bằng ngày issued_at.
+
+2. Doanh số và cấu phần
+Phiếu waiting_payment/partial_paid/paid theo payment_vouchers.created_at.
+Loại draft/cancelled và trạng thái không thuộc tập phát sinh hợp lệ.
+- Cấu phần dương = SUM(payment_voucher_items.amount khi amount > 0).
+- Điều chỉnh/cấn trừ = SUM(amount khi amount < 0).
+- Phải trả = SUM(payment_vouchers.total_amount), mỗi phiếu một lần.
+- Dịch vụ quản trị = shipping_fee + weight_fee + surcharge.
+- order_amount, deposit, china_domestic_shipping, domestic_shipping tách riêng.
+  Ship nội địa chưa có bằng chứng principal/agent nên không tự gọi doanh thu thuần.
+- deposit_applied/customer_credit là cấn trừ, không phải dịch vụ hay chiết khấu.
+- legacy_reconciliation được giữ và cảnh báo, không tự coi là dịch vụ.
+Nếu phiếu thiếu toàn bộ dòng cấu phần, KPI cấu phần trả null, không thay bằng 0.
+Tổng cấu phần không bị ép bằng tổng phiếu: phần lệch được đưa ra đối soát.
+Chi tiết cấu phần chỉ có giá trị dòng; không phân bổ toàn bộ tiền phiếu cho mỗi
+dòng hoặc mỗi đơn khi không có bằng chứng phân bổ.
+
+3. Tiền nhận
+Nguồn chính: payment_transactions.status = confirmed, theo received_at,
+không giới hạn bởi ngày tạo phiếu. Giao dịch confirmed trên phiếu đã hủy vẫn
+là tiền đã nhận; không tự xóa dòng tiền khi chưa có sự kiện hoàn tiền.
+- customer_balance -> wallet_used, không tiền mới vào ngân hàng.
+- provider ghn_cod_qa -> qa_cod, loại khỏi tiền thực nhận cả khi xem demo.
+- phiếu deposit -> deposit_received; còn lại -> voucher_payment.
+- wallet_topup: intent completed, ledger tồn tại, không có transaction được
+  liên kết; một webhook processed/intent (chọn ID nhỏ nhất), theo occurred_at.
+Không cộng webhook/intent của voucher_payment với transaction lần thứ hai.
+Thực nhận = deposit_received + voucher_payment + wallet_topup.
+Phân biệt phương thức và provider ở bảng/biểu đồ. Tiền thu chưa phân bổ dịch vụ
+được ghi Chưa phân bổ, không gán toàn bộ cho Nhanh/Thường.
+Không dùng invoices.paid_amount làm dòng tiền theo ngày phát hành.
+Giao dịch thiếu received_at không tự lấy created_at; đưa vào cảnh báo.
+
+4. Công nợ
+Số dư = MAX(ROUND(total_amount) - ROUND(paid_amount), 0) từng phiếu.
+Đây là số dư HIỆN TẠI của tập phiếu tạo trong kỳ, không snapshot lịch sử.
+Không sử dụng expires_at để tự sinh hạn nợ. due_at chỉ từ phê duyệt trả sau.
+Authorization approved phải chưa bị thu hồi/hoàn, còn hạn phê duyệt hoặc đã
+giao nhiệm vụ/bàn giao. Trả sau chia chưa xác định hạn/chưa đến hạn/quá hạn.
+COD chia chưa bàn giao/chờ thu hộ/đã giao chờ chuyển tiền theo dấu mốc hiện có;
+các mốc đó không phải bằng chứng ngân hàng. Phiếu hết số dư ra khỏi bảng chờ thu.
+Không đồng nhất waiting_payment với quá hạn, COD approved với thực nhận.
+Nguồn GHN COD hiện có chỉ là QA; chưa tuyên bố có đối soát ngân hàng production.
+
+5. Giá vốn và chênh lệch cước
+Mỗi dòng là payment_voucher_packages, cước từ shipping_fee đã chốt.
+Nối vn_packages.cn_package_id và cn_batch_id đến allocation của chính cost/lô.
+Allocation tổng hợp độc lập; kiểm tra tổng phân bổ = confirmed_total.
+Kiện CN có nhiều liên kết phiếu hoạt động được coi mơ hồ, không cộng giá vốn.
+Vốn hợp lệ khi status confirmed, currency VND, có allocation đúng kiện, không
+mơ hồ và tổng allocation khớp tổng confirmed của lô.
+- Vốn confirmed KPI = SUM(allocated_amount) của các kiện hợp lệ trong phạm vi.
+- Chênh lệch = SUM(shipping_fee - allocated_amount) trên chính những kiện đó.
+- Biên = chênh lệch/cước * 100, chỉ khi cước > 0.
+- Bao phủ = số dòng kiện có vốn hợp lệ / tổng dòng kiện chọn * 100.
+- Không có kiện hợp lệ -> vốn/chênh lệch null. Có kiện nhưng chưa có vốn ->
+  bao phủ 0%; không có kiện -> bao phủ null.
+- estimated_total là CẤP LÔ, không cộng lặp theo kiện và không gọi confirmed.
+- CNY chưa có contract snapshot tỷ giá hợp lệ -> null; không lấy tỷ giá hôm nay.
+Không dùng cn_batches.freight_cost hay shipping_tasks.estimated_shipping_fee
+thay giá vốn xác nhận. Không có chỉ tiêu lợi nhuận ròng.
+Lô chưa có phiếu không nằm trong KPI giá vốn PHÂN BỔ cho tập phiếu; CLI audit
+chỉ rõ các lô ngoài phạm vi này để đối chiếu với tổng partner_batch_costs.
+
+6. Dimension và demo
+Bộ lọc kho VN/khách/nhóm khách/trạng thái áp trên phiếu; kho CN/tuyến/đối tác/
+dịch vụ/giá vốn chọn tập phiếu bằng EXISTS, tránh JOIN nhân tiền. Khi chọn một
+dịch vụ, tổng phiếu vẫn gồm tất cả cấu phần của tập phiếu được chọn; phần cước
+và vốn chỉ xét kiện phù hợp. Không tự phân bổ hàng hóa cấp phiếu cho dịch vụ.
+Kho VN NULL có nhóm Chưa xác định và có thể chọn warehouseId=0.
+Dịch vụ Nhanh/Thường dùng service_*_snapshot của dòng kiện; thiếu -> Chưa phân loại.
+Không tính lại bằng bảng giá hiện hành. shipping_rates.id=1 là giá khách legacy;
+partner_rate_cards.id=1 là giá vốn demo, không cùng một ý nghĩa.
+Demo dùng is_demo qua dịch vụ của kiện/lô, tuyến, đối tác, bảng giá vốn và
+dịch vụ/tuyến của bảng cước khách đã áp dụng. Có một quan hệ demo thì loại toàn
+phiếu khi includeDemo=false, không gắn demo từ chuỗi mã hoặc đoán dữ liệu legacy.
+Nạp ví không phân bổ kho/tuyến/dịch vụ: loại khỏi các bộ lọc dimension đó.
+Số đơn = DISTINCT ID đơn thật từ quan hệ phiếu và kiện, UNION trước khi đếm.
+Số phiếu và số kiện riêng, không COALESCE ID đơn với ID phiếu.
+
+7. Phân trang, quyền, XLSX
+Bảng v2 phân trang/sắp xếp SQL, 1–200 dòng/request, sort allowlist.
+Tất cả truy vấn mới dùng guard api + revenue_report.read. Link chứng từ đích
+vẫn áp permission hiện hành của trang đó.
+XLSX lấy đến lastPage của từng tập: phiếu, cấu phần, tiền nhận, công nợ, giá vốn,
+đối soát. Không còn HTML .xls và không giới hạn tổng xuất ở 100 dòng.
+Có sheet thông tin, kỳ, bộ lọc, định nghĩa, KPI và phân bổ tổng hợp.
+Giới hạn tài nguyên 50.000 dòng cộng tất cả tập; vượt giới hạn thì từ chối rõ
+ràng và yêu cầu chia kỳ, không xuất thiếu. Kiểm tra total/ID trùng giữa các trang.
+Ngoài số dòng và ID, kiểm tra tổng KPI và các nhóm tiền giữa từng request xuất.
+Export nhiều request không phải snapshot DB đóng băng xuyên toàn bộ lần xuất;
+tránh thay đổi dữ liệu cùng lúc. Không tự khóa hoặc cập nhật tài chính để xuất.
+
+C. ĐỐI SOÁT DATABASE THẬT
+
+Không tìm thấy datbase12(1).sql trong workspace. Dùng MySQL logistics_system
+hiện tại qua transaction READ ONLY; không import hoặc giả định có dump.
+Audit tại 11:31 ngày 02/12/2026 (+07). Các số sau có thể đổi do tác vụ vận hành.
+
+Chỉ tiêu                       Snapshot được cung cấp       MySQL hiện tại
+Đơn hàng                       61                            62
+Phiếu                          41                            43
+Hóa đơn                        26 (19 cọc, 7 vận chuyển)     28 (20 cọc, 8 vận chuyển)
+Giao dịch confirmed            31 / 16.500.213               33 / 17.030.709
+Tổng hóa đơn vận chuyển        14.579.751                    15.098.290
+Tổng dòng hóa đơn vận chuyển   14.959.679                    15.478.218
+Chênh dòng - tổng hóa đơn      +379.928                      +379.928
+Phiếu shipping chờ thanh toán  12 / 5.106.297                12 / 5.106.297
+partner_batch_costs confirmed  2 / 555.000 (demo)            4 / 1.490.000
+COD approved                   4 / 2.169.408                 4 / 2.169.408
+Pickup approved                2 / 950.000                   2 / 950.000
+GHN COD QA settlement          0                             0
+Mã hóa đơn cuối                HD000026                      HD000028
+
+DB mới có thêm đơn/phiếu/hóa đơn; không phải cùng snapshot. Chênh tổng thu
+530.496 = 11.957 + 518.539; không sửa dữ liệu để ép khớp snapshot cũ.
+Migration 049, 060–071 đều đã được ghi nhận. Nhiệm vụ này không chạy migration.
+
+Kỳ 01/01–02/12/2026             Không demo (mặc định)         Bao gồm demo
+Tổng cấu phần dương            21.810.718                    23.291.214
+Điều chỉnh/cấn trừ             -155.646                      -167.603
+Phải trả theo phiếu            20.668.467                    22.137.006
+Cước/dịch vụ quản trị          16.348.885                    17.543.885
+Tiền nhận gồm nạp ví           16.532.170                    17.050.709
+Công nợ hiện tại               4.156.297                     5.106.297
+Đơn / phiếu / kiện             31 / 40 / 18                 33 / 43 / 21
+Vốn PHÂN BỔ hợp lệ             null                          785.000 (demo)
+Chênh lệch cước có vốn         null                          410.000 (demo)
+Bao phủ giá vốn                0%                            14,29% (3/21)
+
+Tiền nhận không demo = 1.932.419 cọc + 14.579.751 thanh toán phiếu + 20.000
+nạp ví. Khi có demo, cộng thêm 518.539 thanh toán phiếu demo. 20.000 nạp ví
+không có payment_transaction: vì vậy không so trực tiếp KPI này với 33 giao dịch.
+Tổng phải trả all 22.137.006 = paid_amount 17.030.709 + số dư 5.106.297.
+Tổng cấu phần ròng all 23.123.611 khác phải trả 986.605 do dữ liệu legacy,
+được cảnh báo ở phiếu, không biến phần chênh thành doanh thu mới.
+API cũ đọc dòng hóa đơn trả 15.478.218 và đếm trộn được 10 "đơn"; không thể
+so sánh trực tiếp với tập phiếu mới vì phạm vi khác. Kiểm chứng cùng HD000011:
+phép đếm cũ ra 2, quan hệ đơn thật chỉ có 1; báo cáo mới đếm ID đơn thật.
+
+Các trường hợp bắt buộc:
+- HD000004: 272.520 - 272.500 = +20.
+- HD000009: 135.000 - 306.720 = -171.720.
+- HD000011: 11.802.159 - 11.250.531 = +551.628. Cọc chưa được thể hiện tương
+  ứng trong chi tiết; cần quy tắc đối soát có chứng từ trước khi sửa lịch sử.
+- Ba phiếu cọc đã paid thiếu hóa đơn: DC000005=126.000, DC000006=131.393,
+  DC000007=6.552; tổng 263.945. Không loại tiền nhận chỉ vì thiếu hóa đơn.
+- Phiếu cần kiểm tra: PT000019 lệch +551.628; PT000016 lệch +400.680;
+  PT000014 lệch +34.297. PT000008/PT000004 có dòng điều chỉnh legacy dù tổng
+  đã khớp. Tổng 11 cảnh báo: 3 hóa đơn, 5 phiếu, 3 thiếu hóa đơn.
+- Kho NULL giữ 18.071.680 phải trả, không biến mất khi nhóm kho.
+- Dữ liệu mặc định: 18/18 kiện thiếu vốn confirmed hợp lệ; chưa có cơ sở
+  báo lãi thực tế. Bao gồm demo: 18/21 kiện chưa có nguồn vốn hợp lệ.
+- Tổng cost confirmed 1.490.000 gồm 210.000 + 345.000 + 705.000 + 230.000.
+  Lô QC011220263 có 705.000 nhưng chưa liên kết phiếu; không nhân giá vốn này
+  vào các phiếu/kiện khác. 3 dòng đã liên kết có vốn phân bổ 785.000.
+- PT000036: Tiêu chuẩn 10kg, cước 335.000, vốn 210.000, chênh 125.000,
+  waiting_payment, demo, bảng khách 851 / bảng vốn 1.
+- PT000037: Nhanh 10kg, cước 525.000, vốn 345.000, chênh 180.000,
+  waiting_payment, demo, bảng khách 852 / bảng vốn 2.
+- PT000043 là mẫu mới: Tiêu chuẩn 10kg, cước 335.000, vốn 230.000,
+  chênh 105.000, paid nhưng vẫn demo theo quan hệ. Không gọi là lãi vận hành.
+
+D. KIỂM THỬ VÀ CÁCH CHẠY LẠI
+
+Backend chuyên biệt:
+  cd logistics-backend
+  php vendor/bin/phpunit --filter FinancialRevenueReportTest
+26 test pass, 324 assertions tại lần kiểm tra chuyên biệt cuối.
+Bao gồm phiếu không hóa đơn/chờ thu/một phần/đủ, cọc/cấn trừ, SePay không lặp,
+nạp ví/dùng ví, COD approved/QA/thu confirmed, hạn trả sau/approval hết hạn/hoàn,
+một đơn nhiều kiện/một phiếu nhiều đơn, hóa đơn dòng kiện và phí cấp phiếu,
+lệch hóa đơn, estimated/confirmed/CNY, demo/legacy, kho NULL, cancelled,
+timezone/biên ngày/nhóm tháng/kỳ trước, phân trang 205 dòng, query không ghi DB,
+GraphQL guard và serialization. Test giá cước/progressive dùng bộ regression
+ShippingRateServiceTest, ShippingRateWorkspaceTest, CrossBorderFoundationTest.
+
+Frontend:
+  cd admin-panel
+  node ../customer-web/node_modules/vitest/vitest.mjs run --config tests/revenueReport.vitest.config.mjs
+  npm run build
+Vitest dùng pool threads vì môi trường chặn spawn forks (EPERM), không thêm
+dependency. Có cảnh báo jsdom không hỗ trợ pseudo-element getComputedStyle.
+Kết quả cuối: 8/8 test frontend pass, gồm phát hiện tổng tiền thay đổi dù số
+dòng không đổi, xuất nhiều trang đủ ID và truy nguồn chứng từ.
+
+XLSX độc lập: tạo workbook ẩn danh 205 dòng; Python zipfile.testzip kiểm tra CRC,
+ElementTree đọc mọi XML/relationship, xác nhận 206 row gồm header, ô cuối số 205,
+không có thẻ công thức dù văn bản bắt đầu bằng =. Không kiểm thử bằng sửa DB thật.
+Đã kiểm tra UI thật ở http://localhost:5174/revenue-report: tổng không demo,
+3 hóa đơn lệch và drawer HD000011; link chứng từ và dòng phí cấp phiếu hiện rõ.
+
+CLI read-only:
+  php scripts/revenue-report-audit.php
+  php scripts/revenue-report-audit.php --report
+  php scripts/revenue-report-audit.php --report --demo
+  php scripts/revenue-report-audit.php --report --from=2026-01-01 --to=2026-12-02
+Không đưa output có thông tin khách hàng/tài khoản vào fixture hoặc commit.
+
+Regression liên quan cuối: 91 test pass, 1.009 assertions (gồm 26 test báo cáo).
+GraphQL lighthouse:validate-schema pass. npm run build pass (TypeScript + Vite).
+
+Full backend suite: 497 test, 4.272 assertions; 476 pass, 12 skip, 7 error,
+2 failure. Vì vậy CHƯA đạt điều kiện toàn bộ regression xanh.
+- 7 error thuộc PurchaseCheckoutTest: schema SQLite in-memory của test thiếu
+  order_items.shop_id trong khi CustomerPurchaseRequestService đang ghi cột này.
+- 2 failure thuộc AdminAuthenticationQaE2ETest: assertDatabaseCount đếm toàn bộ
+  personal_access_tokens, trong khi DB QA có sẵn 1 token. Test kỳ vọng 1/2 nhưng
+  có 2/3. Chạy riêng nhóm này vẫn tái hiện, không qua code báo cáo.
+- Các file test checkout/auth và CustomerPurchaseRequestService không có diff
+  trong nhiệm vụ này. Giữ nguyên vì yêu cầu giới hạn sửa code vào phần báo cáo;
+  không xóa token QA hoặc thay luồng checkout để làm xanh kết quả.
+- Chạy riêng PurchaseCheckoutTest tái hiện 7/7 error thiếu shop_id; chạy riêng
+  AdminAuthenticationQaE2ETest tái hiện 2 failure trên 4 test, không gọi báo cáo.
+Không coi test skip hoặc lỗi ngoài phạm vi là pass. Chi tiết giới hạn này là
+phần nghiệm thu còn tồn tại, không phải tuyên bố hoàn tất mọi tiêu chí.
+
+E. GIỚI HẠN DỮ LIỆU VÀ TRIỂN KHAI
+
+- Chưa có nguồn đủ chi phí cho lợi nhuận ròng/doanh thu kế toán: không tạo số giả.
+- Thiếu snapshot FX CNY được chuẩn hóa: chưa quy đổi giá vốn CNY.
+- Thiếu event history đầy đủ: không dựng công nợ lịch sử; ghi rõ current cohort.
+- Đối soát GHN có trong schema là QA; không suy diễn tiền ngân hàng production
+  từ staging/demo. Cần nguồn production hợp lệ trước khi công bố COD settlement.
+- Chưa có phân bổ tiền thu theo dịch vụ: hiển thị Chưa phân bổ.
+- Bộ chọn dimension tải tối đa 2.000 lựa chọn/loại; dữ liệu lớn hơn cần bổ sung
+  tìm kiếm server cho bộ chọn. Các bảng tiền đã phân trang tại DB.
+- XLSX nhiều request có giới hạn tài nguyên và không khóa snapshot xuyên request.
+- Không tự sửa HD000004/9/11, legacy, thêm hóa đơn cọc hoặc sửa số dư.
+- Không migration/backfill nào cần chạy cho thay đổi này. Deploy code backend và
+  frontend cùng phiên bản; nếu môi trường bật Lighthouse schema cache thì làm mới
+  cache schema theo quy trình triển khai hiện hành. Không reset database.

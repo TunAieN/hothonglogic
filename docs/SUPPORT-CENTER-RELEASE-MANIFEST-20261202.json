@@ -1,0 +1,538 @@
+{
+  "source_commit": "7878b02502f50d8ae4a51deba4204ef6df094a96",
+  "approval": "NOT APPROVED FOR DEPLOYMENT",
+  "schema": "Only 000072 and 000073; no new migration for SC-ACCEPT-01 or SC-REG-02; SePay requires existing 000049/000050/000053 baseline",
+  "patch_sha256": "fe89e45b607aee5bbe33efb472889c8b76ee9a3ba77830cf606defb01ca354d7",
+  "source_zip_sha256": "2aeb598af99b09544a93d59d5dd8a00ae81ff07b94a2c3ad8572c39b2c75393e",
+  "files": [
+    {
+      "path": "admin-panel/src/app/resources.ts",
+      "selection": "Support Center file/integration only",
+      "candidate_sha256": "f59d11a031cb3d3a517840c6168a2990d7358531b0cea70cf391467cec4480ea",
+      "working_tree_sha256": "47a558f519f66de9d818e1335459a55bf408d6f91e768146394962af077e37b9",
+      "source_base_sha256": "8594c8ac6f190a4400263d90e56188a15e399011e35e38b6df93ae418e147342"
+    },
+    {
+      "path": "admin-panel/src/app/routes.tsx",
+      "selection": "Support Center file/integration only",
+      "candidate_sha256": "32b4fbbdee275466c985ac7d8fdec7ff4da7b3f5d27772bb56cedda274dd6f70",
+      "working_tree_sha256": "96868b35196ba33d324274da25936f6b2c74e53fc306dca75837b718d3a624c8",
+      "source_base_sha256": "08bd8643799298dce1187626cdb9c64442440de67c9441d4138c46de6f9e1beb"
+    },
+    {
+      "path": "admin-panel/src/layouts/admin/sider.tsx",
+      "selection": "Support Center file/integration only",
+      "candidate_sha256": "9ef03df767ab7a6a322739cfcf57b518a7ff2d27c951148ca6009b0d21a8c23b",
+      "working_tree_sha256": "db0b25cecb219e27649823d612ddef90ac1977a392fb12f38048901fec122a8b",
+      "source_base_sha256": "1b0cfb640575b38e5849f64cb214890b94d1a6a3a2e7aca8746e3882c06107e2"
+    },
+    {
+      "path": "admin-panel/src/pages/china-warehouse/components/ReconcilePackageModal.tsx",
+      "selection": "Support Center file/integration only",
+      "candidate_sha256": "48b8cbc775f687092f3007a05a05c55449dfa2cb2aec2acf552ddc6972998e93",
+      "working_tree_sha256": "0d8ebaa6ec5bcd83b7fcfd5e2455693b557f0e6663d04f962c53b4714ba21167",
+      "source_base_sha256": "80e98595c49cbf1f67c8395ec9bc3dc0809c9fabda2bca49be68725a69aba17e"
+    },
+    {
+      "path": "admin-panel/src/pages/support-center/CaseDetail.tsx",
+      "selection": "Support Center file/integration only",
+      "candidate_sha256": "721cdaf93dfb89db3d23a6c1b4db31c16adb4a5987c2de84af2db83e9738fe88",
+      "working_tree_sha256": "ba319acb3bc70eaa50f7d11cfa9c03b0d8205d4e8b7dd15694b392eee0dd3e72",
+      "source_base_sha256": null
+    },
+    {
+      "path": "admin-panel/src/pages/support-center/RefundPanel.tsx",
+      "selection": "Support Center file/integration only",
+      "candidate_sha256": "75e0abd9bc28b4e90550d6b0c45af6390fc978f70ea4d95bac4c27440ac6415d",
+      "working_tree_sha256": "75e0abd9bc28b4e90550d6b0c45af6390fc978f70ea4d95bac4c27440ac6415d",
+      "source_base_sha256": null
+    },
+    {
+      "path": "admin-panel/src/pages/support-center/WarehouseCaseLink.tsx",
+      "selection": "Support Center file/integration only",
+      "candidate_sha256": "1731dc956c719fcd2582a2a2965a43ab16fb1c015631500e48e124440d9c9f01",
+      "working_tree_sha256": "1731dc956c719fcd2582a2a2965a43ab16fb1c015631500e48e124440d9c9f01",
+      "source_base_sha256": null
+    },
+    {
+      "path": "admin-panel/src/pages/support-center/api.ts",
+      "selection": "Support Center file/integration only",
+      "candidate_sha256": "f08519aaca08c67cd7ce359ea9c8a0477051b8d57be7b0958597fdde3d710671",
+      "working_tree_sha256": "ec157c48028e6f5e10d77ec53f6a72986b2858ad5d41857bc5a5dfe026f2d543",
+      "source_base_sha256": null
+    },
+    {
+      "path": "admin-panel/src/pages/support-center/index.tsx",
+      "selection": "Support Center file/integration only",
+      "candidate_sha256": "549d823f230813590bef6f69a9b041a8137d89994c0555e61593672c57d7d323",
+      "working_tree_sha256": "633a82aeafaf8531fe45bf4841da857c0e34c4c07c29b3c5d67dc424bffad925",
+      "source_base_sha256": null
+    },
+    {
+      "path": "admin-panel/src/pages/support-center/support-center.css",
+      "selection": "Support Center file/integration only",
+      "candidate_sha256": "a3ad90948bd8366f87eb3c1112d35c0d599489f91ab047d410702bc19b663919",
+      "working_tree_sha256": "a3ad90948bd8366f87eb3c1112d35c0d599489f91ab047d410702bc19b663919",
+      "source_base_sha256": null
+    },
+    {
+      "path": "admin-panel/src/pages/vietnam-warehouse/components/PackageErrorDetailModal.tsx",
+      "selection": "Support Center file/integration only",
+      "candidate_sha256": "4d836d752b288eba2f877807bdb211a4c3776d8ab11b347615abbb631106b458",
+      "working_tree_sha256": "0bff5e34138ba0e9e861eed338cd89601f74ce93a12391e5cecac03a32dae0a1",
+      "source_base_sha256": "66e246de9fa59ba8903206aec0584415c4b331a70850372ee68b00aa21b77f7f"
+    },
+    {
+      "path": "admin-panel/tests/supportCenter.test.tsx",
+      "selection": "Support Center file/integration only",
+      "candidate_sha256": "c7ae70da254d2507c8f13a64463feace99ce1a36ffea86d235288af524375320",
+      "working_tree_sha256": "c7ae70da254d2507c8f13a64463feace99ce1a36ffea86d235288af524375320",
+      "source_base_sha256": null
+    },
+    {
+      "path": "admin-panel/tests/supportCenter.vitest.config.mjs",
+      "selection": "Support Center file/integration only",
+      "candidate_sha256": "9c3cfe240b5775eab075ee6b157ef27879081045308a24b5e44fa80fc021a7f6",
+      "working_tree_sha256": "9c3cfe240b5775eab075ee6b157ef27879081045308a24b5e44fa80fc021a7f6",
+      "source_base_sha256": null
+    },
+    {
+      "path": "customer-web/src/api/customerPortal.js",
+      "selection": "Support Center file/integration only",
+      "candidate_sha256": "b2de49a2e4abdea838dab2d228ff73b801c581a7e8ecdf997d3578943865d08f",
+      "working_tree_sha256": "dee829c37f79229bcf079da3cd0bf167934aa0797e7fc86c1dc757232dc7bec9",
+      "source_base_sha256": "526d1ab7211fed746cc46be0ff75879d904685679b197142efc84843b08003c1"
+    },
+    {
+      "path": "customer-web/src/config/customerPortal.js",
+      "selection": "Support Center file/integration only",
+      "candidate_sha256": "4e3e9f53fdeb68a08cee62e3a38264fff88f9b67b742d68820883860a03370f6",
+      "working_tree_sha256": "81cbc38237280d7517e1c51a3a6221e3472ba86cba7528c6c3dd52f26080c801",
+      "source_base_sha256": "6559596879068b4acffb3cca014eeb6fbb23b6a91814e5f50181d4dbde6db361"
+    },
+    {
+      "path": "customer-web/src/pages/customer/CustomerPortalPage.jsx",
+      "selection": "Support Center file/integration only",
+      "candidate_sha256": "84d38961564d59f7fe60f9f1fbedd3d2280d8d5cab243086f9caf925dd25031b",
+      "working_tree_sha256": "6215f52a9f1555fb18430eee0c9457b7b54b235c203fed66046560a640a3614a",
+      "source_base_sha256": "68d4b5d8fa04e26390c1aa81afecd12c7dee3a94ca70b2c11ecea4638594d8ef"
+    },
+    {
+      "path": "customer-web/src/pages/customer/RealPurchasePages.jsx",
+      "selection": "Support Center file/integration only",
+      "candidate_sha256": "b7245349a1e15540316978b3feb36c56459775de1d1edf993c7b1abac3c934c3",
+      "working_tree_sha256": "59af5db9d598be71ae7dbab35b214c36d3c5421bec1b88255ecd7cbf4abdd870",
+      "source_base_sha256": "3c1396f1b65679a39380eeb4e28a88f42e928c29ccb8e36d6dbb5e6e943ba080"
+    },
+    {
+      "path": "customer-web/src/pages/customer/RealSupportRequestsPage.jsx",
+      "selection": "Support Center file/integration only",
+      "candidate_sha256": "342db46592ccba575f9db0793069eb57a1b0d7ca5dce5309f335f3a71f243fb9",
+      "working_tree_sha256": "4c05f40d68b55634571cbd0380cf8bf082d995e864e759b4927733eb9d6066ce",
+      "source_base_sha256": null
+    },
+    {
+      "path": "customer-web/src/pages/customer/RealSupportRequestsPage.test.jsx",
+      "selection": "Support Center file/integration only",
+      "candidate_sha256": "5764e81310506d64f95e39ce9068dbea75e7a6d74bfcb676e2ec165295fe12a8",
+      "working_tree_sha256": "615428a944fd2e652675c96548b2f26e49de43f0ccf0fa35bd6226b18afcefc2",
+      "source_base_sha256": null
+    },
+    {
+      "path": "customer-web/src/pages/customer/support-center.css",
+      "selection": "Support Center file/integration only",
+      "candidate_sha256": "6137ecf80e94c056552b79fb4c2fad904305d4f5e733362872ea0595fa594d09",
+      "working_tree_sha256": "be4cb8caac84b351f89b9dd76d15baa5917d078bf87985fae5b7838d0f28b752",
+      "source_base_sha256": null
+    },
+    {
+      "path": "logistics-backend/app/Console/Commands/GrantSupportCenterPermissions.php",
+      "selection": "Support Center file/integration only",
+      "candidate_sha256": "37f612691af8c9ed320051ec21f340707b09a3082c404a1ed6bae94634e0a728",
+      "working_tree_sha256": "37f612691af8c9ed320051ec21f340707b09a3082c404a1ed6bae94634e0a728",
+      "source_base_sha256": null
+    },
+    {
+      "path": "logistics-backend/app/Http/Controllers/SupportCaseController.php",
+      "selection": "Support Center file/integration only",
+      "candidate_sha256": "3a150dd786a96317443af3af1c02c66d1792baf64226609556701ee02ddf7831",
+      "working_tree_sha256": "3a150dd786a96317443af3af1c02c66d1792baf64226609556701ee02ddf7831",
+      "source_base_sha256": null
+    },
+    {
+      "path": "logistics-backend/app/Models/CaseAction.php",
+      "selection": "Support Center file/integration only",
+      "candidate_sha256": "ca04939b665b4d17c57e6bacf852616eada456d11e21106db16b7b605b11a367",
+      "working_tree_sha256": "ca04939b665b4d17c57e6bacf852616eada456d11e21106db16b7b605b11a367",
+      "source_base_sha256": null
+    },
+    {
+      "path": "logistics-backend/app/Models/CaseAttachment.php",
+      "selection": "Support Center file/integration only",
+      "candidate_sha256": "7284b3b4ed57d52274715b5fa793a68d7b909533608216d1b09e44a32698c2c3",
+      "working_tree_sha256": "7284b3b4ed57d52274715b5fa793a68d7b909533608216d1b09e44a32698c2c3",
+      "source_base_sha256": null
+    },
+    {
+      "path": "logistics-backend/app/Models/CaseMessage.php",
+      "selection": "Support Center file/integration only",
+      "candidate_sha256": "8bd2357de99c0f28a24f35a6a4a840dbcd6b94b4a82c7d14028871db09186a8c",
+      "working_tree_sha256": "8bd2357de99c0f28a24f35a6a4a840dbcd6b94b4a82c7d14028871db09186a8c",
+      "source_base_sha256": null
+    },
+    {
+      "path": "logistics-backend/app/Models/PaymentVoucher.php",
+      "selection": "Support Center file/integration only",
+      "candidate_sha256": "382a0e2683ed46267957e3a248a5744321fd31542bff58b50ef60f693d223383",
+      "working_tree_sha256": "382a0e2683ed46267957e3a248a5744321fd31542bff58b50ef60f693d223383",
+      "source_base_sha256": "e00f396a5ba1353d1ecd5add2cbb3a4ba9beceec4d64f11ac2fedb255988aa19"
+    },
+    {
+      "path": "logistics-backend/app/Models/RefundRequest.php",
+      "selection": "Support Center file/integration only",
+      "candidate_sha256": "def174d6e0ea1f40654ec7b43a5f80f215bd390f2043c98e43d37c31dc179423",
+      "working_tree_sha256": "def174d6e0ea1f40654ec7b43a5f80f215bd390f2043c98e43d37c31dc179423",
+      "source_base_sha256": null
+    },
+    {
+      "path": "logistics-backend/app/Models/SupportCase.php",
+      "selection": "Support Center file/integration only",
+      "candidate_sha256": "52cb837d69ac9c2290686851138c53033b1d160ad1e57ade8ec1e8cf91a98073",
+      "working_tree_sha256": "52cb837d69ac9c2290686851138c53033b1d160ad1e57ade8ec1e8cf91a98073",
+      "source_base_sha256": null
+    },
+    {
+      "path": "logistics-backend/app/Observers/WarehouseSupportObserver.php",
+      "selection": "Support Center file/integration only",
+      "candidate_sha256": "59de323275f59f6e5810579433b491183ee19dfdbcf83dd5c051dd35e634e268",
+      "working_tree_sha256": "59de323275f59f6e5810579433b491183ee19dfdbcf83dd5c051dd35e634e268",
+      "source_base_sha256": null
+    },
+    {
+      "path": "logistics-backend/app/Providers/AppServiceProvider.php",
+      "selection": "Support Center file/integration only",
+      "candidate_sha256": "d991545c0238e34b6c47d767240542ccfa9dc5eeb77b980b49195378e90ec8f0",
+      "working_tree_sha256": "d991545c0238e34b6c47d767240542ccfa9dc5eeb77b980b49195378e90ec8f0",
+      "source_base_sha256": "68587740cdfe2228a632a15c5fdb51356eca7dba1fe4dac4d66653f568f7646e"
+    },
+    {
+      "path": "logistics-backend/app/Services/Payments/PaymentVoucherService.php",
+      "selection": "SC-ACCEPT-01 recalculate guard + SC-REG-02 customer lock at deposit create/confirm; excludes unrelated manual-bank hunks",
+      "candidate_sha256": "07c084f076d6b9caacb2a1683cbcda8d41a69961b44c9d7e307041db61f0b536",
+      "working_tree_sha256": "ec1578a40fe6aa35f78f91af13a61701b30d27c2c341bfc98b1649cf5b5d5baf",
+      "source_base_sha256": "4a6644c3759e86ed38ea7bd46bf609b69a3a084399dc89b1481be3edbdc19c92"
+    },
+    {
+      "path": "logistics-backend/app/Services/Payments/SepayWebhookService.php",
+      "selection": "SC-REG-02 only: PaymentVoucher import + ingest duplicate classification + receive gap-lock/retry fix; excludes unrelated account/reference hardening",
+      "candidate_sha256": "6133919077b63f1a2c666100166a34a81030d82ca82ba0f7832211a55390713e",
+      "working_tree_sha256": "b770d49f6a3776c1c7722232e22678c499fffbd4b5e9b8371a0dd350c3b019bc",
+      "source_base_sha256": "1567e48b33b9b0b5b008b33c76d2fad721b7aa0f05fcba47dd46dfb4d8e6c584"
+    },
+    {
+      "path": "logistics-backend/app/Services/Support/CancellationEligibility.php",
+      "selection": "Support Center file/integration only",
+      "candidate_sha256": "5a6da7d8f564fbe93b6ad617298878abb3329c04ac1f558d0c979b91f0f924ac",
+      "working_tree_sha256": "5a6da7d8f564fbe93b6ad617298878abb3329c04ac1f558d0c979b91f0f924ac",
+      "source_base_sha256": null
+    },
+    {
+      "path": "logistics-backend/app/Services/Support/CaseRefundService.php",
+      "selection": "Support Center file/integration only",
+      "candidate_sha256": "779f9f42571f1758eb96f9c949cd4bc0f434e841b5a19b385f8c2a529ad62f9e",
+      "working_tree_sha256": "779f9f42571f1758eb96f9c949cd4bc0f434e841b5a19b385f8c2a529ad62f9e",
+      "source_base_sha256": null
+    },
+    {
+      "path": "logistics-backend/app/Services/Support/CaseWorkflow.php",
+      "selection": "Support Center file/integration only",
+      "candidate_sha256": "698e6ae63812c46ad1d311e43161f723734928b8a5382a8fe5ce64939f26227e",
+      "working_tree_sha256": "698e6ae63812c46ad1d311e43161f723734928b8a5382a8fe5ce64939f26227e",
+      "source_base_sha256": null
+    },
+    {
+      "path": "logistics-backend/app/Services/Support/SupportCaseService.php",
+      "selection": "Support Center file/integration only",
+      "candidate_sha256": "a8c1ca805b4aa84afbb4bd7e50cff6b7541f3662c9ab08e043b1c7f15b640110",
+      "working_tree_sha256": "a8c1ca805b4aa84afbb4bd7e50cff6b7541f3662c9ab08e043b1c7f15b640110",
+      "source_base_sha256": null
+    },
+    {
+      "path": "logistics-backend/app/Services/Support/WarehouseCaseService.php",
+      "selection": "Support Center file/integration only",
+      "candidate_sha256": "2d113e4a9041bb2187cd2570f31031d2d08bd0a43d8c9616299a4630922f6f4c",
+      "working_tree_sha256": "2d113e4a9041bb2187cd2570f31031d2d08bd0a43d8c9616299a4630922f6f4c",
+      "source_base_sha256": null
+    },
+    {
+      "path": "logistics-backend/config/support_center.php",
+      "selection": "Support Center file/integration only",
+      "candidate_sha256": "5c40d68111edae1120cd09a4bcd4438cc89bcbb398735d14668a6ade1feee734",
+      "working_tree_sha256": "5c40d68111edae1120cd09a4bcd4438cc89bcbb398735d14668a6ade1feee734",
+      "source_base_sha256": null
+    },
+    {
+      "path": "logistics-backend/database/migrations/2026_12_02_000072_create_support_center.php",
+      "selection": "Support Center file/integration only",
+      "candidate_sha256": "9b03602b8d1fd539d9847196a365ae8027f4e68c007f56612e7bf9e60d779884",
+      "working_tree_sha256": "9b03602b8d1fd539d9847196a365ae8027f4e68c007f56612e7bf9e60d779884",
+      "source_base_sha256": null
+    },
+    {
+      "path": "logistics-backend/database/migrations/2026_12_02_000073_complete_support_center_links.php",
+      "selection": "Support Center file/integration only",
+      "candidate_sha256": "bc0ec1808e8184f53504fd1eef398a433a0cda7ebbdc768cfb052857175cdb39",
+      "working_tree_sha256": "bc0ec1808e8184f53504fd1eef398a433a0cda7ebbdc768cfb052857175cdb39",
+      "source_base_sha256": null
+    },
+    {
+      "path": "logistics-backend/routes/api.php",
+      "selection": "Only support-cases route block; excludes shipping-rate-workspace",
+      "candidate_sha256": "e7f3a6f000f02545d5282d6ac13c16b17a6804ce0fefe792f1581c277d98d13e",
+      "working_tree_sha256": "2e8eed6fb98c0ad4beac9b89544fa951e867865946e9a929d1cebe8199f4e816",
+      "source_base_sha256": "3d809d7fd148cf3622dcb9897f8a8894af27d5305594ed897babb2104649c57a"
+    },
+    {
+      "path": "logistics-backend/routes/web.php",
+      "selection": "Support Center file/integration only",
+      "candidate_sha256": "8af9a61a9a0dd2c1b1ee9693799d9c40e368cc14591d5af573c9d2ad0a3ce711",
+      "working_tree_sha256": "8af9a61a9a0dd2c1b1ee9693799d9c40e368cc14591d5af573c9d2ad0a3ce711",
+      "source_base_sha256": "314122599be479555d13911f3226aac0bb1a5ef188880ad43f41ffeb8656892c"
+    },
+    {
+      "path": "logistics-backend/scripts/support-center-qa-fixture.php",
+      "selection": "Support Center file/integration only",
+      "candidate_sha256": "c06fd970bbacb51e2866fc66f792e984c26b75251166e214ea84f5320fabc96e",
+      "working_tree_sha256": "c06fd970bbacb51e2866fc66f792e984c26b75251166e214ea84f5320fabc96e",
+      "source_base_sha256": null
+    },
+    {
+      "path": "logistics-backend/scripts/support-center-test-schema.php",
+      "selection": "Support Center file/integration only",
+      "candidate_sha256": "2639c3f9de91b70523135647d0c5a69cd7f810234b2823374741aeb7560972f3",
+      "working_tree_sha256": "2639c3f9de91b70523135647d0c5a69cd7f810234b2823374741aeb7560972f3",
+      "source_base_sha256": null
+    },
+    {
+      "path": "logistics-backend/tests/Feature/CustomerFinanceSepayTest.php",
+      "selection": "Only signature/expired-timestamp no-persistence test: compare before/after count on shared QA; excludes all pending shipping/SePay feature tests",
+      "candidate_sha256": "ec08cdd01e2b5b8bf6589470971cf1cec0d92f7e9d6b784eabfc3f1c42b95d32",
+      "working_tree_sha256": "5edae753383448aea644eba0f572c2888e403ced3242e4c1aa68f8b09e7a8ffd",
+      "source_base_sha256": "a488dabfafa6a48642a1ebf9d34bbea723f839be0c03e2caa9e43554dca7d9d1"
+    },
+    {
+      "path": "logistics-backend/tests/Feature/SepayConcurrencyAcceptanceTest.php",
+      "selection": "Support Center file/integration only",
+      "candidate_sha256": "5387b069ac00bb20899283623c76cc12a960071fe857db2b98c76f76e2c77a9e",
+      "working_tree_sha256": "5387b069ac00bb20899283623c76cc12a960071fe857db2b98c76f76e2c77a9e",
+      "source_base_sha256": null
+    },
+    {
+      "path": "logistics-backend/tests/Feature/SepayVoucherMysqlConcurrencyTest.php",
+      "selection": "Support Center file/integration only",
+      "candidate_sha256": "c0d45e9a466b399ff633af119b7e8728eabf0c16530697cc7345d566908936d9",
+      "working_tree_sha256": "f95ccc23683d8e0cb8a3a4d93f45b38faa4c28539bd9038a20c5249dba153933",
+      "source_base_sha256": null
+    },
+    {
+      "path": "logistics-backend/tests/Feature/SupportCancellationConcurrencyTest.php",
+      "selection": "Support Center file/integration only",
+      "candidate_sha256": "704f6bab2b9c5a4bcd079b5c99a296c86e44a1de148e713b257c135cfc8429f7",
+      "working_tree_sha256": "704f6bab2b9c5a4bcd079b5c99a296c86e44a1de148e713b257c135cfc8429f7",
+      "source_base_sha256": null
+    },
+    {
+      "path": "logistics-backend/tests/Feature/SupportCancellationTest.php",
+      "selection": "Support Center file/integration only",
+      "candidate_sha256": "9cdd0753ebe03feb81512052fe78edf59fe26ceea88fee6fa909cf4732d282e6",
+      "working_tree_sha256": "9cdd0753ebe03feb81512052fe78edf59fe26ceea88fee6fa909cf4732d282e6",
+      "source_base_sha256": null
+    },
+    {
+      "path": "logistics-backend/tests/Feature/SupportCenterConcurrencyTest.php",
+      "selection": "Support Center file/integration only",
+      "candidate_sha256": "da5a5b6bd49ff708bf7af94065fdf1bae1005491fda3be0865ac6751b9fd5e28",
+      "working_tree_sha256": "da5a5b6bd49ff708bf7af94065fdf1bae1005491fda3be0865ac6751b9fd5e28",
+      "source_base_sha256": null
+    },
+    {
+      "path": "logistics-backend/tests/Feature/SupportCenterTest.php",
+      "selection": "Support Center file/integration only",
+      "candidate_sha256": "d5b5dd5517462cf6b28d49a47a7cfe4f864063e70191a1d1ed6adf8da046ccd8",
+      "working_tree_sha256": "d5b5dd5517462cf6b28d49a47a7cfe4f864063e70191a1d1ed6adf8da046ccd8",
+      "source_base_sha256": null
+    },
+    {
+      "path": "logistics-backend/tests/Support/SepayConcurrencyWorker.php",
+      "selection": "Support Center file/integration only",
+      "candidate_sha256": "db07b1e69866f15d29e70811ee320272af9001101d929f99cf60894823b1422b",
+      "working_tree_sha256": "db07b1e69866f15d29e70811ee320272af9001101d929f99cf60894823b1422b",
+      "source_base_sha256": null
+    }
+  ],
+  "dependencies": [
+    {
+      "path": "logistics-backend/composer.json",
+      "base_sha256": "cc8a2053493cb7b2b41693b213eeb69f9f22332b2eaf6a60fdfcd888f839eaf3",
+      "working_tree_sha256": "cc8a2053493cb7b2b41693b213eeb69f9f22332b2eaf6a60fdfcd888f839eaf3",
+      "different_from_base": false
+    },
+    {
+      "path": "logistics-backend/composer.lock",
+      "base_sha256": "71283a86b7879afed526a4a31cd4764fcbad6b06dd81a81702752b1ac582394f",
+      "working_tree_sha256": "71283a86b7879afed526a4a31cd4764fcbad6b06dd81a81702752b1ac582394f",
+      "different_from_base": false
+    },
+    {
+      "path": "admin-panel/package.json",
+      "base_sha256": "a57f1e5cf5384071e73dc46bb8be3ece913604da45ef5a2e663dddaaed4235d5",
+      "working_tree_sha256": "d1707804955f0e20fb15cf2eec4a093509b2134dab4014e513ebcfb8fcff3bee",
+      "different_from_base": false
+    },
+    {
+      "path": "admin-panel/package-lock.json",
+      "base_sha256": "7411059169cdedbe26ff650d1ec779230caaa48ad996984362834d0d46e35919",
+      "working_tree_sha256": "2da28180b090f5d4d619eb71f48300371a7d5f51f4fe3be089136cb16c521ada",
+      "different_from_base": false
+    },
+    {
+      "path": "customer-web/package.json",
+      "base_sha256": "316f3c35126d5fcc36832422e0b6e4ab1e4742d2d164596eb9abc72ad6db7125",
+      "working_tree_sha256": "ba4ea6402951ead78cef82335e910257821d6b123e243f7b2840b5607badbaff",
+      "different_from_base": false
+    },
+    {
+      "path": "customer-web/package-lock.json",
+      "base_sha256": "9203062409015a8a6dffad13062e9d48418d88998830a3cd6175b5b4b1753d6f",
+      "working_tree_sha256": "eeb061d41750aa17ed8397921f845ab9b484dbc421a9edb91097d6e327e49a96",
+      "different_from_base": false
+    },
+    {
+      "path": "logistics-backend/app/Services/Payments/CustomerFinanceService.php",
+      "base_sha256": "bf8dcc2ae2a7f29db6686191ab929bc2f04be3cdfac5a02ae6d3d7743295d5a5",
+      "working_tree_sha256": "e43b49f73dfdcc3da6486fdf87df8000bac0cd007a07ea9d21437a957fdf9147",
+      "different_from_base": true
+    },
+    {
+      "path": "logistics-backend/app/Services/Payments/SepayWebhookService.php",
+      "base_sha256": "1567e48b33b9b0b5b008b33c76d2fad721b7aa0f05fcba47dd46dfb4d8e6c584",
+      "working_tree_sha256": "b770d49f6a3776c1c7722232e22678c499fffbd4b5e9b8371a0dd350c3b019bc",
+      "different_from_base": true
+    },
+    {
+      "path": "logistics-backend/app/Services/Reports/RevenueReportService.php",
+      "base_sha256": "b22655a71044d6ef9bb20248b20fe1b798ba2206f2aa2812b6a5b1ca79dbce91",
+      "working_tree_sha256": "7ce13f3df72c3fea25367099a87cae0f3bc3e33b25d0b1f95bf63d106be08722",
+      "different_from_base": true
+    },
+    {
+      "path": "logistics-backend/app/Services/Auth/PermissionService.php",
+      "base_sha256": "f1772a70c20ac720879c9d596fce3ef96150e508564159b949c40938c203183a",
+      "working_tree_sha256": "f1772a70c20ac720879c9d596fce3ef96150e508564159b949c40938c203183a",
+      "different_from_base": false
+    },
+    {
+      "path": "logistics-backend/app/Models/Order.php",
+      "base_sha256": "653dbee20c5988d1eca958b6d240ce13fc705fd259a8e29ac90a8a8bfc234324",
+      "working_tree_sha256": "653dbee20c5988d1eca958b6d240ce13fc705fd259a8e29ac90a8a8bfc234324",
+      "different_from_base": false
+    },
+    {
+      "path": "logistics-backend/app/Models/PaymentTransaction.php",
+      "base_sha256": "62b28baeef31108c400e7be8d3394ec81fc99324f191aedac9086f6f6a297a34",
+      "working_tree_sha256": "62b28baeef31108c400e7be8d3394ec81fc99324f191aedac9086f6f6a297a34",
+      "different_from_base": false
+    },
+    {
+      "path": "logistics-backend/app/Models/CustomerPaymentIntent.php",
+      "base_sha256": "a7b5a3ec0b087f774379869b16000d2220e78108070c4f22e0e0001c7c5dd5a2",
+      "working_tree_sha256": "a7b5a3ec0b087f774379869b16000d2220e78108070c4f22e0e0001c7c5dd5a2",
+      "different_from_base": false
+    },
+    {
+      "path": "logistics-backend/app/Models/SepayWebhookEvent.php",
+      "base_sha256": "606fa4020b8ff7558c69dc50217add9d242444cc1526a5af24cb31fd4680223f",
+      "working_tree_sha256": "606fa4020b8ff7558c69dc50217add9d242444cc1526a5af24cb31fd4680223f",
+      "different_from_base": false
+    },
+    {
+      "path": "logistics-backend/app/Models/CustomerBalanceLedger.php",
+      "base_sha256": "1b2fec31502e90a90174e6208900db5992e9bc147e77796a61a0207599ac8bfe",
+      "working_tree_sha256": "1b2fec31502e90a90174e6208900db5992e9bc147e77796a61a0207599ac8bfe",
+      "different_from_base": false
+    },
+    {
+      "path": "logistics-backend/app/Services/Payments/CustomerNotificationService.php",
+      "base_sha256": "fe1a0002c4d817ca6d8abaa6c70f2ce74f5241b6527b6c55c15212934995b6ee",
+      "working_tree_sha256": "fe1a0002c4d817ca6d8abaa6c70f2ce74f5241b6527b6c55c15212934995b6ee",
+      "different_from_base": false
+    },
+    {
+      "path": "logistics-backend/app/Services/Payments/CustomerLedgerService.php",
+      "base_sha256": "3dc02a3cda19a3fdda5854ea657477cebdbf24d90b844a2550ee8a78976841be",
+      "working_tree_sha256": "3dc02a3cda19a3fdda5854ea657477cebdbf24d90b844a2550ee8a78976841be",
+      "different_from_base": false
+    },
+    {
+      "path": "logistics-backend/config/sepay.php",
+      "base_sha256": "76c38a52b7c7ac61f3f3bf48c473dcdc99a7204eb65786e494327f254130cc24",
+      "working_tree_sha256": "76c38a52b7c7ac61f3f3bf48c473dcdc99a7204eb65786e494327f254130cc24",
+      "different_from_base": false
+    },
+    {
+      "path": "logistics-backend/database/migrations/2026_11_23_000049_create_customer_finance_sepay_domain.php",
+      "base_sha256": "dc0fd8c07d98944ae11a0ea96d7021da6be88d3af1d78d6f4481cb851b1639cb",
+      "working_tree_sha256": "dc0fd8c07d98944ae11a0ea96d7021da6be88d3af1d78d6f4481cb851b1639cb",
+      "different_from_base": false
+    },
+    {
+      "path": "logistics-backend/database/migrations/2026_11_23_000050_harden_sepay_webhook_events.php",
+      "base_sha256": "71facce3c3482e8a14c6f331aded6464cf10cac53b4916a5a11fb08b8180a444",
+      "working_tree_sha256": "71facce3c3482e8a14c6f331aded6464cf10cac53b4916a5a11fb08b8180a444",
+      "different_from_base": false
+    },
+    {
+      "path": "logistics-backend/database/migrations/2026_11_26_000053_add_deposit_payment_automation_domain.php",
+      "base_sha256": "e1967b0c5945ce45d60141796e4dc5057dd73914cbbf086b3a586878842e0e6f",
+      "working_tree_sha256": "e1967b0c5945ce45d60141796e4dc5057dd73914cbbf086b3a586878842e0e6f",
+      "different_from_base": false
+    }
+  ],
+  "validation_limit": "Working-tree QA includes other pending modules. Reconstructed candidate requires independent QA; do not infer release approval from working-tree tests.",
+  "technical_status": {
+    "SC_ACCEPT_01": "PASS",
+    "SC_REG_02": "PASS",
+    "candidate_source": "PASS within scoped baseline",
+    "production_activation": "NO-GO"
+  },
+  "qa_verification": {
+    "working_tree": "201 passed / 2934 assertions",
+    "candidate_regression": "151 passed / 2312 assertions",
+    "candidate_concurrency": "19 scenarios x 20 runs = 380 PASS, 0 FAIL; plus no-fake-ACK test: 20 tests / 8802 assertions",
+    "source_equivalence": "All 51 previously tested hashes unchanged; 52nd entry is scoped signature test only",
+    "admin_build": "PASS",
+    "customer_build": "PASS; >500 KB warning",
+    "report": "docs/SUPPORT-CENTER-SC-REG-02-RETEST-20261202.txt",
+    "evidence": ".codex-artifacts/sc-reg-02-20261202/"
+  },
+  "recipe_hashes": [
+    {
+      "path": "ops/support-center/build-release.py",
+      "sha256": "1eae38b8da640beddaadb9778e4314599b7a9932bd94308ddab86459b3b7a88a"
+    },
+    {
+      "path": "ops/support-center/verify-release.py",
+      "sha256": "d51d135d9bf8026de4b7f0981b7653dd1c4d859bf1631c0bdaa08ef56ed5172d"
+    },
+    {
+      "path": "ops/support-center/prepare-qa-source.py",
+      "sha256": "cbda5f451e1cf87ceece5631976bde7c062bde51d03e7f66a7aace05230cac55"
+    },
+    {
+      "path": "ops/support-center/summarize-sc-reg02.py",
+      "sha256": "7f35720d9e524877bea9019dd3a3fa6045722fccc3a0c5fbb564a02e2e2f62bb"
+    }
+  ],
+  "packaging": "Deterministic ZIP entry timestamps pinned to source commit; source package excludes QA autoload, credentials and runtime dependencies.",
+  "acceptance_limit": "Pending report/finance/warehouse/rate features outside the selected patch remain excluded and need separate approval; operational activation gates remain incomplete."
+}

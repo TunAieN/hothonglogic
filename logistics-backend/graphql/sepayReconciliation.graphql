@@ -21,6 +21,28 @@ type SepayWebhookEvent {
   created_at: DateTime!
   updated_at: DateTime!
   intent: CustomerPaymentIntent @belongsTo
+  context: SepayReconciliationContext! @field(resolver: "App\\GraphQL\\Resolvers\\SepayReconciliationResolver@context")
+}
+
+type SepayReconciliationContext {
+  transaction_type: String!
+  customer_id: ID
+  customer_name: String
+  voucher_id: ID
+  voucher_code: String
+  masked_account: String
+}
+
+type SepayReconciliationSummary {
+  total_count: Int!
+  total_amount: String!
+  processed_count: Int!
+  processed_amount: String!
+  review_count: Int!
+  received_count: Int!
+  processing_count: Int!
+  failed_count: Int!
+  retryable_count: Int!
 }
 
 type CustomerPaymentIntent {
@@ -42,9 +64,16 @@ input SepayWebhookEventFilterInput {
   reference: String
   date_from: DateTime
   date_to: DateTime
+  transaction_type: String
+  sort_by: String
+  sort_direction: String
 }
 
 extend type Query {
+  sepayReconciliationSummary(filter: SepayWebhookEventFilterInput): SepayReconciliationSummary!
+    @guard(with: ["api"])
+    @permission(requires: "payments.read")
+    @field(resolver: "App\\GraphQL\\Resolvers\\SepayReconciliationResolver@summary")
   sepayWebhookEvents(filter: SepayWebhookEventFilterInput): [SepayWebhookEvent!]!
     @guard(with: ["api"])
     @permission(requires: "payments.read")

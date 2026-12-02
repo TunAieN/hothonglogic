@@ -109,6 +109,9 @@ export const mapApiBatchToViewModel = (record: BatchApiRecord): BatchViewModel =
     driverPhone: record.driver_phone ?? undefined,
     freightCost: record.freight_cost ?? undefined,
     handedOverAt: record.handed_over_at ?? undefined,
+    createdBy: record.created_by ?? undefined,
+    handedOverBy: record.handed_over_by ?? undefined,
+    packingConfirmedAt: record.partner_confirmed_at ?? undefined,
     dispatchNote: record.dispatch_note ?? undefined,
     departedAt: record.departed_at ?? undefined,
     expectedArrivalAt: record.expected_arrival_at ?? undefined,
@@ -133,13 +136,13 @@ export const mapBatchToEditFormValues = (batch: BatchViewModel): BatchEditFormVa
   packages: batch.packages.map(mapPackageToEditableRow),
 });
 
-export const mapEditFormValuesToInput = (values: BatchEditFormValues): BatchUpdateInput => ({
+export const mapEditFormValuesToInput = (values: BatchEditFormValues, crossBorder = false): BatchUpdateInput => ({
   destination_warehouse_name: values.receivingWarehouseName.trim(),
   shipping_type: values.shippingType,
   departed_at: values.departedAt.format("YYYY-MM-DD HH:mm:ss"),
   expected_arrival_at: values.expectedArrivalAt.format("YYYY-MM-DD HH:mm:ss"),
   note: values.note?.trim() || null,
-  freight_cost: values.freightCost ?? null,
+  ...(!crossBorder ? { freight_cost: values.freightCost ?? null } : {}),
   packages: values.packages.map((pkg) => ({
     id: pkg.id,
     tracking_number: pkg.trackingNumber.trim(),

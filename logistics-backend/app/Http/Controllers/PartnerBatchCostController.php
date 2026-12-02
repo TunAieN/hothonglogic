@@ -25,9 +25,12 @@ class PartnerBatchCostController extends Controller
         $cost = $batch->partnerCost()->first();
 
         return response()->json([
-            'cost' => $cost?->only(['id', 'currency', 'chargeable_weight', 'estimated_total', 'confirmed_total',
-                'surcharge_total', 'status', 'rate_snapshot', 'confirmed_at', 'confirmed_by']),
+            'cost' => $cost ? $cost->only(['id', 'currency', 'chargeable_weight', 'estimated_total', 'confirmed_total',
+                'surcharge_total', 'status', 'rate_snapshot', 'confirmed_at', 'confirmed_by']) +
+                ['confirmed_by_name' => $cost->confirmer?->name] : null,
             'can_confirm' => $cost?->status === 'estimated'
+                && $batch->handed_over_at !== null
+                && config('business.writes_enabled')
                 && config('business.financial_writes_enabled')
                 && $this->permissions->allows($request->user(), 'payments.confirm'),
         ])->header('Cache-Control', 'no-store');

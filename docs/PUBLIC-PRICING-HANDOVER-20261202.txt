@@ -1,0 +1,96 @@
+BÀN GIAO /BANG-GIA VÀ CALCULATOR — 02/12/2026
+
+TRẠNG THÁI
+Đã nối trang công khai với backend chỉ đọc, thay bộ tính frontend bằng API dùng engine hiện tại. Khi có danh mục thực tế và bảng giá khách đúng phạm vi/hiệu lực, calculator tính tiền hàng, cước và tổng khoản đã xác định. Chưa thể chốt tổng đầy đủ: source không có biểu phí mua hộ hoặc engine tự tính các phụ phí thực tế. Không tự tạo phí hoặc dữ liệu giá để lấp chỗ trống.
+Không thực hiện migration, sửa giá, đổi flags, push/merge hoặc thay Support Center/SePay/thanh toán/COD/GHN/kho. Không sửa engine giao dịch, snapshot hay chứng từ cũ. Routes web.php đã có thay đổi Support Center từ trước; phần task này chỉ thêm nhóm public-pricing.
+
+MAPPING ĐÃ ĐỌC TRỰC TIẾP TRÊN MYSQL 3310
+- exchange_rates ID 51: CNY/VND 3600.0000, active, effective_from/updated_at 2026-07-14 08:40:07 UTC. Nguồn chuẩn: OrderPricingService::getActiveExchangeRate, cùng nguồn chốt tỷ giá đơn mua hộ; không gọi ngân hàng ngoài.
+- shipping_rates ID 1: Bảng cước dành cho khách lẻ, active 2026-02-02 đến 2027-02-02, không có cross_border_service_id/cross_border_route_id. Đây là giá khách luồng cũ, không phải giá vốn. Không suy ra nhanh/thường từ ID này.
+- shipping_rates ID 851: [DEMO] VietTrung — Tiêu chuẩn — Quảng Châu/Hà Nội; service 1, route 1, progressive, active từ 2026-12-01.
+- shipping_rates ID 852: [DEMO] VietTrung — Nhanh — Quảng Châu/Hà Nội; service 2, route 1, progressive, active từ 2026-12-01.
+- cross_border_services 1/2, route 1 và đối tác nền tảng mang is_demo=1. Không thể tự coi việc active là xác nhận đây là giá thương mại thật. API công khai loại danh mục DEMO và bảng có tên [DEMO].
+- partner_rate_cards 1/2 và partner_rate_tiers: giá vốn đối tác theo offering; PartnerBatchCostService tính vốn. Không đưa các bảng hoặc giá này ra API khách hàng. Không tìm thấy biểu giá nội bộ thứ ba dành riêng cho calculator.
+- vn_warehouses có kho 1 đang active, tên Kho Việt Nam. Kho tồn tại chưa đủ điều kiện cho khách chọn: phải có tuyến, dịch vụ, offering và đối tác thực tế đang hoạt động.
+- Không có bảng/model/chính sách bậc phí mua hộ, bảo hiểm nhập hàng hoặc lưu kho tự động. Phí extra_fee/wooden_fee/other_fee tại vn_packages/receipts được nhập theo thực tế. Kiểm hàng có trạng thái nghiệp vụ, chưa có biểu phí. Không nhầm insurance_fee của GHN thành bảo hiểm hàng Trung–Việt.
+
+NGUYÊN NHÂN TRANG CŨ TRỐNG
+PricingPage dùng pricingConfig tĩnh (tỷ giá null, khung giá/điểm nhận rỗng), PriceCalculator tính ở frontend. Hai nhóm retail/wholesale còn gộp sai khái niệm khách lẻ/mua hộ và khách sỉ/ký gửi.
+Endpoint portal cũ CustomerFinanceController::pricing/estimate dùng findActiveRate/calculateFee, tức nhánh legacy không có mapping dịch vụ/tuyến. Điều này xác nhận nguy cơ dùng ID 1 nếu sử dụng API cũ cho calculator nhanh/thường. Trang /bang-gia mới không gọi nhánh đó. /tai-khoan/bang-gia và API pricing cũ được giữ nguyên để tránh đổi hành vi ngoài phạm vi; cần kế hoạch chuyển riêng nếu muốn thống nhất cả trang tài khoản.
+
+SƠ ĐỒ DỮ LIỆU
+exchange_rates -> OrderPricingService (chọn tỷ giá, nhân CNY, đổi VND)
+shipping_rates + shipping_rate_details -> ShippingRateService::findExactCrossBorderRate/calculateCrossBorderFee -> CrossBorderTierPricing
+cross_border_services/routes + kho CN/VN + offering + đối tác active, không DEMO -> danh mục khả dụng (không trả giá vốn)
+customer guard + fingerprint mật khẩu + account/customer active -> customers.vip_group của chính phiên hiện tại
+các nguồn trên -> CustomerPricingQuote -> PublicPricingController
+GET /customer-portal/public-pricing
+GET /customer-portal/public-pricing/estimate
+-> publicPricing.js -> PricingPage + LivePriceCalculator -> /bang-gia
+
+QUY TẮC TÍNH VÀ ƯU TIÊN
+- Không cho client tự chọn nhóm khách hoặc bảng giá ID. Khách vãng lai chỉ lấy customer_type NULL. Khách đăng nhập lấy vip_group của chính họ; không có mapping giá theo từng customer_id trong shipping_rates hiện tại.
+- Dịch vụ và tuyến phải khớp chính xác; kho nhận phải đúng kho của tuyến. Dùng selector hiện có: bảng theo kho ưu tiên trước bảng không chỉ định kho, nhóm khách ưu tiên trước nhóm chung, rồi ngày bắt đầu gần nhất; phạm vi bằng nhau mà có nhiều ứng viên bị engine chặn. Không fallback ID 1 hoặc giá đối tác.
+- Giá active, bắt đầu <= ngày nghiệp vụ, kết thúc chưa qua hạn; bảng nháp/tương lai/hết hạn không áp dụng. API no-store/private; mỗi lần tính truy vấn lại dữ liệu hiện hành. Làm mới trang/bảng giá để cập nhật phần bảng hiển thị.
+- CNY = giá một sản phẩm x số lượng bằng multiplyCnyByQuantity, làm tròn 2 chữ số; đổi VND bằng convertCnyToVnd với tỷ giá 4 chữ số và HALF_UP đến đồng. Chặn giá trị lớn trước phép nhân số nguyên để tránh tràn.
+- Cân thực tế và cân quy đổi dùng CrossBorderWeight: kg HALF_UP 3 chữ số; quy đổi = dài x rộng x cao (cm)/6000, HALF_UP 3 chữ số. Cân tính phí = max(thực tế, quy đổi), như CrossBorderRetailQuote. Kích thước phải đầy đủ nếu khai báo một chiều.
+- Không có biểu giá m3 độc lập. Nhập hàng cồng kềnh qua kích thước, không dựng giá VND/m3.
+- whole_weight: toàn bộ kg x đơn giá bậc phù hợp, hoặc fixed/kiện. progressive: từng phần kg x đơn giá tương ứng, cộng rồi HALF_UP đến đồng. Dùng engine hiện có, không sao chép công thức vào JS.
+- Mua hộ: tính tiền hàng khi tỷ giá hợp lệ; phí mua hộ chưa biết luôn cần báo giá. Ký gửi: không yêu cầu giá hàng/số lượng và không cộng tiền hàng/phí mua hộ.
+- Dịch vụ kiểm hàng/đóng gỗ chỉ là yêu cầu báo giá, không cộng số giả. Phụ phí thực tế tại kho chưa biết được chỉ rõ. Giao nội địa chưa đủ dữ liệu, không gọi GHN hoặc cộng phí.
+- Hiện response status=partial, total_vnd=null; known_total_vnd là tổng các dòng đã tính, null nếu chưa có dòng nào. Không hiển thị tổng hoàn chỉnh khi chưa có chính sách đủ điều kiện.
+- UI tự tính lại sau thay đổi (debounce 350ms), hủy request cũ và bỏ kết quả không còn khớp đầu vào. Có loading, lỗi trường, lỗi API, thời điểm tính, bảng cước/bậc đã áp dụng và khoản cần báo giá.
+
+KIỂM THỬ BACKEND
+MySQL QA 127.0.0.1:3311/logistics_system_test, user viettrung_qa_runner. TestCase kiểm tra allowlist và identity trước khi ghi. DatabaseTransactions rollback fixture. Không tạo đơn, phiếu, giao dịch mới trong test calculator.
+Lệnh tại logistics-backend:
+php vendor/phpunit/phpunit/phpunit --filter "PublicPricingTest|ShippingRateServiceTest|CrossBorderFoundationTest|PaymentVoucherAmountsTest|PaymentVoucherServiceResolutionTest" --log-junit ../.codex-artifacts/public-pricing/backend.junit.xml
+Kết quả: 40 tests, 391 assertions, PASS.
+PublicPricingTest có 7 test bao phủ mua hộ/ký gửi, nguồn công khai, nhanh/thường, biên kg/làm tròn, whole_weight/progressive, kích thước, đổi tuyến/kho, cập nhật phí/tỷ giá, thiếu/hết hạn/DEMO, đầu vào sai, kho inactive, giá riêng và không thể giả customer_type, phiên bị thu hồi, không tạo tài chính.
+Đối chiếu trực tiếp với ShippingRateService/OrderPricingService; hồi quy các engine và phiếu thanh toán hiện có.
+
+KIỂM THỬ FRONTEND/BUILD
+Tại customer-web:
+npm test -- --run src/components/pricing/LivePriceCalculator.test.jsx src/pages/customer/RealCustomerFinancePages.test.jsx
+23 tests PASS (3 calculator + 20 hồi quy trang tài chính hiện có).
+npm run build: PASS; Vite còn cảnh báo chunk >500kB của bundle chung. Không mở rộng scope để chia bundle website.
+Kiểm tra HTTP thực tế /bang-gia và public-pricing trả 200; browser hiển thị tỷ giá 3.600 đ, cảnh báo thiếu bảng giá thật, đổi Ký gửi ẩn đầu vào mua hộ, chọn cồng kềnh hiện ba kích thước.
+Kiểm tra mobile bằng viewport 390x844 có giới hạn công cụ: phép đo DOM trả scrollWidth 375 <= innerWidth 390, nhưng ảnh chụp sau đổi viewport có vùng đen/cắt và locator Playwright không khớp AX. Không coi đây là nghiệm thu visual đầy đủ. Chrome native đọc được nhưng không kích hoạt được cửa sổ sau một lần phục hồi. Chưa có kiểm thử trên điện thoại thật hay ảnh QA có kết quả cước hợp lệ. Cần kiểm tra trực quan lại desktop/tablet/mobile trước production.
+Không có 4 ảnh gốc trong đính kèm truy cập được ở task này; đối chiếu bằng source và trang đang chạy.
+
+HƯỚNG DẪN DEMO QA KHÔNG GHI DỮ LIỆU CHÍNH
+1. Dùng QA 3311 đã có schema chuẩn. Không chạy migration hoặc seeder thủ công vào 3310.
+2. Chạy lệnh PHPUnit trên. Test tạo foundation QA trong transaction rồi thay danh mục thành cấu hình thử nghiệm hợp lệ chỉ trong transaction, mọi thay đổi rollback.
+3. Ví dụ test calculator: 100 CNY x 5, tỷ giá fixture 3600, 10kg Tiêu chuẩn -> tiền hàng 1.800.000, cước 335.000, khoản xác định 2.135.000 VND; không phải báo giá đầy đủ do phí mua hộ/phụ phí còn chưa xác định.
+4. Đổi Nhanh 10kg -> cước 525.000; ký gửi -> chỉ dòng cước, không cộng 1.800.000 tiền hàng. 60x50x40cm, thực tế 10kg -> quy đổi 20kg, cước chuẩn 655.000. Kho/tuyến QA thứ hai -> 400.000; update đơn giá trong QA -> 450.000.
+5. Để thử thao tác UI độc lập với backend: chạy test LivePriceCalculator.test.jsx; mock chỉ có trong test, không đóng gói dữ liệu mẫu vào trang thật.
+6. Chạy ứng dụng thật cục bộ: backend php artisan serve --host=127.0.0.1 --port=8000 --no-reload; customer-web npm run dev -- --host 127.0.0.1; mở http://127.0.0.1:5173/bang-gia. Cần triển khai backend route/service cùng frontend. Không nhầm server localhost cũ đang giữ bản giao diện cũ với server 127.0.0.1.
+Không để fixture QA tồn tại trong DB chính hoặc bật hiển thị DEMO trên trang công khai.
+
+CẤU HÌNH THỰC TẾ VÀ PHẦN CẦN DUYỆT
+A. Cần xác nhận danh mục vận chuyển/tuyến/đối tác thực tế, kho nhận và biểu giá bán thương mại để cấu hình qua module /shipping-rates hiện có (quyền shipping_rates.update, giá vốn vẫn cần payments.read). Không đổi is_demo của dữ liệu cũ chỉ để xuất hiện trên trang. Ưu tiên tạo danh mục/phiên bản thực tế theo quy trình đã có, sau phê duyệt ghi dữ liệu production riêng. Không cần migration cho mapping dịch vụ–tuyến–kho–nhóm khách vì schema đã đủ.
+B. Tỷ giá dùng module /exchange-rates (exchange_rates.read/update); đã có tỷ giá hợp lệ, không cần tự thay.
+C. Phí mua hộ: schema hiện tại không có chính sách và service tính. Đề xuất riêng trước khi triển khai: bảng quy tắc phí với bậc giá trị CNY, nhóm khách nullable, tỷ lệ %, mức phí tối thiểu VND nếu nghiệp vụ duyệt, ngày hiệu lực, trạng thái, audit người sửa; kiểm tra khung không chồng/gãy và quyền. Quy tắc tính, cơ sở tính %, làm tròn và mức phí thật phải được chủ nghiệp vụ xác nhận. Pricing service mới dùng chung chính sách này cho quote; việc áp dụng vào đơn/phiếu là scope giao dịch riêng, không thay lịch sử. Chưa tạo migration hoặc quy tắc phần trăm nào. Đây là đề xuất cần duyệt nghiệp vụ/schema và phê duyệt ghi production riêng, chưa phải thay đổi được áp dụng.
+D. Không đề xuất biểu giá bảo hiểm/lưu kho khi chưa có nghiệp vụ xác nhận. Kiểm hàng/đóng gỗ/phụ phí kho và giao nội địa vẫn báo bổ sung.
+E. Trang có thể tính cước đúng khi cung cấp cấu hình khách hàng hợp lệ, nhưng chưa đủ điều kiện nghiệm thu một tổng chi phí mua hộ hoàn chỉnh hoặc phát hành giá thương mại với DB hiện tại. Cần hoàn tất A/C và kiểm tra visual trước khi áp dụng production.
+
+FILE THAY ĐỔI CỦA TASK NÀY
+customer-web/src/api/publicPricing.js (mới)
+customer-web/src/pages/PricingPage.jsx
+customer-web/src/components/pricing/LivePriceCalculator.jsx (mới)
+customer-web/src/components/pricing/LivePriceCalculator.test.jsx (mới)
+customer-web/src/components/pricing/PricingHero.jsx
+customer-web/src/components/pricing/PricingNotes.jsx
+customer-web/src/components/pricing/PricingPage.module.css
+logistics-backend/app/Services/Shipping/CustomerPricingQuote.php (mới)
+logistics-backend/app/Http/Controllers/PublicPricingController.php (mới)
+logistics-backend/routes/web.php (chỉ nhóm route public-pricing trong task này)
+logistics-backend/tests/Feature/PublicPricingTest.php (mới)
+docs/PUBLIC-PRICING-HANDOVER-20261202.txt
+
+BẰNG CHỨ
+.codex-artifacts/public-pricing/backend.junit.xml
+.codex-artifacts/public-pricing/audit.php (chỉ transaction READ ONLY)
+.codex-artifacts/public-pricing/audit-before.json, audit-after.json
+.codex-artifacts/public-pricing/preservation.json: SameRates=true, SameCounts=true, SameFlags=true.
+Đây là đối chiếu các nguồn giá và số lượng tài chính đã đọc, không khẳng định checksum toàn bộ database.

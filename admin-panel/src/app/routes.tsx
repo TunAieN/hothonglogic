@@ -85,6 +85,7 @@ const SepayReconciliationPage = lazy(() =>
 const ShippingRatesPage = lazy(() =>
   import("../pages/shipping-rates").then((module) => ({ default: module.ShippingRatesPage })),
 );
+const SupportCenterPage = lazy(() => import('../pages/support-center').then(module => ({ default: module.SupportCenterPage })));
 const ExchangeRatesPage = lazy(() =>
   import("../pages/exchange-rates").then((module) => ({ default: module.ExchangeRatesPage })),
 );
@@ -180,6 +181,7 @@ export const AppRoutes = () => (
         <Route path="/invoices/:id" element={allow("invoices.read", <InvoiceDetailPage />)} />
         <Route path="/revenue-report" element={allow("revenue_report.read", <RevenueReportPage />)} />
         <Route path="/shipping-rates" element={allow("shipping_rates.read", <ShippingRatesPage />)} />
+        <Route path="/support-center" element={allow("support_cases.read", <SupportCenterPage />)} />
         <Route path="/exchange-rates" element={allow("exchange_rates.read", <ExchangeRatesPage />)} />
         <Route path="/employees" element={allow("employees.read", <EmployeesPage />)} />
         <Route path="/employees/:id" element={allow("employees.read", <EmployeeShowPage />)} />

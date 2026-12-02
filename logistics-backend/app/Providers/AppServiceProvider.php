@@ -25,6 +25,9 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Order::observe(OrderObserver::class);
+        \App\Models\CnPackage::observe(\App\Observers\WarehouseSupportObserver::class);
+        \App\Models\VnPackage::observe(\App\Observers\WarehouseSupportObserver::class);
+        \App\Models\VnBatchReceipt::observe(\App\Observers\WarehouseSupportObserver::class);
         $connection = (string) config('database.default');
         $database = config("database.connections.{$connection}.database");
         $expectedDatabase = config('database.test_database_name');

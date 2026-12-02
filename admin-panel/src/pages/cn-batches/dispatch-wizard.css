@@ -1,0 +1,81 @@
+/* Dispatch-only rules leave the batch detail and editing workspaces unchanged. */
+.cn-dispatch-wizard .ant-modal-container { max-height: 90vh; border-radius: 12px; }
+.cn-dispatch-wizard .ant-modal { max-width: calc(100vw - 48px); }
+.cn-dispatch-wizard .ant-modal-header { padding: 14px 24px; }
+.cn-dispatch-heading { padding-right: 32px; color: #fff; }
+.cn-dispatch-heading > strong { display: block; font-size: 20px; line-height: 1.4; }
+.cn-dispatch-heading > div { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; margin-top: 4px; font-size: 12px; }
+.cn-dispatch-heading .ant-typography, .cn-dispatch-heading .ant-typography-copy { color: #e1e9f4; }
+.cn-dispatch-heading .ant-tag { margin: 0; padding: 0; border: 0; color: #e1e9f4; background: transparent; font-size: 12px; }
+.cn-dispatch-wizard .ant-modal-body { padding: 18px 24px; }
+.cn-dispatch-wizard .ant-steps { margin-bottom: 4px; }
+.cn-dispatch-wizard .ant-steps-item-title { font-size: 13px; }
+.cn-dispatch-wizard .ant-steps-item-description, .cn-dispatch-wizard .ant-steps-item-content { font-size: 11px; }
+.cn-dispatch-summary { display: grid; grid-template-columns: 2fr .8fr 1fr .8fr 1.4fr; margin: 0; padding: 12px 0; border: 1px solid #e1e7ef; border-radius: 8px; background: #f7f9fc; }
+.cn-dispatch-summary > div { min-width: 0; padding: 0 16px; }
+.cn-dispatch-summary > div + div { border-left: 1px solid #e1e7ef; }
+.cn-dispatch-summary dt { margin-bottom: 3px; color: #68798e; font-size: 11px; }
+.cn-dispatch-summary dd { margin: 0; color: #163455; font-weight: 600; font-size: 13px; overflow-wrap: anywhere; }
+.cn-dispatch-wizard h4.ant-typography { font-size: 16px; }
+.cn-dispatch-wizard h5.ant-typography { font-size: 13px; }
+.cn-dispatch-wizard .cn-workspace-stack { gap: 12px; }
+.cn-dispatch-review-count { padding: 3px 9px; border: 1px solid #dde5ef; border-radius: 5px; color: #52657c; background: #f7f9fc; font-size: 12px; }
+.cn-dispatch-wizard .cn-workspace-readiness { padding: 9px 12px; border-radius: 7px; }
+.cn-dispatch-wizard .ant-alert-title { font-size: 13px; }
+.cn-dispatch-wizard .cn-workspace-readiness .ant-alert-description { font-size: 12px; }
+.cn-dispatch-wizard .cn-workspace-table .ant-table-cell { padding: 9px 10px; font-size: 12px; }
+.cn-dispatch-wizard .cn-workspace-table .ant-tag { margin: 0; font-size: 11px; }
+.cn-dispatch-wizard .cn-workspace-table .ant-tag-blue { border-color: transparent; color: #52657c; background: #f1f4f8; }
+.cn-dispatch-confirmation { display: grid; grid-template-columns: 1.65fr 1fr; gap: 24px; padding-top: 16px; border-top: 1px solid #e1e7ef; }
+.cn-dispatch-confirmation .cn-workspace-checks { margin-top: 10px; }
+.cn-dispatch-wizard .ant-checkbox-wrapper { align-items: flex-start; font-size: 13px; }
+.cn-dispatch-wizard .ant-form-item-label { padding-bottom: 5px; }
+.cn-dispatch-wizard .ant-form-item-label > label { height: auto; font-size: 12px; }
+.cn-dispatch-wizard .ant-input-number, .cn-dispatch-wizard .ant-picker, .cn-dispatch-wizard .ant-select { min-height: 38px; }
+.cn-dispatch-wizard .ant-input-number-input { height: 36px; }
+.cn-dispatch-wizard .ant-input:not(textarea) { min-height: 38px; }
+.cn-dispatch-hint { font-size: 12px; line-height: 1.5; }
+.cn-dispatch-wizard .cn-workspace-panel { padding: 0; border: 0; border-radius: 0; }
+.cn-dispatch-packages { border-bottom: 1px solid #e1e7ef; padding-bottom: 12px; }
+.cn-dispatch-packages summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; list-style: none; font-size: 12px; color: #52657c; }
+.cn-dispatch-packages summary::-webkit-details-marker { display: none; }
+.cn-dispatch-packages summary > span:last-child, .cn-dispatch-expand { color: #1755ad; }
+.cn-dispatch-collapse, .cn-dispatch-packages[open] .cn-dispatch-expand { display: none; }
+.cn-dispatch-packages[open] .cn-dispatch-collapse { display: inline; }
+.cn-dispatch-packages[open] .cn-workspace-table { margin-top: 12px; }
+.cn-dispatch-form-group + .cn-dispatch-form-group { padding-top: 16px; border-top: 1px solid #edf0f5; }
+.cn-dispatch-form-group h5 { margin-bottom: 10px !important; }
+.cn-dispatch-wizard .cn-dispatch-form-group .ant-form-item { margin-bottom: 4px; }
+.cn-dispatch-wizard .cn-handover-heading-icon { width: 30px; height: 30px; font-size: 17px; }
+.cn-dispatch-wizard .cn-handover-heading h4 { font-size: 16px; }
+.cn-dispatch-wizard .cn-handover-heading p { font-size: 12px; }
+.cn-dispatch-wizard .cn-handover-card { border-radius: 7px; background: #fbfcfe; font-size: 13px; }
+.cn-dispatch-wizard .cn-handover-facts > div { padding-block: 7px; }
+.cn-dispatch-wizard .cn-handover-warning { font-size: 12px; font-weight: 400; }
+.cn-dispatch-footer-meta { display: flex; gap: 12px; align-items: center; }
+.cn-dispatch-footer-meta .ant-typography { font-size: 11px; }
+.cn-dispatch-wizard .ant-modal-footer .ant-btn { min-height: 36px; }
+.cn-dispatch-wizard summary:focus-visible { outline: 2px solid #1755ad; outline-offset: 4px; border-radius: 3px; }
+@media (max-width: 900px) {
+  .cn-dispatch-summary { grid-template-columns: 1.6fr .8fr 1fr; gap: 12px 0; }
+  .cn-dispatch-summary > div:nth-child(4) { border-left: 0; }
+  .cn-dispatch-confirmation { grid-template-columns: 1.5fr 1fr; gap: 16px; }
+}
+@media (max-width: 767px) {
+  .cn-dispatch-wizard .ant-modal-header, .cn-dispatch-wizard .ant-modal-body, .cn-dispatch-wizard .ant-modal-footer { padding: 12px; }
+  .cn-dispatch-heading > strong { font-size: 18px; }
+  .cn-dispatch-wizard .ant-steps-item-description, .cn-dispatch-wizard .ant-steps-item-content { display: none; }
+  .cn-dispatch-wizard .ant-steps-item-title { font-size: 11px; }
+  .cn-dispatch-confirmation { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .cn-dispatch-footer-meta .ant-typography { display: none; }
+}
+@media (max-width: 540px) {
+  .cn-dispatch-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cn-dispatch-summary > div { padding-inline: 10px; }
+  .cn-dispatch-summary > div:nth-child(odd) { border-left: 0; }
+  .cn-dispatch-summary > div:nth-child(4) { border-left: 1px solid #e1e7ef; }
+  .cn-dispatch-wizard .ant-steps-item-title { display: none; }
+  .cn-dispatch-wizard .ant-steps-item-active .ant-steps-item-title { display: block; }
+  .cn-dispatch-packages summary { align-items: flex-start; flex-direction: column; }
+  .cn-dispatch-wizard .cn-workspace-footer { gap: 10px; }
+}

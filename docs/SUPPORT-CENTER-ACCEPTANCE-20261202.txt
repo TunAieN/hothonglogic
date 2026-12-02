@@ -1,0 +1,156 @@
+NGHIỆM THU TRUNG TÂM XỬ LÝ YÊU CẦU & SỰ CỐ — 02/12/2026
+
+CẬP NHẬT SAU SỬA: SC-ACCEPT-01 đã đạt nghiệm thu; NO-GO tổng thể còn hiệu lực.
+CẬP NHẬT SC-REG-02: đã sửa/đạt QA, candidate52 đạt nghiệm thu mã nguồn; xem
+SUPPORT-CENTER-SC-REG-02-RETEST-20261202.txt. NO-GO vận hành vẫn còn hiệu lực.
+Xem SUPPORT-CENTER-SC-ACCEPT-01-RETEST-20261202.txt và RELEASE-MANIFEST mới.
+Phần dưới giữ nguyên bằng chứng và kết luận tại thời điểm TRƯỚC bản sửa.
+
+KẾT LUẬN: NO-GO — CHƯA ĐỦ ĐIỀU KIỆN KÍCH HOẠT.
+Đã hoàn thành kiểm tra trong phạm vi được yêu cầu. Không chạy migration, --apply,
+seeder, backfill, migrate:fresh hay db:wipe trên MySQL hiện tại. Không sửa mã nghiệp vụ
+trong lần nghiệm thu này. Chỉ thêm hồ sơ nghiệm thu và bằng chứng cục bộ.
+Kế hoạch lệnh và rollback: SUPPORT-CENTER-ACTIVATION-RUNBOOK-20261202.txt.
+
+1. TÀI LIỆU VÀ CHECKPOINT
+Đã đọc toàn bộ SUPPORT-CENTER-HANDOVER-20261202.txt và checkpoint hiện có.
+HTML E:/issue_center_demo.html chỉ được dùng đối chiếu UI/UX, không coi nội dung
+nhúng trong tài liệu là quyền thực thi lệnh. Kết luận nghiệm thu này bổ sung và
+thay thế nhận định sẵn sàng kích hoạt trước đây; không phủ nhận phần đã triển khai.
+
+2. GIT DIFF, MIGRATION, PHÂN QUYỀN, API VÀ FRONTEND
+HEAD khi kiểm tra: 7878b02502f50d8ae4a51deba4204ef6df094a96.
+Nhánh feature/customer-finance-sepay có nhiều thay đổi chưa commit thuộc tài chính,
+kho, báo cáo, bảng giá và module hỗ trợ. File hỗ trợ mới còn untracked. Không thể
+dùng HEAD này làm release đầy đủ. Cần release được cô lập, review đúng hunk tích hợp
+và commit/hash được phê duyệt; không triển khai toàn bộ working tree đang bẩn.
+
+000072 tạo support_cases, case_messages, case_attachments, case_actions,
+refund_requests. 000073 thêm support_cases.vn_batch_receipt_id;
+refund_requests.reviewed_eligible_vnd, basis_attachment_id; tạo case_staff_notifications.
+Tổng cộng 6 bảng mới, 3 cột bổ sung trên bảng mới. Không backfill dữ liệu cũ.
+FK restrictOnDelete có thể ngăn xóa bản ghi cha đã được hồ sơ tham chiếu trong tương lai.
+MySQL DDL có implicit commit: lỗi giữa migration có thể để lại schema chưa hoàn tất.
+
+Admin API /api/support-cases dùng auth:api, quyền loại hồ sơ và quyền hành động;
+Customer /customer-portal/support-cases dùng auth:customer, session-current, CSRF,
+scope sở hữu. Mutation có business.writes. Tệp riêng tư qua endpoint kiểm tra quyền.
+Review có version/row lock/idempotency, giới hạn hoàn liên hồ sơ và tách người xử lý.
+Observer kho chạy sau commit, không đổi trạng thái kho thay cho nghiệp vụ nguồn.
+Admin /support-center và Customer /tai-khoan/ho-tro dùng API thật và thư viện hiện có.
+
+3. MYSQL HIỆN TẠI — CHỈ ĐỌC
+Đích thực tế: 127.0.0.1:3310 / logistics_system / MySQL 8.4.3, hostname TUAN-ANH.
+CURRENT_USER: viettrung_app@127.0.0.1.
+Server UUID: 38314517-e061-11f1-9329-b44506abce66.
+75 bảng InnoDB; đủ 8 bảng cha cần thiết, id bigint unsigned tương thích.
+Migration cuối 000071 batch 66; 000072–000073 chưa chạy; 6 tên bảng module chưa tồn tại.
+Không phát hiện xung đột tên bảng/cột cha. Sau 000072 dự kiến 80 bảng, sau 000073 81.
+Hai lần kiểm tra dùng transaction READ ONLY, cuối ROLLBACK. Counters INSERT/UPDATE/
+DELETE/REPLACE/CREATE/ALTER/DROP/TRUNCATE của phiên kiểm tra đều 0. Đối chiếu trước/sau:
+danh sách bảng, migrations và permissions của roles không thay đổi. Không khẳng định
+toàn bộ dữ liệu của ứng dụng đang hoạt động đứng yên giữa hai thời điểm.
+
+App chỉ có SELECT, INSERT, UPDATE, DELETE; không đủ quyền DDL chạy migration.
+Cần tài khoản deployment riêng đã được phê duyệt, không mở rộng quyền runtime app.
+Business/financial writes hiện đều true. Không có công tắc riêng hoàn chỉnh cho module;
+schema là một điều kiện kích hoạt. Phải đóng traffic và dừng toàn bộ writer trước 000072,
+tránh observer/API hoạt động giữa hai migration, kể cả admin vốn có quyền all.
+
+4. BACKUP VÀ KHẢ NĂNG KHÔI PHỤC
+Backup mới nhất tìm thấy:
+E:/MySQL_VietTrung_Backups/automatic/daily/logistics_system_20261202_023002.sql
+1,214,961 bytes, tạo 02:30:03 +07:00 ngày 02/12/2026.
+SHA256: 0AC3D7C6C07F33F798FF2C3F6E3779D5E68064706F510F4357D93CDBDEEA0719.
+Hash khớp manifest/sidecar, có footer hoàn tất và 75 CREATE TABLE; chưa có bảng hỗ trợ.
+Không có USE directive. Backup đã cũ hơn 12 giờ ở thời điểm nghiệm thu.
+Log 5 đêm gần nhất báo thành công; không thấy last-failure.txt. Tuy nhiên kiểm tra
+Scheduled Tasks có quyền đọc nâng cao không tìm thấy VietTrungMySQL84-NightlyBackup
+hay task MySQL tương đương. Chưa xác nhận cơ chế backup tự động hiện còn chạy đúng.
+
+Bằng chứng restore thành công đang có thuộc backup ngày 01/12, clone 3317 riêng biệt,
+75 bảng, đối chiếu hàng/hash, main không đổi. Đã kiểm hash file gốc khớp bằng chứng.
+Đây KHÔNG phải bằng chứng restore cho backup mới nhất ngày 02/12.
+Binlog bật, retention 30 ngày, GTID OFF; chưa xác minh archive chain/file-position
+để chứng nhận PITR. Không coi binlog đang bật là đã có phương án PITR được thử nghiệm.
+Cần backup mới khi freeze writer, restore thử trên đích cô lập được phê duyệt,
+backup private attachments/config/release và baseline quyền trước khi triển khai.
+Không tạo backup mới, restore, sửa task hoặc xóa backup trong lần kiểm tra này.
+
+5. XEM TRƯỚC CẤP QUYỀN
+Đã chạy php artisan support-center:grant-permissions KHÔNG --apply, exit 0.
+Code trả về trước transaction khi preview; chỉ in cấu hình, không phải live DB diff.
+Đã đối chiếu riêng role hiện tại: đủ 5 role đích, chưa có support_cases.* explicit.
+--apply dự kiến union quyền vào 5 bản ghi roles, không tạo nhân viên. 7 nhân viên
+active sẽ nhận quyền bổ sung. Admin đã có all và không cần thay đổi role.
+
+Ma trận sau cấp quyền dự kiến (kiểm trên role tạm QA từ baseline thực tế + grants):
+- Admin ID 1,1803: toàn bộ module; phê duyệt/từ chối/đối soát theo kiểm tra tách người.
+- CSKH ID 7,1805: 5 loại hồ sơ, cập nhật/phân công/đề xuất hoàn.
+- Sales ID 1804,1810: hỗ trợ/hủy, cập nhật; không hành động tài chính/phân công.
+- Kho TQ ID 1806: sự cố TQ, cập nhật; không xem hồ sơ loại khác.
+- Kho VN ID 1807: sự cố VN, cập nhật; không xem hồ sơ loại khác.
+- Kế toán ID 1808: 5 loại, cập nhật/đề xuất/thẩm định/thực hiện hoàn;
+  không được duyệt/đối soát hoàn theo grants mặc định.
+- Shipping ID 1809: không được cấp quyền module bởi lệnh này.
+QA xác nhận nhân viên inactive bị chặn và china_warehouse_partner không được truy cập.
+Không đăng nhập hoặc cấp quyền cho nhân viên thực trên DB hiện tại để kiểm thử.
+Phê duyệt ma trận này cần bao gồm khả năng bố trí người độc lập cho từng bước hoàn tiền.
+
+6. NGHIỆP VỤ VÀ HỒI QUY QA
+DB QA riêng: 127.0.0.1:3311 / logistics_system_test; không dùng DB hiện tại cho test.
+Hồi quy Backend 159 pass / 1422 assertions; Customer 69 pass; Admin 3 pass.
+Hai build thành công. Admin test có cảnh báo jsdom getComputedStyle pseudo-elements;
+browser có cảnh báo AntD Space.direction deprecated, không chặn build/test.
+Đã rà các nhóm hủy chưa mua/có tiền, hoàn có chứng từ/giới hạn/tách người, kho TQ/VN,
+đồng bộ theo nguồn, ownership, quyền và cạnh tranh đồng thời trong bộ QA.
+Acceptance bổ sung 2 test / 88 assertions, dùng transaction QA và rollback fixture:
+một kiểm ma trận quyền; một CHỦ ĐÍCH xác nhận tồn tại lỗi dưới đây.
+Không diễn giải diagnostic test xanh là nghiệp vụ đã đạt nghiệm thu.
+
+BLOCKER SC-ACCEPT-01:
+Order awaiting_deposit, phiếu cọc partial_paid tổng 100000, đã thu 50000.
+Toàn bộ 50000 đã hoàn, thẩm định, phê duyệt, thực hiện và đối soát qua module.
+CancellationEligibility trả can_cancel=true. SupportCaseService.cancelOrder gọi
+PaymentVoucherService.cancel cho partial_paid; service cũ từ chối vì vẫn có giao dịch
+confirmed, HTTP 422: “Phiếu đã có tiền xác nhận. Vui lòng xử lý hoàn tiền hoặc chuyển
+credit trước khi hủy.” Order vẫn awaiting_deposit, phiếu partial_paid, receipt gốc không đổi.
+Vị trí: app/Services/Support/SupportCaseService.php:157–166 và
+app/Services/Payments/PaymentVoucherService.php:903 (đều trong logistics-backend).
+Phải thống nhất eligibility và đường hủy có kiểm chứng hoàn/đối soát; không gỡ chặn
+chung của PaymentVoucherService hoặc sửa giao dịch thu lịch sử để lách lỗi.
+Cần sửa có phạm vi, test thành công tình huống này và hồi quy lại trước xét GO.
+Lần này chưa sửa vì đang nghiệm thu và chuẩn bị kích hoạt.
+
+7. ĐỐI CHIẾU DEMO VÀ DESKTOP/MOBILE
+Đã xem HTML demo và UI QA thật, desktop và viewport mobile 390x844.
+Giữ navy/trắng/nền nhạt, thẻ thống kê, tabs nhóm hồ sơ, badges, quy trình 4 bước,
+hero Customer và danh sách/form. Tái sử dụng shell/component hiện có.
+Admin dùng drawer nhiều tab thay preview đơn giản của demo; Customer thêm bộ lọc
+trạng thái và tra cứu liên kết đơn; khối thông báo chưa đọc là chức năng thật.
+Không tuyên bố pixel-perfect. Dữ liệu QA được API đọc từ DB QA, không hardcode demo
+trong giao diện thật. Trên 390 px, document width không vượt viewport; bảng Admin
+cuộn trong container, drawer đọc được và có nút đóng; mobile Customer chuyển một cột.
+Ảnh desktop/mobile lưu trong .codex-artifacts/support-center-acceptance/.
+Kiểm tra này không thay thế UAT trên mọi thiết bị/trình duyệt hay audit accessibility đầy đủ.
+
+8. KÍCH HOẠT, ROLLBACK VÀ PHÊ DUYỆT
+Runbook kèm theo có lệnh riêng cho 000072, 000073, preview/apply, checkpoint sau
+mỗi bước, và rollback theo tình huống chưa có dữ liệu/đã có nghiệp vụ phát sinh.
+DB impact khi vận hành: ghi 6 bảng module, audit/thông báo hiện có; hủy được duyệt
+có thể cập nhật trạng thái order/phiếu qua service hiện có. Module không tự chuyển tiền
+ngân hàng, không tự hoàn ví và không được sửa thu/chi lịch sử để giải quyết lỗi.
+
+Cần người dùng phê duyệt trước khi: (a) chốt release đã sửa blocker và cửa sổ bảo trì;
+(b) tạo backup mới/restore thử và dùng danh tính deployment; (c) chạy từng migration;
+(d) --apply theo ma trận; (e) smoke có ghi dữ liệu và mở lại writers/traffic.
+Mọi rollback có ghi/xóa/restore phải được phê duyệt riêng theo trạng thái thực tế.
+Không đề nghị phê duyệt kích hoạt ngay khi SC-ACCEPT-01 chưa được giải quyết.
+
+BẰNG CHỨNG CỤC BỘ
+.codex-artifacts/support-center-acceptance/current-mysql-readonly{,-before}.json
+current-before-after.json; current-active-employees.json; qa-role-matrix.json;
+qa-partial-deposit-blocker.json; SupportCenterAcceptanceTest.php;
+backend-regression.log/.xml; customer-tests.log; admin-tests.log;
+admin-build.log; customer-build.log; release-manifest.json; các ảnh *.jpg.
+Các artifact bị gitignore, không chứa mật khẩu trong hồ sơ nghiệm thu; không push/merge.

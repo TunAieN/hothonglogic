@@ -13,6 +13,39 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class GhnClient
 {
+    private ?array $quoteOrigin = null;
+
+    public function forQuoteOrigin(array $origin): self
+    {
+        $copy=clone $this;
+        $copy->quoteOrigin=$origin;
+        return $copy;
+    }
+
+    public function newProvinces(): array
+    {
+        return $this->newMasterData('/v3/master-data/province/all');
+    }
+
+    public function newWards(int $provinceId): array
+    {
+        return $this->newMasterData('/v3/master-data/ward/all-by-province-id', ['province_id'=>$provinceId]);
+    }
+
+    private function newMasterData(string $path, array $query=[]): array
+    {
+        $rows=[];
+        for($offset=0;$offset<2000;$offset+=200) {
+            $page=$this->request('get',$path,$query+['offset'=>$offset,'limit'=>200]);
+            abort_unless(array_is_list($page),502,'GHN trả danh mục địa chỉ mới không hợp lệ.');
+            foreach($page as $row) {
+                abort_unless(is_array($row) && is_numeric($row['_id']??null) && is_string($row['name']??null),502,'GHN trả danh mục địa chỉ mới không hợp lệ.');
+                if((int)($row['status']??0)===1)$rows[]=['id'=>(int)$row['_id'],'name'=>$row['name'],'parent_id'=>(int)($row['parent_id']??0)];
+            }
+            if(count($page)<200)return $rows;
+        }
+        throw new HttpException(502,'Danh mục GHN vượt giới hạn phân trang.');
+    }
     public const STAGING_URL = 'https://dev-online-gateway.ghn.vn/shiip/public-api';
 
     public const MAX_COD_VND = 50_000_000;
@@ -60,7 +93,14 @@ class GhnClient
 
     public function calculateFee(array $payload): array
     {
-        return $this->request('post', '/v2/shipping-order/fee', $payload);
+        $fee=$this->request('post', '/v2/shipping-order/fee', $payload);
+        abort_unless(isset($fee['total']) && is_numeric($fee['total']) && is_finite((float)$fee['total']) && (float)$fee['total']>=0,502,'GHN chưa trả tổng phí hợp lệ.');
+        return $fee;
+    }
+
+    public function quoteShops(): array
+    {
+        return $this->request('get', '/v2/shop/all', includeShop: false)['shops'] ?? [];
     }
 
     public function calculateLeadtime(array $payload): array
@@ -211,6 +251,7 @@ class GhnClient
 
     private function request(string $method, string $path, array $payload = [], bool $includeShop = true): array
     {
+        if($this->quoteOrigin!==null)abort_unless(in_array($path,['/v3/master-data/province/all','/v3/master-data/ward/all-by-province-id','/master-data/province','/master-data/district','/master-data/ward','/v2/shop/all','/v2/shipping-order/available-services','/v2/shipping-order/fee'],true),403,'Client báo giá chỉ cho phép danh mục và tính phí.');
         $test = config('services.ghn.mode') === 'test';
         try {
             $response = $this->http($includeShop)->{$method}($path, $payload);
@@ -269,7 +310,7 @@ class GhnClient
         }
         $baseUrl = rtrim((string) config($mode === 'test' ? 'services.ghn.test_base_url' : 'services.ghn.base_url'), '/');
         $token = trim((string) config('services.ghn.token'));
-        $shopId = trim((string) config('services.ghn.shop_id'));
+        $shopId = trim((string) ($this->quoteOrigin['shop_id']??config('services.ghn.shop_id')));
 
         if ($mode === 'test' && $baseUrl !== self::STAGING_URL) {
             throw new HttpException(503, 'GHN_MODE=test chỉ cho phép địa chỉ GHN Staging chính thức.');
@@ -292,7 +333,7 @@ class GhnClient
 
     private function integerConfig(string $key): int
     {
-        $value = filter_var(config('services.ghn.'.$key), FILTER_VALIDATE_INT);
+        $value = filter_var($this->quoteOrigin[$key]??config('services.ghn.'.$key), FILTER_VALIDATE_INT);
         if ($value === false || $value <= 0) {
             throw new HttpException(503, 'GHN chưa được cấu hình đầy đủ trên máy chủ.');
         }

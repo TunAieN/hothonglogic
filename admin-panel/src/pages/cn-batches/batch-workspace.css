@@ -268,3 +268,13 @@ h5.cn-handover-card-heading.ant-typography {
   .cn-workspace-footer > .ant-btn { flex: none; }
   .cn-batch-workspace .ant-modal-footer .ant-btn { white-space: normal; height: auto; min-height: 32px; }
 }
+
+.cn-cost-summary { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:16px; border-radius:8px; background:#eef3fa; color:#16345c; }
+.cn-cost-summary strong { font-size:22px; }
+.cn-batch-cost-modal .ant-modal-title { color:#fff; }
+.cn-cost-reconciliation .ant-btn-primary:not(:disabled) { background:#102b50; }
+.cn-cost-facts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px 24px; margin:0; }
+.cn-cost-facts dt { color:#64748b; margin-bottom:4px; }
+.cn-cost-facts dd { margin:0; font-weight:600; overflow-wrap:anywhere; }
+.cn-cost-reconciliation .ant-form { border-top:1px solid #e2e8f0; padding-top:16px; }
+@media (max-width:600px) { .cn-cost-facts { grid-template-columns:1fr; } .cn-cost-summary { flex-wrap:wrap; } }

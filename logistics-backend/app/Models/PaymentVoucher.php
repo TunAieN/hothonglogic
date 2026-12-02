@@ -101,6 +101,10 @@ class PaymentVoucher extends Model
 
     public function getRemainingAmountAttribute(mixed $legacyValue): float
     {
+        if ($this->voucher_type === 'deposit' && ($this->status === self::STATUS_CANCELLED || $this->cancelled_at)) {
+            return 0;
+        }
+
         return (float) max(0, (int) round((float) $this->total_amount) - (int) round((float) $this->paid_amount));
     }
 

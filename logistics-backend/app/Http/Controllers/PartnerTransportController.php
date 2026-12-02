@@ -98,6 +98,9 @@ class PartnerTransportController extends Controller
             'fields' => ['required', 'array'],
             'fields.freight_cost' => ['prohibited'],
         ]);
+        // Laravel removes sibling keys when only fields.freight_cost has a nested
+        // rule. DispatchProgress normalizes and validates the operational fields.
+        $data['fields'] = $request->input('fields');
         $progress = $this->run(fn () => $this->batches->saveDispatchProgress(null, ['id' => $batch, 'input' => $data], partner: true));
         unset($progress['fields']['freight_cost']);
 
@@ -109,7 +112,7 @@ class PartnerTransportController extends Controller
         $this->requirePartner('cn_batches.read');
         $this->requirePartner('cn_batches.dispatch');
         $this->scope->partnerBatches()->findOrFail($batch);
-        $data = $request->validate(['progress_revision' => ['required', 'integer', 'min:1']]);
+        $data = $request->validate(['progress_revision' => ['required', 'integer', 'min:1'], 'freight_cost' => ['prohibited']]);
         $record = $this->run(fn () => $this->batches->dispatch(null, ['id' => $batch, 'input' => $data], partner: true));
 
         return response()->json($this->summary($record));

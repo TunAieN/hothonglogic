@@ -1,0 +1,69 @@
+BÀN GIAO BẢNG GIÁ / GIAO NỘI ĐỊA — 02/12/2026
+
+1. Nguyên nhân 5173 khác 5183
+Hai trang cùng source PricingPage / LivePriceCalculator, API base mặc định cùng origin.
+5173 proxy Laravel 8000 -> logistics_system:3310, demo=false, 0 lựa chọn thương mại.
+5183 proxy public-pricing Laravel 8011 -> logistics_system_test:3311, demo=true,
+2 lựa chọn fixture trong transaction rollback. Không chuyển 5173 sang QA.
+ID 1 là biểu phí legacy đang dùng, thiếu service/route, không chứng minh giá nhanh/thường.
+ID 851/852 và service/route/partner liên quan là DEMO, bị loại khỏi giá công khai thật.
+Các cờ cross_border/customer_billing đã bật; thiếu dữ liệu hợp lệ, không phải cache frontend.
+GHN của môi trường thật đang mode=test, bị chặn công khai như báo giá production.
+GET cuối cả hai API trả 200; file environments-final.json ghi trạng thái đã kiểm tra.
+
+2. File trong phạm vi sửa lần này
+customer-web/src/pages/PricingPage.jsx
+customer-web/src/api/publicPricing.js
+customer-web/src/components/pricing/{DomesticDeliveryPanel,LivePriceCalculator}.jsx
+customer-web/src/components/pricing/PricingWorkspace.module.css
+customer-web/src/components/pricing/DomesticDeliveryPanel.test.jsx
+customer-web/vite.pricing-qa.config.js
+logistics-backend/app/Http/Controllers/PublicPricingController.php
+logistics-backend/app/Services/Shipping/{CustomerPricingQuote,DomesticDeliveryQuote,GhnClient}.php
+logistics-backend/config/pricing_quote.php; logistics-backend/routes/web.php
+logistics-backend/scripts/public-pricing-qa-router.php
+logistics-backend/tests/Feature/DomesticDeliveryQuoteTest.php
+Không sửa header/hero/footer trong lần sửa giao nội địa này. Giữ thay đổi có sẵn của workspace.
+
+3. Nguồn tính Trung Quốc–Việt Nam
+CustomerPricingQuote -> ShippingRateService::calculateCrossBorderFee.
+Chọn offering công khai theo service/route/kho/nhóm khách và biểu phí có hiệu lực.
+Theo bậc lũy tiến của engine; cân tính=max(cân thật,dài*rộng*cao/6000), HALF_UP 3 số lẻ.
+OrderPricingService tính tiền hàng/tỷ giá; phí mua hộ hiện chưa có engine thu tự động hợp lệ.
+Không dùng partner_rate_cards làm giá bán; không sửa công thức voucher cũ.
+
+4. Nguồn giao nội địa
+DomesticDeliveryQuote -> GhnService::quote -> GhnClient::calculateFee, chỉ đọc.
+Tái dùng aggregatePackages: ceil(tổng kg*1000), ceil(max dài), ceil(max rộng), ceil(tổng cao).
+Chọn dịch vụ do GHN trả; đối chiếu shop và địa chỉ kho đã duyệt, không hardcode shop/service.
+Tổng GHN đã gồm thành phần bảo hiểm; chỉ cộng một lần. Mặc định là giá hãng tham khảo.
+Địa chỉ đã lưu giới hạn đúng customer; khách vãng lai nhập tay. Token chỉ ở backend.
+Chưa hỗ trợ địa chỉ hai cấp mới; từ chối is_new_to_address=true, không tự ánh xạ.
+Tài liệu: https://developer.ghn.vn/vi/docs/order/calculate-fee
+
+5. Bằng chứng trong .codex-artifacts/domestic-pricing/
+5173-desktop-body.jpg và 5173-mobile.jpg: trang thật, thiếu cước được nêu rõ.
+5173: mua hộ 100 CNY*5*3600 = 1.800.000đ đã xác định; không giả cước còn thiếu.
+Mobile viewport 390px, nội dung 375px, không tràn ngang.
+GHN Staging trực tiếp, theo cho phép của người dùng: 10kg, 30*25*20cm, khai giá 1.800.000đ.
+Hà Nội 76.100đ=67.100+9.000; TP.HCM 359.900đ=350.900+9.000.
+qa-hanoi.jpg / qa-hcm.jpg và JSON tương ứng ghi kết quả API thật, không phải HTTP fake.
+QA cước tiêu chuẩn 335.000đ; nhanh 525.000đ là fixture, không phải giá bán production.
+Mua hộ + tiêu chuẩn: khoản xác định 2.135.000đ; gồm GHN tham khảo lần lượt 2.211.100/2.494.900đ.
+47 backend tests/455 assertions, 26 frontend tests và build PASS.
+Khách đăng nhập/địa chỉ riêng, nhiều kiện, lỗi hãng và đối chiếu preview: kiểm thử backend QA.
+Chưa xác nhận đăng nhập bằng tài khoản thật trên UI; nhiều kiện chưa gọi hãng trực tiếp.
+Đếm đơn/chứng từ, biểu phí và flags 3310 giữ nguyên; fixture QA rollback về 0.
+Không tạo vận đơn, voucher, hóa đơn, công nợ; không migration, sửa .env, token hoặc push.
+
+6. Cấu hình thương mại cần duyệt — chưa áp dụng
+Chọn dịch vụ nhanh/thường thật, tuyến CN->VN, kho nhận (kho VN ID 1 nếu phù hợp), offering
+và đối tác hợp lệ không DEMO; nhóm khách lẻ/sỉ/VIP áp dụng; ngày bắt đầu/kết thúc.
+Duyệt từng bậc kg, đơn giá VND/kg, progressive hay cách tính hợp lệ, quy đổi/làm tròn.
+Không sửa/promote ID 851/852; giữ ID 1 cho chứng từ legacy. Giá mua hộ/phụ phí cần quy tắc riêng.
+GHN production: shop thực sở hữu, token/mode hiện có được duyệt, district/ward/kho đúng địa chỉ.
+GHN_QUOTE_WAREHOUSE_PICKUPS: JSON {"1":{"shop_id":<shop thật>,"district_id":<quận GHN>,"ward_code":"<phường GHN>"}}.
+Các giá trị phải khớp services.ghn và shop trả về, không dùng ID staging.
+GHN_QUOTE_CUSTOMER_FEE_POLICY mặc định trống = tham khảo; chỉ đặt pass_through nếu duyệt
+thu đúng tổng hãng. Mô hình phụ thu/khách tự trả/phiếu giao cần quy tắc riêng trước khi bật.
+Hiện 5173 chưa sẵn sàng báo tổng chi phí thương mại đầy đủ vì các cấu hình này còn thiếu.

@@ -211,12 +211,12 @@ export const EditBatchModal = ({
                   <Input readOnly value={totals.totalVolume.toFixed(4)} suffix={<span className="batch-edit-unit">m³</span>} />
                 </Form.Item>
               </div>
-              <div className="batch-edit-field">
+              {!batch?.crossBorder && <div className="batch-edit-field">
                 <span className="batch-edit-field-icon" aria-hidden><TagOutlined /></span>
                 <Form.Item label="Giá cước" name="freightCost" rules={[{ type: "number", min: 0, message: "Giá cước không được âm." }]}>
                   <InputNumber min={0} precision={2} addonAfter="RMB" rootClassName="batch-edit-freight" placeholder="Nhập giá cước" style={{ width: "100%" }} />
                 </Form.Item>
-              </div>
+              </div>}
             </div>
           </section>
 

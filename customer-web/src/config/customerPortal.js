@@ -11,7 +11,7 @@ export const customerPortalCapabilities = Object.freeze({
   profile: "read-only",
   password: "ready",
   socialConnections: "needs-backend",
-  support: "needs-backend",
+  support: "ready",
   pricing: "ready",
 });
 

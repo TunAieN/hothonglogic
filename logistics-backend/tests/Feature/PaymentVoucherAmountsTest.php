@@ -555,6 +555,8 @@ class PaymentVoucherAmountsTest extends TestCase
             'payment_method' => 'bank_transfer',
             'bank_name' => 'Ngân hàng kiểm thử',
             'bank_transaction_code' => 'PAY-'.uniqid(),
+            'proof_image_path' => 'qa/verified-transfer.png',
+            'note' => 'Đã kiểm tra chứng từ chuyển khoản QA.',
         ]);
         $this->assertSame(PaymentVoucher::STATUS_PAID, $paid->status);
         $this->assertSame(120000.0, $paid->paid_amount);

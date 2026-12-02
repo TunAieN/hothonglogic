@@ -12,6 +12,9 @@ class ShippingRate extends Model
     public const STATUS_INACTIVE = 'inactive';
 
     protected $fillable = [
+        'cross_border_service_id',
+        'cross_border_route_id',
+        'calculation_method',
         'name',
         'customer_type',
         'route_type',

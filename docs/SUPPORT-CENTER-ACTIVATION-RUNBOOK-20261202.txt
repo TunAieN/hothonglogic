@@ -1,0 +1,110 @@
+KẾ HOẠCH KÍCH HOẠT — CHƯA THỰC THI — 02/12/2026
+
+0. ĐIỀU KIỆN GO VÀ PHÊ DUYỆT RELEASE
+Đọc SUPPORT-CENTER-ACCEPTANCE-20261202.txt và SUPPORT-CENTER-SC-ACCEPT-01-RETEST-20261202.txt.
+Đọc thêm SUPPORT-CENTER-SC-REG-02-RETEST-20261202.txt. SC-ACCEPT-01 và SC-REG-02 đã đạt QA,
+candidate52 đã nghiệm thu mã nguồn; NO-GO tổng thể vì baseline/release, backup/restore,
+deployment operator, quyền và maintenance window chưa được phê duyệt đầy đủ.
+Review RELEASE-MANIFEST/GUIDE; không phá guard thu tiền cũ. Bản sửa không cần migration mới.
+Chốt commit/release manifest cô lập khỏi thay đổi khác, build hai frontend, QA xanh.
+Xác nhận ma trận nhân viên/tách người. Người dùng phê duyệt release và thời gian bảo trì.
+
+1. ĐÓNG WRITER VÀ CHỤP BASELINE — CẦN PHÊ DUYỆT
+Đóng traffic Admin/Customer/API/webhook/extension/scanner; dừng scheduler, workers,
+queue consumers và tác vụ ngoài Laravel. Không chỉ ẩn menu hỗ trợ.
+Trong logistics-backend của release đã chốt, lệnh bảo trì dự kiến:
+  php artisan down
+Lệnh này không thay thế việc dừng mọi writer. Ghi lại flags và config cache hiện tại,
+quy trình khôi phục chúng, PID/service đã dừng. Không thay .env thường trực tùy tiện.
+Read-only xác nhận localhost3310, logistics_system, UUID
+38314517-e061-11f1-9329-b44506abce66; 75 bảng, migration71, chưa có bảng module.
+Snapshot đầy đủ roles.permissions, versions/timestamps, schema/FK, trạng thái tài chính
+và số liệu nguồn cần đối chiếu. Bảo quản baseline ngoài repo với quyền truy cập phù hợp.
+
+2. BACKUP MỚI VÀ RESTORE THỬ — CẦN PHÊ DUYỆT
+Tài khoản backup/deployment lấy từ kho bí mật được duyệt; không truyền password trong
+CLI, không đưa secrets vào report/git. Không chạy script retention tự xóa backup.
+Lệnh mẫu một lần, thay hai đường dẫn placeholder bằng vị trí an toàn được phê duyệt:
+  mysqldump --defaults-extra-file="<protected-backup.cnf>" --protocol=TCP --host=127.0.0.1 --port=3310 --single-transaction --quick --routines --triggers --events --hex-blob --set-gtid-purged=OFF --no-tablespaces --result-file="<preactivation.sql>" logistics_system
+Kiểm exit0, SHA256, footer, 75 bảng, không lỗi/truncated. Ghi binlog file/position bằng
+operator đủ quyền; kiểm lưu trữ binlog, không tự coi là PITR khả dụng.
+Backup storage private attachments, code/assets, cấu hình bí mật và baseline quyền.
+Restore backup MỚI vào instance/schema cô lập được phê duyệt, kiểm directive USE/CREATE
+DATABASE trước import để không đổi nhầm đích. Đối chiếu schema, số hàng/hash, FK,
+quyền và khả năng app đọc. Không restore vào main hoặc đè QA đang sử dụng.
+Nếu thiếu bất kỳ bằng chứng nào: dừng, chưa migration.
+Xác minh/sửa cơ chế nightly task mất dấu theo phê duyệt vận hành riêng.
+
+3. MIGRATION 000072 — CẦN PHÊ DUYỆT GHI DB
+Tài khoản runtime viettrung_app không có DDL. Operator phải thiết lập process deployment
+riêng bằng credentials đã duyệt, kiểm effective Laravel connection (kể cả config cache),
+DB identity/UUID và quyền trước lệnh. Không cấp DDL cho app, không sửa secrets trong repo.
+Các lệnh dưới chỉ chạy trong process đã xác minh đó, cwd logistics-backend:
+  php artisan migrate --path=database/migrations/2026_12_02_000072_create_support_center.php --force
+Checkpoint read-only: chỉ migration72 được thêm, 5 bảng module đúng columns/index/FK,
+80 bảng tổng, bảng mới rỗng; dữ liệu/schema nghiệp vụ cũ không bị đổi bởi migration.
+Không chạy migrate toàn bộ vì working tree có thể chứa migration ngoài phạm vi.
+Nếu lỗi: giữ maintenance, kiểm tra schema từng object; DDL không rollback nguyên khối.
+
+4. MIGRATION 000073 — CẦN PHÊ DUYỆT GHI DB
+Chỉ tiếp tục sau checkpoint72 đạt, identity/process deployment vẫn đúng:
+  php artisan migrate --path=database/migrations/2026_12_02_000073_complete_support_center_links.php --force
+Checkpoint read-only: migration73 có đúng một entry; 81 bảng; 6 bảng hỗ trợ;
+vn_batch_receipt_id, reviewed_eligible_vnd, basis_attachment_id đúng type/null/FK;
+unique case_action_id/user_id và index thông báo đúng. Chưa mở writer giữa72 và73.
+Không seed, không backfill, không migrate:fresh, không db:wipe.
+
+5. QUYỀN — PREVIEW TRƯỚC, APPLY CẦN PHÊ DUYỆT RIÊNG
+Trong process runtime đúng DB, snapshot baseline roles trước thay đổi:
+  php artisan support-center:grant-permissions
+So sánh cấu hình với ma trận nghiệm thu, xác nhận role hiện hữu và delta từng nhân viên.
+Preview chỉ in cấu hình; không tự chứng minh actual DB diff.
+Sau khi người dùng duyệt delta 5 roles / 7 nhân viên active:
+  php artisan support-center:grant-permissions --apply
+Checkpoint read-only: chỉ union support_cases.* dự kiến; quyền cũ nguyên vẹn,
+shipping/partner/inactive không bị mở quyền ngoài ma trận; admin vẫn all.
+Lệnh yêu cầu business.writes_enabled=true. Nếu bảo trì đã tắt flag, chỉ bật trong process
+CLI cô lập được duyệt; web/workers vẫn dừng. Không mở global writers để cấp quyền.
+
+6. DEPLOY, SMOKE VÀ MỞ LẠI — CẦN PHÊ DUYỆT
+Đặt đúng build Admin/Customer và PHP release đã chốt, kiểm route/config cache theo
+quy trình hiện tại; khôi phục chính xác trạng thái flags đã duyệt. Không đổi luồng khác.
+Trước mở traffic: health/read-only API, schema gate, log 5xx/403, tệp private, Customer
+ownership, từng role Admin, desktop/mobile. Đăng nhập/smoke mutation có thể ghi session,
+audit hoặc dữ liệu nên chỉ thực hiện trên main khi được duyệt cụ thể tài khoản/dữ liệu.
+Không dùng giao dịch tiền thật, hủy order thật hoặc giả chứng từ để smoke tự phát.
+Chỉ mở traffic/writers/queue/scheduler sau checkpoint đầy đủ và người dùng duyệt.
+Lệnh kết thúc maintenance dự kiến:
+  php artisan up
+Theo dõi 5xx, auth, observer/queue retry, duplicate hồ sơ, lỗi FK/lock, hoàn vượt hạn mức;
+đối chiếu baseline tài chính và xử lý cảnh báo ngay. Ghi lại timestamp và người thực thi.
+
+7. ROLLBACK THEO THỜI ĐIỂM — KHÔNG TỰ CHẠY
+Mọi sự cố: đóng traffic/dừng writers trước; lưu log, snapshot dữ liệu và chứng cứ.
+Ưu tiên revert code/assets release đã biết tốt và giữ schema additive. Thu hồi CHỈ delta
+quyền vừa cấp theo baseline đã ký, kiểm không có thay đổi quyền đồng thời; không ghi đè
+toàn bộ roles bằng bản cũ. Việc thu hồi cũng cần phê duyệt ghi DB.
+
+Nếu chưa có dữ liệu module và chưa có nghiệp vụ phát sinh, operator có thể đề xuất
+rollback schema sau phê duyệt. Xác nhận migration73 rồi72 là những migration cuối,
+batch thực tế, không có migration khác xen vào. Chỉ khi kiểm điều kiện đó đạt mới dùng:
+  php artisan migrate:rollback --path=database/migrations/2026_12_02_000073_complete_support_center_links.php --step=1 --force
+Checkpoint: notifications/3 cột được bỏ, còn 5 bảng module, 80 bảng tổng, migration73 mất.
+  php artisan migrate:rollback --path=database/migrations/2026_12_02_000072_create_support_center.php --step=1 --force
+Checkpoint: về 75 bảng, migration72 mất, FK/dữ liệu nguồn nguyên vẹn.
+Nếu72/73 thất bại giữa DDL và chưa ghi migrations: không chạy rollback mù; review từng
+object còn sót và kế hoạch cleanup riêng được phê duyệt, chỉ với bảng module rỗng.
+
+Nếu đã có hồ sơ/hoàn/hủy hoặc thay đổi nguồn: KHÔNG down migration/xóa bảng/reset
+trạng thái order/phiếu để lách lỗi. Giữ chứng cứ, cô lập chức năng lỗi, ưu tiên forward fix
+và đối soát nghiệp vụ. Hoàn tiền ngoài hệ thống không được đảo ngược bởi DB restore.
+
+Restore toàn DB chỉ là phương án thảm họa, cần phê duyệt riêng về mất dữ liệu/RPO.
+Restore sang instance cô lập, kiểm hash/rows/FK, áp dụng binlog chỉ khi chain và vị trí
+đã xác minh, rồi mới chuyển kết nối có kiểm soát. Không đổ backup cũ lên main đang chạy.
+Không coi backup SQL là bản sao của private attachments hoặc giao dịch ngân hàng.
+
+ĐIỂM DỪNG HIỆN TẠI
+Chưa thực thi bất kỳ lệnh ghi production nào trong kế hoạch này. Hai lỗi SC-ACCEPT-01 /
+SC-REG-02 đã sửa và candidate52 đạt QA; vẫn dừng trước deployment, chờ phê duyệt các
+điều kiện vận hành. Không cần migration mới cho hai bản sửa; chỉ72/73 khi được duyệt.

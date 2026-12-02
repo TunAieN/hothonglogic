@@ -1,0 +1,65 @@
+TRUNG TÂM XỬ LÝ YÊU CẦU & SỰ CỐ — CHECKPOINT 02/12/2026
+
+Giai đoạn 1 audit/thiết kế: hoàn tất; xem kiến trúc và invariants trong handover.
+Giai đoạn 2 Backend chung: hoàn tất; migration 000072/000073, models, API, scope quyền/sở hữu, version, lịch sử, tệp riêng tư, thông báo.
+Giai đoạn 3 UI: hoàn tất Admin + Customer thật, component/thư viện hiện có, navy theo demo, API thật; Demo Mode tách riêng.
+Giai đoạn 4 hủy/kho: hoàn tất tích hợp. Chưa mua được duyệt hủy riêng; có cọc cần hoàn/khấu trừ đối soát. Kho TQ/VN và thiếu kiện theo phiếu nguồn có liên kết/đồng bộ, không sửa kho đường tắt.
+Giai đoạn 5 hoàn/phê duyệt: hoàn tất thủ công có chứng từ/nguồn thu; hạn mức ròng/khấu trừ liên hồ sơ, khóa dòng, tách người, idempotency.
+Giai đoạn 6 kiểm thử/bàn giao: hồi quy rộng Backend157 pass; bộ module cuối26 pass gồm race hai tiến trình; Customer69 + Admin3 pass; build/lint/Pint đạt; đã kiểm tra browser và lưu ảnh QA desktop/mobile.
+
+File/điểm tích hợp/ma trận quyền/API/điều kiện kích hoạt/kết quả/giới hạn: docs/SUPPORT-CENTER-HANDOVER-20261202.txt.
+
+CHƯA THỰC HIỆN trên MySQL hiện tại:
+- Migration 000072/000073.
+- support-center:grant-permissions --apply.
+- Backfill hoặc seeder.
+Không push/merge. Giữ nguyên thay đổi có sẵn trước task.
+
+Nếu tiếp tục: đọc handover; kiểm tra diff đúng file module; chỉ kích hoạt migration/quyền trên DB hiện tại sau khi người dùng phê duyệt. Không migrate:fresh/db:wipe, không thay đổi số dư/giao dịch lịch sử.
+
+NGHIỆM THU BỔ SUNG 02/12/2026: NO-GO.
+Đã kiểm MySQL hiện tại READ ONLY: logistics_system tại 127.0.0.1:3310, 75 bảng,
+chưa chạy72/73, quyền roles/schema trước-sau không thay đổi. Preview permissions đã chạy,
+không --apply. Hồi quy mới159 pass/1422 assertions, Customer69/Admin3, hai build đạt.
+Phát hiện blocker SC-ACCEPT-01: partial_paid đã hoàn/đối soát đủ vẫn bị service phiếu
+chặn hủy dù eligibility cho phép. Chưa sửa mã trong giai đoạn nghiệm thu.
+Cần fresh backup được restore thử, release cô lập và deployment operator đủ DDL;
+backup nightly task hiện chưa tìm thấy. Dừng trước mọi ghi DB hiện tại.
+Đọc docs/SUPPORT-CENTER-ACCEPTANCE-20261202.txt và
+docs/SUPPORT-CENTER-ACTIVATION-RUNBOOK-20261202.txt trước khi tiếp tục.
+
+SAU SỬA SC-ACCEPT-01 (cùng ngày): lỗi partial_paid đã được sửa bằng quyết toán deposit
+riêng có kiểm chứng, không nới ordinary cancel hoặc đổi receipt/ledger/refund amounts.
+Paid/partial/waiting deposit được đóng nghĩa vụ bằng cancelled, snapshot remaining0.
+Working-tree QA MySQL178 pass/2264 assertions. Candidate HEAD+47 file/hunk riêng:
+SupportCenter53 pass/688 assertions, Admin/Customer build đạt. Không migration mới.
+NO-GO tổng thể còn hiệu lực: SePay race mới kiểm tra có1 lỗi lặp lại, baseline/release,
+backup restore mới, operator DDL và quyền chưa sẵn sàng. Không ghi3310.
+Đọc SUPPORT-CENTER-SC-ACCEPT-01-RETEST-20261202.txt, RELEASE-GUIDE và RELEASE-MANIFEST.
+
+SAU SỬA SC-REG-02 (02/12): ingestion không gap-lock unique key chưa tồn tại; retry
+DB-only tối đa3, chỉ fallback duplicate1062. Candidate bổ sung import PaymentVoucher
+còn thiếu ở HEAD. Deposit create/confirm cùng Customer mutex, lookup trước transaction
+để tránh stale read view; giữ quyền/amounts/unique và SC settlement.
+A/B/C trước sửa:20/20 gap-deadlock mỗi bản; A/B còn namespace rollback, C paid nhưng
+thiếu event thứ hai. Có native InnoDB graph, không chỉ PHP stack trace.
+Candidate product code380/380 race đạt; gói52 cuối151 test/2312 assertions, hai build đạt.
+Working tree201 test/2934 assertions đạt. Không thêm migration/config/permission thật.
+SC-REG-02 ĐẠT; candidate mã nguồn ĐẠT trong phạm vi; kích hoạt tổng thể vẫn NO-GO.
+Đọc SUPPORT-CENTER-SC-REG-02-RETEST-20261202.txt, manifest52/guide/runbook mới.
+Chờ duyệt release/baseline, fresh backup restore, operator DDL, quyền và maintenance.
+
+RELEASE READINESS AUDIT (02/12/2026): tổng thể NO-GO. Candidate52 clean dependency
+install riêng đạt151 tests/2312 assertions,PHP syntax32,GraphQL/API và2 build đạt;
+52 source hashes/patch replay/lockfiles khớp. Không dùng autoload shim/vendor gốc.
+Runtime workspace8000 có68 source khác biệt so candidate (43 khác nội dung,25 thiếu
+trong ZIP): không được phủ ZIP/overlay tùy tiện. Backup daily02:30 hash đúng nhưng
+chưa có restore đúng backup release;nightly task vẫn không tìm thấy. Migrator hiện hữu
+đăng nhập TLS/READ ONLY đủ DDL,nhưng chưa được duyệt dùng cho release. Provider SePay
+redelivery/catchup thực tế chưa được chứng nhận;không tự chọn đóng webhook ingress.
+MySQL3310 schema/migrations/roles/runtime trước-sau không đổi,counters phiên ghi đều0.
+Không deploy/migration/apply/backup/restore/flags/traffic hoặc Git mutation trong audit.
+Đọc SUPPORT-CENTER-RELEASE-READINESS-20261202.txt (13 mục),
+SUPPORT-CENTER-READINESS-APPENDIX-20261202.txt (quyền/file differences),
+SUPPORT-CENTER-PREDEPLOYMENT-RUNBOOK-20261202.txt (16 bước+4 nhánh rollback).
+Đã dừng trước bước1 của runbook;không mở window khi các gate còn BLOCKED.

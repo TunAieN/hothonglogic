@@ -167,6 +167,28 @@ describe("PaymentQr", () => {
     vi.useRealTimers();
   });
 
+  it("continues checking a technical delay until the backend completes", async () => {
+    vi.useFakeTimers();
+    const completed = vi.fn();
+    getCustomerPaymentIntent.mockResolvedValueOnce({ intent: intent({ display_status: "confirmation_delayed" }) })
+      .mockResolvedValue({ intent: intent({ status: "completed", display_status: "completed" }) });
+    const view = render(<PaymentQr intent={intent()} onCompleted={completed} />);
+    await act(() => vi.advanceTimersByTimeAsync(8000));
+    expect(screen.getByText("Chưa thể xác nhận")).toBeInTheDocument();
+    expect(completed).not.toHaveBeenCalled();
+    await act(() => vi.advanceTimersByTimeAsync(8000));
+    expect(completed).toHaveBeenCalledOnce();
+    view.unmount(); vi.useRealTimers();
+  });
+
+  it("allows refreshing an expired QR for a later reconciliation result", async () => {
+    getCustomerPaymentIntent.mockResolvedValue({ intent: intent({ status: "expired", display_status: "reconciliation_needed" }) });
+    render(<PaymentQr intent={intent({ status: "expired", display_status: "expired" })} />);
+    fireEvent.click(screen.getByRole("button", { name: "Làm mới trạng thái" }));
+    expect(await screen.findByText("Đang cần đối soát")).toBeInTheDocument();
+    expect(screen.queryByText("Thanh toán thất bại")).not.toBeInTheDocument();
+  });
+
   it("keeps polling a pending intent without reporting completion", async () => {
     vi.useFakeTimers();
     const onCompleted = vi.fn();

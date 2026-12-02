@@ -1,0 +1,85 @@
+RELEASE SUPPORT CENTER + SC-REG-02 — SOURCE CANDIDATE 52 FILE — 02/12/2026
+
+Đọc SUPPORT-CENTER-SC-REG-02-RETEST-20261202.txt và RELEASE-MANIFEST cùng ngày.
+Mã nguồn đạt QA trong phạm vi đã nêu. Tổng thể vẫn NO-GO; chưa có phê duyệt deployment.
+Không dùng guide này như quyền chạy migration hoặc ghi MySQL hiện tại.
+
+Nguồn cố định: HEAD 7878b02502f50d8ae4a51deba4204ef6df094a96 + support-center.patch.
+Manifest liệt kê52 file/hunk với hash từng file, dependency baseline/current và selection.
+Không copy working tree đang có thay đổi tài chính, kho, bảng giá và báo cáo khác.
+
+Từ repo hiện tại, chỉ dựng source artifact và kiểm tra, không DB:
+  python ops/support-center/build-release.py
+  python ops/support-center/verify-release.py
+Output: .codex-artifacts/support-center-release-20261202/.
+Script dựng từ HEAD + file/hunk được chọn, không reset/clean/stash, không thay index/
+branch của repo chính, không đọc .env hoặc kết nối DB. ZIP dùng timestamp commit và
+metadata cố định; cùng source tạo cùng ZIP hash. Nếu source/HEAD thay đổi phải duyệt
+candidate mới; không coi output mới tự thay thế release đã duyệt.
+
+Nếu tái lập từ patch: git archive đúng commit vào thư mục mới riêng; chuẩn hóa CRLF→LF
+cho các file được patch như verify-release.py; core.autocrlf=false ở repo tạm;
+git apply --check rồi git apply patch. Đối chiếu candidate_sha256 của từng52 file.
+ZIP/patch phải khớp SHA256 trong manifest. Không giải nén đè working tree hoặc main.
+Không có .env/.env.testing thực, vendor, node_modules hay QA credential trong gói.
+
+Các hunk dùng chung được chọn rõ:
+- api.php: chỉ support-cases, loại shipping-rate-workspace dù cùng Git hunk.
+- PaymentVoucherService: recalc guard SC-ACCEPT-01 và2 method deposit create/confirm
+  có customer mutex/read-view fix SC-REG-02; loại manual-bank feature pending.
+- SepayWebhookService: import PaymentVoucher, ingest duplicate classification,
+  receive missing-row lock/retry. Không kéo theo account/QR/reference feature pending.
+- CustomerFinanceSepayTest: chỉ method chữ ký/timestamp/no-persistence so count trước/sau;
+  không kéo toàn bộ shipping/payment test additions ngoài phạm vi.
+Các frontend và điểm tích hợp Support Center của candidate47 được giữ trong gói52.
+Không thay package/composer lockfile hoặc đưa report/kho/bảng giá pending vào release.
+
+Để dựng môi trường kiểm thử source riêng (CHỈ chuẩn bị file; chưa chạy DB):
+  python ops/support-center/prepare-qa-source.py candidate-final-review1
+Tên suffix chỉ dùng chữ/số thường, chọn tên mới. Script từ chối ghi đè thư mục đã có.
+Nó dùng vendor hiện có qua junction/autoload QA, copy .env.testing riêng và tạo thư mục
+cache/storage trong artifact. QA config này không thuộc source ZIP, không dùng deploy.
+Có thể cần quyền chạy ngoài sandbox cho file/junction Windows; không dùng quyền đó
+để chạy thao tác trên DB3310. Không sửa tài khoản/config MySQL thật.
+
+Mọi test ghi chỉ được chạy khi guard xác nhận127.0.0.1:3311/logistics_system_test,
+viettrung_qa_runner. Không dùng test legacy tự đổi SQLite. Không migrate:fresh/db:wipe.
+Từ logistics-backend của candidate, ví dụ chạy matrix:
+  $env:SC_REG02_REPETITIONS='20'
+  $env:SC_REG02_LABEL='review-candidate'
+  $env:SC_REG02_EVIDENCE_DIR='<absolute workspace artifact directory>'
+  $env:SC_REG02_LEGACY_ALIAS='0'
+  $env:SC_REG02_DEPOSIT_LOCK_PROBE='0'
+  php <existing-vendor>/phpunit/phpunit/phpunit --configuration phpunit.xml --filter=SepayConcurrencyAcceptanceTest
+Không đặt SC_REG02_SOURCE_BACKEND khi nghiệm thu candidate: worker phải nạp source
+của chính candidate. Mọi alias/deposit-lock probe chỉ là đối chứng lỗi trước sửa,
+không được dùng để kết luận acceptance PASS. Worker JSON ghi source path/hash và DB ID.
+Mỗi lượt tạo fixture riêng, giữ evidence trước cleanup; không xóa QA event có sẵn.
+
+Sau matrix, đặt repetitions=1 và chạy hồi quy Support/finance/kho theo danh sách trong
+retest. Bộ mới có19 dataset, mỗi lượt2 process, và1 test no-fake-ACK. Không chạy bản
+Linux pcntl rồi ghi nhầm là đã đạt trên Windows. Xem log/XML, không chỉ exit code.
+Dùng summarize-sc-reg02.py để tổng hợp bộ evidence mặc định của lần nghiệm thu này.
+
+Đã kiểm:
+- Patch apply/check, PHP syntax và hashes source đạt.
+-380/380 race trên product code candidate,20 test/8802 assertions gồm no-fake-ACK.
+- Candidate52 cuối chỉ thêm hunk test chữ ký so với source đã qua380 race; toàn bộ51
+  hash trước đó không đổi. Candidate52 chạy lại151 test/2312 assertions: đạt.
+- Working tree hiện tại201 test/2934 assertions: đạt, gồm report pending được test riêng
+  nhưng không đưa report đó vào candidate.
+- npm run build trong Admin và Customer candidate52: đạt; còn cảnh báo bundle>500KB.
+Chưa làm clean install từ registry mới; dùng thư viện có sẵn tương ứng lockfile.
+
+Artifact chính:
+  .codex-artifacts/support-center-release-20261202/support-center.patch
+  .codex-artifacts/support-center-release-20261202/source-candidate.zip
+  .codex-artifacts/support-center-release-20261202/manifest.json
+Bằng chứng: .codex-artifacts/sc-reg-02-20261202/.
+Không copy autoload shim/vendor/node_modules/.env.testing từ thư mục QA để deploy.
+
+Trước triển khai: reviewer duyệt source commit/patch52, dependency/baseline, fresh
+backup đã restore thử, operator DDL, ma trận quyền và maintenance window. Nếu baseline
+đích khác commit trên phải tái lập/review/retest, không apply cưỡng bức vào dirty tree.
+Sau các phê duyệt đó mới xét runbook72 →73 →permission preview/apply →smoke →mở writer.
+Task này dừng trước toàn bộ các bước ghi MySQL hiện tại. Không commit, push hoặc merge.

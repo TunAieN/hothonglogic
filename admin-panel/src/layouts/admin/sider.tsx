@@ -130,6 +130,11 @@ const menuSections: SidebarGroupConfig[] = [
     ],
   },
   {
+    key: "support",
+    title: "Hỗ trợ & vận hành",
+    items: [{ key: "/support-center", icon: <SafetyCertificateOutlined />, label: "Yêu cầu & sự cố", permission: "support_cases.read" }],
+  },
+  {
     key: "system",
     title: "Hệ thống",
     items: [

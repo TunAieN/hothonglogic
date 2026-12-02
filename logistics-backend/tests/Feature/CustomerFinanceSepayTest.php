@@ -181,13 +181,19 @@ class CustomerFinanceSepayTest extends TestCase
 
     public function test_invalid_signature_and_expired_timestamp_are_rejected_without_persistence(): void
     {
+        $before = SepayWebhookEvent::query()->count();
         $payload = $this->payload('provider-1003', 'VT'.str_repeat('A', 24), 100000);
         $raw = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         $this->call('POST', '/api/webhooks/sepay', [], [], [], [
             'CONTENT_TYPE' => 'application/json', 'HTTP_X_SEPAY_TIMESTAMP' => (string) now()->timestamp,
             'HTTP_X_SEPAY_SIGNATURE' => 'sha256=invalid',
         ], $raw)->assertUnauthorized();
-        $this->assertSame(0, SepayWebhookEvent::query()->count());
+        $timestamp = (string) now()->subHour()->timestamp;
+        $this->call('POST', '/api/webhooks/sepay', [], [], [], [
+            'CONTENT_TYPE' => 'application/json', 'HTTP_X_SEPAY_TIMESTAMP' => $timestamp,
+            'HTTP_X_SEPAY_SIGNATURE' => 'sha256='.hash_hmac('sha256', $timestamp.'.'.$raw, 'test-webhook-secret'),
+        ], $raw)->assertUnauthorized();
+        $this->assertSame($before, SepayWebhookEvent::query()->count());
     }
 
     public function test_unverified_payment_account_cannot_issue_real_qr(): void
@@ -273,6 +279,234 @@ class CustomerFinanceSepayTest extends TestCase
 
         $this->signedWebhook($payload)->assertStatus(423);
         $this->assertSame(0, SepayWebhookEvent::query()->where('provider_transaction_id', 'provider-locked')->count());
+    }
+
+    private function shippingVoucher(int $amount = 518539): PaymentVoucher
+    {
+        return PaymentVoucher::query()->create([
+            'voucher_code' => 'QA-SP-'.bin2hex(random_bytes(5)),
+            'customer_id' => $this->account->customer_id, 'voucher_type' => 'shipping',
+            'status' => PaymentVoucher::STATUS_WAITING_PAYMENT, 'subtotal' => $amount,
+            'discount_amount' => 0, 'total_amount' => $amount, 'paid_amount' => 0,
+            'payment_method_expected' => 'bank_transfer',
+        ]);
+    }
+
+    private function voucherIntent(PaymentVoucher $voucher): string
+    {
+        $this->authenticate();
+        return $this->postJson('/customer-portal/finance/payment-vouchers/'.$voucher->id.'/sepay-intents', [
+            'idempotency_key' => 'qa-shipping-'.$voucher->id,
+        ])->assertCreated()->json('intent.reference');
+    }
+
+    public function test_shipping_signed_webhook_pays_once_issues_invoice_and_notifies(): void
+    {
+        $voucher = $this->shippingVoucher();
+        $reference = $this->voucherIntent($voucher);
+        $this->assertSame($reference, $this->postJson('/customer-portal/finance/payment-vouchers/'.$voucher->id.'/sepay-intents', [
+            'idempotency_key' => 'qa-second-click-'.$voucher->id,
+        ])->assertCreated()->json('intent.reference'));
+        $payload = $this->payload('shipping-valid', $reference, 518539);
+        for ($i = 0; $i < 3; $i++) {
+            $this->signedWebhook($payload)->assertOk()->assertJsonPath('event_status', 'processed');
+        }
+        $this->assertSame('paid', $voucher->fresh()->status);
+        $this->assertSame(518539, (int) $voucher->fresh()->paid_amount);
+        $this->assertSame(1, $voucher->transactions()->count());
+        $this->assertSame('sepay_auto', $voucher->transactions()->first()->confirmation_source);
+        $this->assertNotNull($voucher->fresh()->paid_at);
+        $this->assertNotNull($voucher->fresh()->invoice);
+        $this->assertSame(1, $voucher->customerNotifications()->where('type', 'voucher_paid')->count());
+        $this->assertSame(0, CustomerBalanceLedger::query()->where('customer_id', $this->account->customer_id)->count());
+        $this->signedWebhook($this->payload('shipping-second-transfer', $reference, 518539))
+            ->assertOk()->assertJsonPath('event_status', 'reconciliation_needed');
+        $this->assertSame(1, $voucher->transactions()->count());
+    }
+
+    public function test_shipping_reference_never_matches_legacy_amount_or_another_equal_voucher(): void
+    {
+        $voucher = $this->shippingVoucher();
+        $other = $this->shippingVoucher();
+        $reference = $this->voucherIntent($voucher);
+        $this->signedWebhook($this->payload('shipping-legacy', 'TT '.$voucher->voucher_code, 518539))
+            ->assertOk()->assertJsonPath('event_status', 'reconciliation_needed');
+        $this->signedWebhook($this->payload('shipping-correct', $reference, 518539))
+            ->assertOk()->assertJsonPath('event_status', 'processed');
+        $this->assertSame('waiting_payment', $other->fresh()->status);
+        $this->assertSame(0, $other->transactions()->count());
+    }
+
+    public function test_shipping_mismatches_and_expired_intents_never_record_payment(): void
+    {
+        $voucher = $this->shippingVoucher();
+        $reference = $this->voucherIntent($voucher);
+        foreach ([
+            ['transferAmount' => 518538], ['accountNumber' => 'wrong'], ['transferType' => 'out'],
+            ['code' => 'VT'.str_repeat('A', 24), 'content' => 'VT'.str_repeat('A', 24)],
+            ['content' => 'VT'.str_repeat('B', 24)],
+        ] as $i => $override) {
+            $this->signedWebhook([...$this->payload('shipping-bad-'.$i, $reference, 518539), ...$override])
+                ->assertOk()->assertJsonPath('event_status', 'reconciliation_needed');
+        }
+        CustomerPaymentIntent::query()->where('reference', $reference)->update(['expires_at' => now()->subMinute()]);
+        $this->signedWebhook($this->payload('shipping-late', $reference, 518539))
+            ->assertOk()->assertJsonPath('event_status', 'reconciliation_needed');
+        $this->assertSame('waiting_payment', $voucher->fresh()->status);
+        $this->assertSame(0, $voucher->transactions()->count());
+    }
+
+    public function test_shipping_paid_by_wallet_reconciles_late_bank_transfer(): void
+    {
+        $voucher = $this->shippingVoucher();
+        $reference = $this->voucherIntent($voucher);
+        CustomerBalanceLedger::query()->create([
+            'customer_id' => $this->account->customer_id, 'type' => 'credit',
+            'amount' => 518539, 'balance_after' => 518539, 'description' => 'QA fixture',
+        ]);
+        app(\App\Services\Payments\CustomerFinanceService::class)->payVoucherFromWallet(
+            $this->account->customer_id, $voucher->id, 'shipping-wallet',
+        );
+        $this->signedWebhook($this->payload('shipping-after-wallet', $reference, 518539))
+            ->assertOk()->assertJsonPath('event_status', 'reconciliation_needed');
+        $this->assertSame(1, $voucher->transactions()->count());
+        $this->assertSame(518539, (int) $voucher->fresh()->paid_amount);
+    }
+
+    public function test_customer_cannot_create_intent_for_another_customers_voucher(): void
+    {
+        $voucher = $this->shippingVoucher();
+        $other = Customer::query()->create(['code' => 'QA-OTHER-'.bin2hex(random_bytes(3)), 'name' => 'Other QA', 'phone' => '0900000001', 'status' => 'active']);
+        $voucher->update(['customer_id' => $other->id]);
+        $this->authenticate();
+        $this->postJson('/customer-portal/finance/payment-vouchers/'.$voucher->id.'/sepay-intents', [
+            'idempotency_key' => 'foreign-voucher',
+        ])->assertNotFound();
+        $this->assertSame(0, $voucher->paymentIntents()->count());
+    }
+
+    public function test_receiving_account_change_cannot_retarget_an_existing_qr_or_webhook(): void
+    {
+        $voucher = $this->shippingVoucher();
+        $reference = $this->voucherIntent($voucher);
+        $this->paymentAccount->update(['account_number' => '987654321']);
+        config(['sepay.verified_accounts' => [[
+            'enabled' => true, 'payment_account_id' => $this->paymentAccount->id,
+            'sepay_account_id' => 'changed-qa', 'bank_code' => 'MB', 'account_number' => '987654321',
+        ]]]);
+        $this->getJson('/customer-portal/finance/payment-intents/'.$reference)
+            ->assertOk()->assertJsonPath('intent.qr_url', null)->assertJsonPath('intent.bank.account_number', '123456789');
+        $this->signedWebhook([...$this->payload('shipping-account-changed', $reference, 518539), 'accountNumber' => '987654321'])
+            ->assertOk()->assertJsonPath('event_status', 'reconciliation_needed');
+        $this->assertSame(0, $voucher->transactions()->count());
+    }
+
+    public function test_existing_deposit_automation_still_confirms_order_and_invoice_once(): void
+    {
+        $order = \App\Models\Order::query()->create([
+            'order_code' => 'QA-DC-'.bin2hex(random_bytes(4)), 'customer_id' => $this->account->customer_id,
+            'status' => 'awaiting_deposit', 'total_amount' => 0, 'product_total_cny' => 50,
+            'product_total_vnd' => 180000, 'exchange_rate' => 3600, 'exchange_rate_locked_at' => now(),
+            'deposit_percent' => 70, 'deposit_amount_vnd' => 126000, 'deposit_status' => 'waiting_payment',
+        ]);
+        $voucher = $this->shippingVoucher(126000);
+        $voucher->update(['voucher_type' => 'deposit', 'order_id' => $order->id, 'payment_account_id' => $this->paymentAccount->id]);
+        $intent = app(\App\Services\Payments\DepositPaymentAutomationService::class)->prepare($voucher);
+        $payload = $this->payload('deposit-regression', $intent->reference, 126000);
+        $this->signedWebhook($payload)->assertOk()->assertJsonPath('event_status', 'processed');
+        $this->signedWebhook($payload)->assertOk()->assertJsonPath('event_status', 'processed');
+        $this->assertSame('deposited', $order->fresh()->status);
+        $this->assertSame('paid', $voucher->fresh()->status);
+        $this->assertSame(1, $voucher->transactions()->count());
+        $this->assertSame('deposit', $voucher->fresh()->invoice->invoice_type);
+    }
+
+    public function test_manual_bank_exception_requires_evidence_and_rejects_missing_permission(): void
+    {
+        $voucher = $this->shippingVoucher();
+        $service = app(\App\Services\Payments\PaymentVoucherService::class);
+        try {
+            $service->confirmTransaction($voucher->id, ['amount' => 518539, 'payment_method' => 'cash']);
+            $this->fail('Unauthenticated staff must be rejected');
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+            $this->assertSame(403, $e->getStatusCode());
+        }
+        $this->staff();
+        try {
+            $service->confirmTransaction($voucher->id, ['amount' => 518539, 'payment_method' => 'bank_transfer', 'bank_name' => 'QA']);
+            $this->fail('Missing proof must be rejected');
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+            $this->assertSame(422, $e->getStatusCode());
+        }
+        $this->assertSame(0, $voucher->transactions()->count());
+    }
+
+    public function test_partial_paid_shipping_uses_only_the_remaining_amount(): void
+    {
+        $voucher = $this->shippingVoucher();
+        $this->staff();
+        app(\App\Services\Payments\PaymentVoucherService::class)->confirmTransaction($voucher->id, [
+            'amount' => 100000, 'payment_method' => 'cash',
+        ]);
+        $reference = $this->voucherIntent($voucher->fresh());
+        $this->assertSame(418539, (int) CustomerPaymentIntent::query()->where('reference', $reference)->value('amount_vnd'));
+        $this->signedWebhook($this->payload('shipping-partial-remaining', $reference, 418539))
+            ->assertOk()->assertJsonPath('event_status', 'processed');
+        $this->assertSame('paid', $voucher->fresh()->status);
+        $this->assertSame(518539, (int) $voucher->fresh()->paid_amount);
+        $this->assertSame(2, $voucher->transactions()->count());
+    }
+
+    public function test_order_payment_voucher_uses_the_same_exact_webhook_confirmation(): void
+    {
+        $voucher = $this->shippingVoucher(200000);
+        $voucher->update(['voucher_type' => 'order_payment']);
+        $reference = $this->voucherIntent($voucher);
+        $this->signedWebhook($this->payload('order-payment-valid', $reference, 200000))
+            ->assertOk()->assertJsonPath('event_status', 'processed');
+        $this->assertSame('paid', $voucher->fresh()->status);
+        $this->assertSame(1, $voucher->transactions()->count());
+    }
+
+    private function staff(): void
+    {
+        $role = \App\Models\Role::query()->create([
+            'name' => 'QA finance '.bin2hex(random_bytes(4)), 'permissions' => ['payments.confirm', 'invoices.create'],
+        ]);
+        $user = \App\Models\User::query()->create([
+            'name' => 'QA finance', 'email' => bin2hex(random_bytes(6)).'@example.test',
+            'password' => 'QA-Password!123', 'role_id' => $role->id, 'status' => 'active',
+        ]);
+        $this->actingAs($user);
+    }
+
+    public function test_pending_sepay_blocks_manual_bank_but_allows_cash_and_reconciles_late_webhook(): void
+    {
+        $voucher = $this->shippingVoucher();
+        $reference = $this->voucherIntent($voucher);
+        $this->staff();
+        $service = app(\App\Services\Payments\PaymentVoucherService::class);
+        try {
+            $service->confirmTransaction($voucher->id, ['amount' => 518539, 'payment_method' => 'bank_transfer',
+                'bank_name' => 'QA', 'bank_transaction_code' => 'QA-manual', 'proof_image_path' => 'qa/proof.png', 'note' => 'Đã kiểm tra chứng từ QA']);
+            $this->fail('Pending SePay must block bank confirmation');
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+            $this->assertSame(409, $e->getStatusCode());
+        }
+        $service->confirmTransaction($voucher->id, ['amount' => 518539, 'payment_method' => 'cash']);
+        $this->signedWebhook($this->payload('shipping-after-cash', $reference, 518539))
+            ->assertOk()->assertJsonPath('event_status', 'reconciliation_needed');
+        $this->assertSame(1, $voucher->transactions()->count());
+        $this->assertSame('cash', $voucher->transactions()->first()->payment_method);
+    }
+
+    public function test_old_reconciliation_blocks_bank_even_after_a_newer_intent_exists(): void
+    {
+        $voucher = $this->shippingVoucher();
+        $reference = $this->voucherIntent($voucher);
+        $this->signedWebhook($this->payload('shipping-needs-review', $reference, 500000))->assertOk();
+        CustomerPaymentIntent::query()->where('reference', $reference)->update(['status' => 'expired']);
+        $this->assertTrue(app(\App\Services\Payments\PaymentVoucherService::class)->manualBankConfirmationBlocked($voucher));
     }
 
     private function authenticate(): void

@@ -1,0 +1,98 @@
+BÀN GIAO MODULE QUẢN LÝ BẢNG GIÁ CƯỚC — 02/12/2026
+
+Trang: http://localhost:5174/shipping-rates
+Branch: feature/customer-finance-sepay
+
+KẾT QUẢ TRIỂN KHAI
+- Ba tab tách nguồn dữ liệu: shipping_rates có dịch vụ/tuyến; partner_rate_cards; shipping_rates luồng cũ không gắn đủ dịch vụ/tuyến.
+- Giao diện navy, bộ lọc tên/dịch vụ/tuyến/nhóm khách/trạng thái, số lượng bảng giá, trạng thái hiệu lực từ backend, ngày bắt đầu/kết thúc, số khung giá.
+- Drawer chi tiết hiển thị dữ liệu thật, phương pháp tính, hiệu lực và tình trạng đã tham chiếu chứng từ. Không dựng sự kiện hoặc người sửa giả.
+- Form tạo/sửa bảng chưa áp dụng, tạo phiên bản tương lai, danh mục dịch vụ/tuyến/đối tác từ CSDL, nhóm khách từ customers.vip_group, kho nhận theo tuyến. Giá vốn không có cột ghi chú nên form không yêu cầu trường này.
+- Khung cân động. Backend kiểm tra số âm, đơn giá, độ chính xác, cận trên, chồng lấn, khoảng trống và ngày hiệu lực. Giá bán dùng cận bao gồm, ví dụ 5.001; giá vốn dùng cận loại trừ, ví dụ 5.
+- Backend khóa dòng tuyến để tuần tự hóa các thao tác lưu cùng tuyến, kiểm tra trùng phạm vi/hiệu lực trong transaction. Retry payload tạo giống nhau trả lại bản đã lưu; payload khác cùng tên/phạm vi/ngày sẽ báo xung đột.
+- Bảng active và bảng đã được chứng từ tham chiếu không sửa trực tiếp. Bảng luồng cũ chỉ tra cứu. Cả API mới và các mutation GraphQL cũ đều được kiểm soát trong ShippingRateService.
+- Chỉ bảng active chưa từng được dùng mới có thể ngừng áp dụng qua API module. Bảng đã dùng cần tạo phiên bản mới.
+- Tạo phiên bản active từ bảng nguồn: giữ nguyên phạm vi, yêu cầu bắt đầu trong tương lai, kết thúc hiệu lực bản nguồn vào ngày trước đó trong cùng transaction; giữ nguyên ID và các dòng khung giá nguồn.
+- Tính thử read-only gọi ShippingRateService::calculateCrossBorderFee và CrossBorderTierPricing, không tạo đơn/phiếu/giao dịch.
+- So sánh giá vốn chỉ dành cho người có cả shipping_rates.read và payments.read. Giả định cân vốn và bán bằng nhau; hiển thị rõ chưa phải lợi nhuận thực tế. Chỉ so sánh VND; không tự tạo tỷ giá CNY.
+
+PHÂN QUYỀN
+- API dùng auth:api và shipping_rates.read/update theo thao tác.
+- Không có payments.read: không trả partner_rate_cards, khung giá vốn hoặc danh mục đối tác; API lưu giá vốn và so sánh trả 403.
+- china_warehouse_partner bị chặn theo PermissionService hiện tại, kể cả khi role khai báo all.
+- Tài khoản không có quyền module bị chặn 403. Customer Web không được bổ sung đường truy cập hoặc tính năng giá vốn; CustomerAccount dùng guard riêng.
+- Feature test đã kiểm tra admin, nhân viên chỉ có quyền giá bán, role đối tác và role không có quyền.
+
+KIỂM THỬ BACKEND
+Môi trường MySQL cách ly: 127.0.0.1:3311/logistics_system_test, user viettrung_qa_runner.
+Lệnh:
+php artisan test --filter="ShippingRate|CrossBorderFoundation|PaymentVoucherAmounts|PaymentVoucherServiceResolution" --log-junit ../.codex-artifacts/shipping-rates/backend.junit.xml
+Kết quả: 41 tests passed, 365 assertions.
+Bao gồm kiểm tra quyền, tạo/sửa giá bán và giá vốn, khung cân chồng/gãy, trùng hiệu lực, phiên bản và retry, bảo vệ bảng luồng cũ, thiếu giá không fallback, whole_weight, progressive và hồi quy phiếu thanh toán.
+Test lịch sử bổ sung tạo phiếu, dòng kiện, metadata snapshot trên QA; thử sửa/ngừng bảng đã dùng và tạo phiên bản; đối chiếu toàn bộ thuộc tính đã đọc từ DB của phiếu/dòng kiện/snapshot trước và sau là giống hệt, ID khung giá nguồn còn nguyên.
+
+KẾT QUẢ TÍNH CƯỚC
+Tiêu chuẩn progressive:
+0 kg: lỗi nghiệp vụ/validation.
+0.001 kg: 35 đ.
+5 kg: 175.000 đ.
+5.001 kg: 175.032 đ.
+10 kg: 335.000 đ = 5 x 35.000 + 5 x 32.000.
+20 kg: 655.000 đ.
+20.001 kg: 655.029 đ.
+50 kg: 1.525.000 đ.
+Nhanh 10 kg: 525.000 đ = 5 x 55.000 + 5 x 50.000.
+Tiêu chuẩn whole_weight 10 kg: 320.000 đ.
+Mô phỏng vốn Tiêu chuẩn 10 kg: 210.000 đ; chênh lệch 125.000 đ so với giá bán 335.000 đ.
+Các kết quả 10 kg Tiêu chuẩn và Nhanh cũng đã được xác nhận trên Chrome với dữ liệu chính, qua API chỉ đọc.
+
+KIỂM THỬ FRONTEND
+- TypeScript và Vite production build: PASS.
+- ESLint ba file TypeScript/TSX thuộc module: PASS.
+- Vitest: 3 tests passed, kiểm tra tách tab, lọc tên, drawer, ẩn quyền và validation trường bắt buộc của form.
+Lệnh: node ../customer-web/node_modules/vitest/vitest.mjs run --config tests/shippingRates.vitest.config.mjs --pool=threads
+- jsdom có thông báo chưa hỗ trợ getComputedStyle pseudo-elements; không có test fail hoặc unhandled rejection trong lần chạy cuối.
+- Chrome thực tế: ba tab, drawer, form tạo, tính thử hai dịch vụ; đã quan sát bố cục cửa sổ hẹp và desktop. Bảng dùng cuộn ngang cục bộ khi cửa sổ hẹp; desktop đã tinh chỉnh tab giá vốn để hiển thị đủ cột. Chưa kiểm thử trên thiết bị di động vật lý hoặc hoàn tất một đơn checkout mới trong trình duyệt.
+
+ẢNH CHỤP THỰC TẾ
+C:\laragon\www\extention\.codex-artifacts\shipping-rates\tab-retail.png
+C:\laragon\www\extention\.codex-artifacts\shipping-rates\tab-partner.png
+C:\laragon\www\extention\.codex-artifacts\shipping-rates\tab-legacy.png
+C:\laragon\www\extention\.codex-artifacts\shipping-rates\drawer-detail.png
+C:\laragon\www\extention\.codex-artifacts\shipping-rates\create-form.png
+C:\laragon\www\extention\.codex-artifacts\shipping-rates\quote-standard.png
+C:\laragon\www\extention\.codex-artifacts\shipping-rates\quote-fast.png
+
+DỮ LIỆU VÀ PHẠM VI
+- KHÔNG có migration mới, không chạy migration pending, không tạo bảng mới.
+- KHÔNG ghi dữ liệu nghiệp vụ lên MySQL chính 127.0.0.1:3310/logistics_system.
+- Đã truy vấn schema/dữ liệu thật bằng transaction READ ONLY. So sánh schema-before.json/schema-after.json xác nhận shipping_rates, shipping_rate_details, partner_rate_cards, partner_rate_tiers, cross_border_services, cross_border_routes, partner_service_offerings không thay đổi.
+- shipping_rates ID 1/851/852 và partner_rate_cards ID 1/2 được giữ nguyên.
+- Test QA có tạo và cập nhật fixture trong DatabaseTransactions rồi rollback; AUTO_INCREMENT của môi trường QA có thể tăng sau các lần chạy. Không nạp fixture hoặc triển khai thay đổi biểu giá lên CSDL chính.
+- Không đổi feature flag, không sửa SePay/COD/GHN/ví/đặt cọc/mua hộ/kho/xuất kho. Những thay đổi chưa commit có sẵn của người dùng được giữ lại; không commit, reset hoặc push.
+- Đã đọc luồng CrossBorderShipping, CrossBorderRetailQuote, CrossBorderTierPricing, PartnerBatchCostService và phần giải quyết/lưu snapshot trong PaymentVoucherService. Luồng hiện có đã phân biệt dịch vụ/tuyến/giá bán và giá vốn; không thay đổi công thức hay cơ chế chốt vốn này.
+
+GIỚI HẠN CẦN BIẾT
+- Schema hiện tại không có quan hệ parent/version hoặc nhật ký riêng cho bảng giá. Phiên bản mới là một record độc lập có lịch hiệu lực an toàn. Drawer không hiển thị một chuỗi lịch sử hoặc người sửa không có dữ liệu.
+- Để chuyển lịch tự động từ nguồn, chọn Tạo phiên bản mới từ bảng nguồn và lưu với trạng thái active cùng ngày tương lai. Bản nháp lưu riêng không có parent_id để khôi phục liên kết nguồn khi mở lại; kích hoạt bản nháp chồng hiệu lực sẽ bị chặn.
+- Chưa bổ sung migration phục vụ lineage/audit/idempotency-key lưu dài hạn. Retry hiện được nhận diện bằng cùng tên, phạm vi, hiệu lực, trạng thái và các mức giá, trong khóa transaction.
+- So sánh vốn chưa hỗ trợ khác tiền tệ hoặc chi phí thực tế theo từng kiện.
+- Chưa chạy lại toàn bộ hệ thống hoặc kiểm thử mới xuyên suốt checkout đến nhập kho trên UI; đã kiểm tra source liên quan, bộ tính giá backend và 26 test hồi quy phiếu thanh toán hiện có.
+
+FILE SỬA/TẠO TRONG YÊU CẦU NÀY (đường dẫn tương đối repository)
+admin-panel/src/pages/shipping-rates/index.tsx
+admin-panel/src/pages/shipping-rates/RateEditor.tsx (mới)
+admin-panel/src/pages/shipping-rates/workspace-api.ts (mới)
+admin-panel/src/pages/shipping-rates/shipping-rates.css (mới)
+admin-panel/tests/shippingRates.test.tsx (mới)
+admin-panel/tests/shippingRates.vitest.config.mjs (mới)
+logistics-backend/app/Http/Controllers/ShippingRateWorkspaceController.php (mới)
+logistics-backend/app/Services/Shipping/RateMutationSafety.php (mới)
+logistics-backend/app/Services/Shipping/ShippingRateService.php
+logistics-backend/app/Models/ShippingRate.php
+logistics-backend/routes/api.php
+logistics-backend/tests/Feature/ShippingRateServiceTest.php
+logistics-backend/tests/Feature/ShippingRateWorkspaceTest.php (mới)
+docs/SHIPPING-RATES-HANDOVER-20261202.txt (báo cáo này)
+
+Bằng chứng máy đọc: .codex-artifacts/shipping-rates/backend.junit.xml, backend-tests.txt, frontend-tests.txt, build.txt, main-preservation.json, schema-before.json, schema-after.json.

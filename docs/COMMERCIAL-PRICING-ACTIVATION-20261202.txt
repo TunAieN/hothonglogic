@@ -1,0 +1,81 @@
+CẤU HÌNH GIÁ THƯƠNG MẠI — BẢN CHỜ DUYỆT
+
+1. Đúng màn hình cần dùng
+Admin http://localhost:5174/shipping-rates → Bảng giá cước.
+Không có hệ thống giá mới: dùng shipping_rates/details, cross_border_services/routes,
+logistics_partners và partner_service_offerings hiện tại.
+Đã thêm nút Cấu hình thương mại: đọc tình trạng thật, soạn danh mục và mapping để duyệt.
+Tạo bảng giá hiện có: thêm Xem trước bản chưa lưu (không cần ghi bản nháp vào database).
+Các nút Lưu là thao tác ghi RIÊNG do người có quyền chủ động xác nhận; chưa thực hiện trên 3310.
+
+2. Những cấu hình đang thiếu chính xác trên 3310
+Chỉ có services #1 normal / #2 fast và route #1 QC-HN-01 là DEMO.
+Cả hai offering đang có đều nối danh mục DEMO; chưa có offering thương mại thật.
+ID 851/852 không phải biểu phí thương mại được duyệt; ID 1 là legacy không có service/route.
+Kho VN #1 đang hoạt động; phải xác nhận nó là điểm nhận/phát thực tế của tuyến dự kiến.
+Thiếu biểu phí mới không DEMO theo service + route + kho + nhóm khách + ngày hiệu lực.
+GHN hiện mode=test; pricing_quote.warehouse_pickups chưa có mapping production.
+Không cần bật thêm flag cross_border/customer_billing hiện đang bật.
+
+3. Quyết định đã nhận từ bạn
+Phí mua hộ: xác nhận riêng theo đơn, không tự thu % hoặc mức cố định.
+Phí giao nội địa: chờ xác nhận trên phiếu giao, không mặc định thu đúng tổng GHN.
+Giữ GHN_QUOTE_CUSTOMER_FEE_POLICY trống/carrier_reference, KHÔNG đặt pass_through.
+Vì còn phí cần xác nhận, calculator hiển thị tổng khoản đã xác định, không gọi là tổng đầy đủ.
+Ký gửi không cộng tiền hàng/phí mua hộ. Nhận tại kho không phát sinh chặng giao nhà.
+Ship Trung Quốc vẫn lấy khoản thực tế xác nhận theo shop, tách khỏi hai chặng còn lại.
+
+4. Dữ liệu thương mại bạn cần quyết định
+- Service Tiêu chuẩn/Nhanh: tên, mã mới duy nhất, ETA min/max thực tế.
+- Tuyến: tên/mã; kho CN và VN thực tế; đối tác thật có thỏa thuận thực hiện tuyến.
+  Có thể chọn đối tác thương mại đã có hoặc nhập tên/mã đối tác mới; không sửa đối tác DEMO.
+- Mỗi service/tuyến: bậc từ/đến kg, VND/kg hoặc giá cố định, progressive/whole_weight.
+  Bậc nối tiếp: 0,001–a; a+0,001–b; b+0,001 trở lên. Progressive chỉ dùng per_kg.
+- Kho áp dụng, nhóm khách hiện có, ngày bắt đầu/kết thúc; để trống nhóm cho khách vãng lai.
+- GHN production: ShopId thuộc tài khoản thật, DistrictId/WardCode điểm lấy và địa chỉ kho khớp.
+  Không nhập token ở frontend; token và mode production cần một lần duyệt cấu hình riêng.
+  Tích hợp hiện tại chỉ hỗ trợ danh mục địa chỉ legacy do GHN trả; chưa hỗ trợ địa chỉ hai cấp mới.
+Không có đơn giá thương mại nào được tự điền hoặc tự duyệt trong lần làm này.
+
+5. Cách kiểm tra bản xem trước
+A. Cấu hình thương mại → Soạn danh mục thương mại thật.
+   Chọn lại service/tuyến thật hoặc nhập bản mới; chọn hai kho, đối tác và ETA.
+   Bấm Xem trước danh mục chưa lưu. JSON là đề xuất; chưa có bản ghi nào được tạo.
+   Sau duyệt RIÊNG, Lưu danh mục đã duyệt sẽ tạo/bật offering trên các bảng hiện tại.
+   Tạo Tiêu chuẩn trước; khi tạo Nhanh có thể chọn lại tuyến thương mại vừa tạo.
+B. Giá bán khách hàng → Tạo bảng giá → chọn service/tuyến mới, nhập đơn giá đã duyệt.
+   Giữ Chưa áp dụng. Xem trước bản chưa lưu với cân, mua hộ/ký gửi, giá CNY/số lượng,
+   nhận kho/giao nhà. Sửa bất kỳ giá trị nào sẽ làm mất hiệu lực kết quả xem trước cũ.
+   JSON hiển thị đủ cấu hình, các khoản đã xác định, phí chờ xác nhận và cảnh báo kích hoạt.
+C. Engine dùng chung ShippingRateService::calculateForCrossBorderRate; đây là phần tính
+   được tách từ calculateCrossBorderFee, không thay đổi công thức phiếu hay giá legacy.
+   Tiền hàng dùng OrderPricingService; giao nội địa vẫn dùng DomesticDeliveryQuote/GhnService.
+
+6. Bản xem trước đã kiểm chứng (CHỈ dữ liệu QA, không phải giá đề xuất production)
+Mua hộ 100 CNY × 5, tỷ giá QA 3.600, 10kg tiêu chuẩn:
+tiền hàng 1.800.000 + cước 335.000 = khoản xác định 2.135.000đ; phí mua hộ/ship CN chờ xác nhận.
+Ký gửi nhanh 10kg giao nhà: cước QA 525.000đ; phí giao chờ phiếu, không tự cộng 0đ/GHN.
+QA tạo danh mục không DEMO mới, lưu giá chưa áp dụng rồi active: Customer API chọn đúng
+biểu phí mới và tính đúng bằng Admin preview; bản DEMO/lịch sử không bị đổi.
+Bằng chứng JSON: .codex-artifacts/commercial-pricing/qa-purchase-preview.json,
+qa-fast-delivery-preview.json và qa-activation-customer-match.json.
+53 backend tests / 657 assertions và 5 test Admin PASS; build Admin PASS.
+Bao gồm service thường/nhanh, mua hộ/ký gửi, nhận kho/giao nhà, phạm vi, quyền và chặn ghi.
+GHN sử dụng HTTP fake trong bộ test này; không tạo đơn hoặc gọi báo giá production mới.
+Browser Admin yêu cầu đăng nhập; chưa xác minh màn hình mới sau đăng nhập bằng tài khoản thật.
+
+7. Kích hoạt an toàn sau khi duyệt riêng
+1) Duyệt danh mục thật và biểu phí; ghi rõ giá trị, phạm vi và ngày hiệu lực.
+2) Lưu danh mục bằng nút riêng. Tạo biểu phí MỚI trạng thái Chưa áp dụng, không sửa 1/851/852.
+3) Xem trước và đối chiếu biên cân, tổng tiền, nhóm khách; duyệt riêng trạng thái Đang áp dụng.
+4) Giá đã active/đã dùng: dùng Phiên bản mới với ngày tương lai, giữ snapshot chứng từ cũ.
+5) Duyệt GHN production và mapping kho qua cấu hình backend hiện tại, không đưa token vào UI.
+   GHN_QUOTE_WAREHOUSE_PICKUPS = {"1":{"shop_id":<thật>,"district_id":<GHN>,"ward_code":"<GHN>"}}.
+   Giữ carrier_reference để nhân viên xác nhận khoản thu trên phiếu như chính sách đã chọn.
+6) Tải lại localhost:5173/bang-gia; thử khách vãng lai và nhóm riêng. Giá tự lấy từ Customer API,
+   không phải sửa calculator, đổi API base, chuyển QA hay hardcode dữ liệu trên frontend.
+7) Nếu sai: bản mới chưa dùng có thể ngừng áp dụng bằng thao tác đã duyệt; đã dùng cần phiên bản
+   tương lai. Không xóa chứng từ, không sửa snapshot, không kích hoạt DEMO để chữa tạm.
+
+Không ghi MySQL 3310, không migration/.env/token/flag production, không sửa Support Center,
+SePay/COD/công nợ, không tạo đơn GHN hoặc push. Các lượt ghi kiểm thử chỉ trên QA 3311 rollback.

@@ -1,0 +1,208 @@
+RELEASE READINESS & PRE-DEPLOYMENT AUDIT — SUPPORT CENTER
+Ngày: 02/12/2026 (Asia/Bangkok). KẾT LUẬN: NO-GO.
+Chỉ audit source, build và kiểm thử trên QA; MySQL3310 chỉ đọc.
+Tài liệu này cập nhật kết luận vận hành của các báo cáo trước, không sửa candidate52.
+Runbook chi tiết: SUPPORT-CENTER-PREDEPLOYMENT-RUNBOOK-20261202.txt.
+Ma trận đầy đủ/danh sách68 file: SUPPORT-CENTER-READINESS-APPENDIX-20261202.txt.
+Bằng chứng: .codex-artifacts/support-center-readiness-20261202/ (A bên dưới).
+
+1. BASELINE ĐANG CHẠY — KHÔNG TƯƠNG THÍCH ĐỂ THAY TOÀN BỘ BẰNG ZIP HIỆN TẠI
+Git HEAD: 7878b02502f50d8ae4a51deba4204ef6df094a96, feature/customer-finance-sepay.
+PID62540/listener8000 chạy Laravel router từ logistics-backend/vendor của workspace;
+parent artisan serve PID21688. Hai Vite5173/5174 cũng thuộc workspace. PID là snapshot,
+không phải danh sách được phép dừng. Xem processes.json/listeners.json.
+Không chứng nhận source của một server/domain bên ngoài workspace chưa được cung cấp.
+So sánh source runtime app/routes/graphql/config và hai frontend/src, chuẩn hóa CRLF:
+68 khác biệt =43 file có nội dung khác +25 file local không có trong candidate.
+Các nhóm bị ảnh hưởng: CustomerFinanceService, PaymentVoucherService, SepayWebhookService,
+GraphQL voucher/report/reconciliation/CN batch; shipping-rate-workspace API; Financial/
+Receivables/CashCollection/Sales report services; frontend reports/SePay/kho/bảng giá.
+Danh sách đầy đủ và hash: A/release-verification.json, baseline-differences.json.
+Thay toàn source bằng ZIP có thể loại các feature đang dùng; overlay tùy tiện có thể
+trộn API/service/UI khác baseline đã test. Không chọn một trong hai cách đó ở audit này.
+Phải chốt baseline triển khai được duyệt, review phạm vi chênh lệch, tạo candidate mới
+theo quy trình riêng và chạy lại ma trận nếu cần. Không lấy dirty tree làm release.
+
+2. CANDIDATE VÀ HASH ĐÃ XÁC MINH — PASS TRONG BASELINE CỦA CANDIDATE
+Source commit: 7878b02502f50d8ae4a51deba4204ef6df094a96.
+Patch SHA256: fe89e45b607aee5bbe33efb472889c8b76ee9a3ba77830cf606defb01ca354d7
+ZIP SHA256: 2aeb598af99b09544a93d59d5dd8a00ae81ff07b94a2c3ad8572c39b2c75393e
+Đối chiếu manifest docs và artifact;52/52 hash đúng, mọi file giải nén khớp ZIP ban đầu.
+Tái dựng patch từ Git archive bên ngoài repo: apply --check/apply đạt;52 hash đúng.
+Git -c core.autocrlf=false chỉ áp dụng cho command, không sửa Git config.
+32 PHP file trong phạm vi đạt php -l.52 hash và6 dependency/lockfile còn nguyên sau test.
+ZIP không chứa .env/.env.testing thực, vendor/node_modules hoặc credentials.
+Clean install riêng: composer install --no-scripts --no-plugins; npm ci --ignore-scripts
+cho cả hai frontend. Không dùng junction/vendor gốc/autoload shim hoặc pending code.
+ReflectionClass xác nhận SupportCaseService được nạp từ isolated-source của candidate.
+Hash dependency/lockfile: A/final-verification.json; toàn bộ hash và selection từng file:
+docs/SUPPORT-CENTER-RELEASE-MANIFEST-20261202.json, A/release-verification.json.
+Không thay dependency/lockfile. Không tái đóng gói ZIP/patch/manifest để che khác baseline.
+
+3. NHỮNG THAY ĐỔI SẮP TRIỂN KHAI — CHƯA ĐƯỢC DUYỆT
+Admin/Customer Support Center dùng API thật, scope theo vai trò/sở hữu, version,
+idempotency, tệp riêng tư, audit và thông báo; liên kết hủy đơn/hoàn/kho TQ/VN.
+SC-ACCEPT-01: quyết toán nghĩa vụ deposit có kiểm chứng nguồn thu và refund reconciled;
+giữ gross receipts, amounts, ledger, invoice và policy snapshot; không chuyển tiền tự động.
+SC-REG-02: receive tránh gap lock key chưa tồn tại, retry DB-only tối đa3, fallback chỉ
+duplicate1062; sửa import PaymentVoucher và mutex/read-view tạo/xác nhận cọc.
+Hunk dùng chung đã chọn: routes/api chỉ block support; PaymentVoucherService chỉ recalc
+guard và2 method cọc; SepayWebhookService chỉ import/ingest/receive; test finance chỉ
+method chữ ký/expired timestamp có so sánh event trước-sau. Không bao gồm manual-bank,
+account/reference matching mới, báo cáo/bảng giá/kho pending. Chi tiết trong manifest.
+
+4. MYSQL READ ONLY VÀ DB IMPACT
+127.0.0.1:3310/logistics_system; MySQL8.4.3; UUID38314517-e061-11f1-9329-b44506abce66.
+Runtime viettrung_app@127.0.0.1: SELECT/INSERT/UPDATE/DELETE trên logistics_system.*;
+không DDL.75 bảng InnoDB;75 migration rows, migration đánh số cuối000071, batch cuối66.
+000049/50/53 có;000072/73 chưa chạy;6 bảng module đều chưa có.
+000072 tạo5 bảng: support_cases,case_messages,case_attachments,case_actions,refund_requests.
+000073 thêm vn_batch_receipt_id vào support_cases; reviewed_eligible_vnd và
+basis_attachment_id vào refund_requests; tạo case_staff_notifications. Tổng6 bảng mới,
+3 cột trên bảng mới của module; số bảng dự kiến75→80→81. Không backfill/seed.
+Nguồn FK: customers,users,orders,cn_packages,vn_packages,customer_accounts,
+payment_transactions,vn_batch_receipts. Các id cha có unsigned bigint, InnoDB phù hợp.
+QA schema hiện hữu xác nhận29 FK và46 index-column rows của6 bảng (không phải46 index).
+FK restrictOnDelete bảo vệ lịch sử, đồng thời có thể chặn việc xóa nguồn về sau.
+Unique: support code/source_key/idempotency;message idempotency;refund payment_reference/
+idempotency;notification(case_action_id,user_id). Nullable unique theo semantics MySQL.
+Danh mục cột/FK/index hiện tại: A/main-readonly.json; schema module QA: qa-schema-readonly.json.
+Không thấy xung đột tên bảng/cột/FK/index cần tạo tại snapshot này; phải kiểm lại lúc freeze.
+MySQL DDL implicit commit: lỗi giữa migration có thể để schema dở dang dù chưa ghi migration.
+Sau migration mới chỉ có schema và migration rows. --apply sau đó cộng29 permission entries
+trên5 role rows; không sửa user role_id. Sau mở thật mới có case/refund/actions/notification,
+audit/file và ghi nghĩa vụ order/voucher theo nghiệp vụ được duyệt. Không tự sửa receipt,
+ledger/invoice lịch sử hoặc hoàn ngân hàng. Không có schema mới riêng cho hai bản sửa.
+Đã so trước/sau10 nhóm identity/runtime/schema/migrations/roles/staff/grants: không đổi.
+Counters DML/DDL của phiên kiểm tra đều0; transaction READ ONLY, kết thúc ROLLBACK.
+Không khẳng định dữ liệu nghiệp vụ của app đang chạy đứng yên ngoài phiên audit.
+
+5. BACKUP/RESTORE — BLOCKED
+Latest daily: E:\MySQL_VietTrung_Backups\automatic\daily\logistics_system_20261202_023002.sql
+1.214.961 bytes; hoàn tất02:30:03+07 ngày02/12/2026;75 CREATE TABLE, không USE directive.
+SHA256: 0AC3D7C6C07F33F798FF2C3F6E3779D5E68064706F510F4357D93CDBDEEA0719
+Manifest và sidecar khớp; backup.log có thành công Nov28–Dec2. Footer/hash không chứng
+minh restore thành công. Chưa restore thử backup này hoặc backup freeze của release.
+Có restore proof ngày01/12 của snapshot UAT52 khác,75 bảng, row/hash match, main unchanged:
+.codex-artifacts/mysql-backups/cross-border-uat52-20261201_133126/restore-verified.json.
+Hash snapshot đó83591a364a6c930438cad81cbc1ee5f68875b403bdd73fee217c59248eb903bf.
+Không dùng proof cũ để chứng nhận backup Dec2 hoặc release sắp tới.
+Backup script có single-transaction/quick/routines/triggers/events/hex-blob/no-tablespaces,
+daily/weekly/monthly và retention xóa file. Không thực thi script đó trong audit.
+Scheduled Task VietTrungMySQL84-NightlyBackup KHÔNG tìm thấy trong inventory thực tế.
+Setup-complete Nov15 và log mới là lịch sử; chưa biết cơ chế hiện tại tạo daily file.
+Cần xác minh chủ vận hành/lịch chạy thực, phê duyệt khắc phục riêng, không tự tạo task.
+Binlog bật,retention2592000 giây,GTID OFF; chưa chứng nhận archive chain/PITR.
+Kế hoạch: freeze được duyệt→backup mới tên duy nhất→hash/footer/schema/data/invariants→
+restore đúng file lên instance/schema cô lập được duyệt→so row/hash/FK/tài chính và app
+read→chứng nhận phục hồi. Lưu cả source/build/config/private attachments/role baseline.
+Không tạo backup/restore mới, không xóa hoặc ghi đè backup cũ ở task này.
+
+6. DEPLOYMENT OPERATOR — CÓ TÀI KHOẢN, CHƯA CÓ PHÊ DUYỆT LẦN PHÁT HÀNH
+Metadata bảo vệ đã có viettrung_migrator. Đã đăng nhập TLS_AES_128_GCM_SHA256 bằng secret
+DPAPI hiện hữu, chỉ READ ONLY SELECT/SHOW GRANTS rồi ROLLBACK; đúng UUID/db/port.
+Grants: USAGE global; ALL PRIVILEGES trên logistics_system.*, logistics_system_restore_verify.*,
+logistics_system_restore_verify_independent.*; không thấy global ALL/GRANT OPTION.
+Không tạo/unlock user/GRANT, không hiển thị hoặc ghi password vào report/log.
+Tài khoản đủ DDL hiện hữu, nhưng metadata lịch sử không là phê duyệt sử dụng cho release.
+Chỉ operator được chỉ định dùng qua secret process-scoped; runtime app giữ nguyên quyền.
+Nếu chọn tài khoản tạm riêng, DBA đề xuất SELECT/INSERT/CREATE/ALTER/INDEX/REFERENCES trên
+DB đích để migrate; DROP/DELETE cho rollback phải duyệt riêng. Không cấp global quyền,
+không thêm DDL cho app; việc tạo/thu hồi tài khoản ngoài phạm vi audit này.
+
+7. MA TRẬN QUYỀN — PREVIEW ĐÃ CHẠY, CHƯA APPLY
+Đọc config/support_center.php và GrantSupportCenterPermissions. Preview không --apply
+trả trước transaction ghi; chỉ hiển thị cấu hình, không tự tính DB delta. Audit đã tự
+đối chiếu cấu hình với roles hiện tại:5 roles hiện đủ,29 additions,7 nhân viên active
+(8 hàng user tổng, gồm1 sales không active). Admin all không cần cộng quyền.
+Full current permissions/additions/user IDs: A/permission-matrix.json và phụ lục dưới.
+Số liệu nhân sự chỉ snapshot; user inactive không được quyền hoạt động; role mới sau này
+cũng thừa hưởng quyền. Trước --apply phải recheck role IDs/permissions/staff status.
+Lệnh --apply bỏ qua role thiếu: phải xác nhận đủ5 role, không dựa riêng exit0.
+Tách người hiện enforce3 điều: proposer≠approver,approver≠executor,executor≠reconciler.
+Không enforce5 người riêng biệt. Reviewer có thể là proposer hoặc executor; approver
+có thể reconcile. Admin vẫn chịu guard tách người và version/financial flags.
+Phương án3 người phù hợp code: CS propose; accountant1808 review+execute;
+admin1 hoặc1803 approve+reconcile; ưu tiên người admin còn lại reconcile nếu bố trí được.
+Đây là đề xuất cần chủ nghiệp vụ duyệt; nếu yêu cầu reviewer/executor độc lập tuyệt đối,
+phải thiết kế/quyền/nhân sự riêng trước GO, không coi code hiện có đã đáp ứng.
+
+8. KẾ HOẠCH BẢO TRÌ — CHƯA ĐÓNG TRAFFIC
+Runbook mới có16 bước, owner, command mẫu, tiêu chí dừng/check từng bước và webhook gates.
+Runtime flags business/financial/SePay/webhook/direct/deposit đều true; queue=sync,
+session=file,config chưa cache. Không đổi các giá trị đó trong audit. Dừng queue đơn
+thuần không dừng webhook sync. artisan down không dừng scheduler/CLI/scanner/DB writers.
+Phải duyệt ingress/worker/scheduler inventory, deadline và người quyết định rollback.
+SePay thực tế chưa có bằng chứng product/auth/auto-retry/redelivery/replay/history.
+Vì vậy phương án đóng webhook ingress hiện BLOCKED, chưa được chọn HTTP503 như bảo đảm.
+Tài liệu chính thức: network error được thử lại; HTTP non-2xx cần bật auto-retry.
+Native Webhooks mô tả7 retry sau lần đầu, tổng33 phút; không coi đây là SLA mất kết nối
+hoặc nhầm với sản phẩm Bankhub. Cần kiểm tài khoản cấu hình và thực nghiệm của chính URL.
+Nguồn: https://developer.sepay.vn/vi/sepay-webhooks/xu-ly-loi
+Không ACK thành công khi chưa durable-save. Chỉ chọn503 sau xác minh retry/catchup đầy đủ;
+nếu cần durable ingress độc lập thì phải thiết kế/phê duyệt riêng, hiện chưa được chứng nhận.
+Tài liệu ACK/auth: https://docs.sepay.vn/tich-hop-webhooks.html
+Đối soát mất delivery: https://developer.sepay.vn/vi/sepay-webhooks/doi-soat-giao-dich
+
+9. ROLLBACK
+Phân biệt trước migration, sau72, sau73 còn rỗng và sau phát sinh nghiệp vụ; xem runbook.
+Mặc định ưu tiên code rollback tương thích +giữ additive schema/audit; không DROP dữ liệu.
+Không dùng migrate:rollback tổng quát/latest batch; partial DDL phải inventory từng object.
+Sau có refund/SePay phát sinh: freeze có kiểm soát, giữ toàn bộ delta/source chứng từ/
+provider IDs, sửa bù được duyệt hoặc restore clone +merge/cutover có duyệt riêng.
+Không restore snapshot cũ trực tiếp đè main, không tự đảo tiền/refund ngân hàng.
+Retry lệnh Laravel chỉ xử lý event đã lưu; không lấy giao dịch provider bị thiếu.
+Provider cần redelivery ký mới nếu timestamp cũ hết hạn; không bypass signature/expiry.
+Đối soát toàn bộ pages/time window bank/provider với event→intent→transaction/voucher→
+ledger/invoice/refund, xử lý missing/duplicate/reconciliation_needed có người duyệt.
+
+10. KẾT QUẢ TEST — MỚI TỪ CLEAN CANDIDATE, KHÔNG TRỘN WORKING TREE
+Fresh composer/npm install: PASS,không app install scripts; không dùng dependency thư mục gốc.
+PHP syntax32: PASS. GraphQL lighthouse:validate-schema: valid.21 route Support:
+14 Admin auth:api/throttle,7 Customer auth:customer/current-session/throttle; POST business
+write middleware; customer web CSRF theo web stack. Service enforce permission/ownership.
+151 tests/2312 assertions PASS,55.236s; test/worker chỉ MySQL QA3311/logistics_system_test.
+Gồm SupportCenter/Concurrency,Cancellation/Concurrency,VoucherAmounts,CustomerFinanceSepay,
+SepayVoucherMysqlConcurrency,SepayConcurrencyAcceptance,GHN COD,VIP COD/Deposit,
+CustomerPurchasePortal,CrossBorderFoundation,VietnamWarehousePartialReceipt.
+SC_REG02_REPETITIONS=1:19 race datasets một lượt và no-fake-ACK trong suite này.
+380/380 là bằng chứng trước của SC-REG-02; KHÔNG tuyên bố chạy lại380 lượt ở audit này.
+Không dùng kết quả working201/2934 trước đây thay cho test candidate hôm nay.
+Admin build PASS3.82s;Customer PASS3.48s, còn cảnh báo bundle lớn đã biết.
+Không chạy mới browser/mobile/UAT hoặc chuyển tiền ngân hàng thật; UI prior evidence
+trong acceptance/handover, cần smoke desktop/mobile trên release đích cuối được duyệt.
+Logs/XML/routes/schema/build: A/isolated-source/; race evidence A/runs/.
+Lỗi kiểm tra kỹ thuật tạm: replay lần đầu bị đường dẫn Windows TEMP dài, lần sau bị
+global autocrlf; sửa đường dẫn extended và -c autocrlf=false, replay cuối đạt. Không sửa
+product code/test để làm xanh. Dependency scripts bị tắt có chủ đích; build/test chứng
+minh đường chạy đã chọn, không chứng nhận mọi lifecycle/plugin/OS hoặc external service.
+
+11. RỦI RO CÒN LẠI
+BLOCKER: baseline68 khác biệt; thiếu restore đúng backup release; backup scheduler chưa
+xác minh; provider redelivery/catchup và writer freeze chưa có bằng chứng; chưa duyệt
+operator/release/quyền/nhân sự/smoke/window. Source máy chủ bên ngoài nếu có chưa xác minh.
+MySQL DDL partial/metadata locks; runtime sync webhook; hết retries/missing delivery;
+nguồn kho/FK restrict xóa; permissions additive ảnh hưởng cả nhân sự tương lai; số người
+tách bước chưa tương đương5 người; race QA hữu hạn không là bảo đảm không bao giờ deadlock.
+Giữ monitor1213/1205,5xx/ACK,event backlog/reconciliation và bất biến tiền sau mở lại.
+
+12. ĐIỀU KIỆN GO/NO-GO
+SOURCE QA: PASS trong baseline candidate52. TRIỂN KHAI TỔNG THỂ: NO-GO.
+Chỉ GO khi từng gate có evidence/chữ ký: target baseline/release tương thích và hash
+được duyệt; QA/build/smoke plan; toàn bộ writer/ingress freeze có thể phục hồi; provider
+redelivery/catchup verified; backup freeze đã restore thành công trên clone; operator
+đúng quyền/target; ma trận quyền và nhân sự được duyệt; rollback/time budget/owner rõ.
+Không dùng test/build xanh để miễn bất kỳ gate vận hành nào.
+
+13. HÀNH ĐỘNG CẦN NGƯỜI DÙNG PHÊ DUYỆT — CHƯA THỰC HIỆN
+(a) Baseline đích và cách xử lý68 khác biệt, review/repackage/retest candidate mới nếu cần.
+(b) Release hash cuối, người vận hành viettrung_migrator và phạm vi sử dụng DDL.
+(c) Chủ vận hành xác minh/khắc phục scheduler; backup mới/restore clone và nơi lưu/bảo vệ.
+(d) Phương án SePay đã có bằng chứng, writer inventory, traffic freeze/window/deadline.
+(e) Ma trận5 roles/29 additions, nhân sự/tách bước và --apply sau schema checks.
+(f) Migration72 riêng→check→73 riêng→check; deploy code/assets/cache tương thích.
+(g) Smoke có ghi cụ thể/fixture/cách đóng hồ sơ, kể cả finance chỉ khi duyệt riêng;
+    mở writer/traffic theo từng lớp, monitoring và người ký nghiệm thu.
+(h) Nếu thất bại: từng hành động sửa schema/xóa/restore/cutover/replay cần phê duyệt riêng;
+    không xem phê duyệt triển khai là phê duyệt phá dữ liệu hoặc hoàn tiền thật.
+ĐÃ DỪNG TRƯỚC MỌI THAO TÁC THAY ĐỔI MÔI TRƯỜNG THẬT.

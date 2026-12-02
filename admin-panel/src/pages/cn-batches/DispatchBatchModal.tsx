@@ -1,16 +1,19 @@
 import { useRef, useState } from "react";
-import { Alert, Button, Checkbox, Col, DatePicker, Form, Input, InputNumber, Modal, Row, Select, Space, Spin, Steps, Tag, Typography } from "antd";
+import { Alert, Button, Checkbox, Col, DatePicker, Form, Input, InputNumber, Modal, Row, Select, Space, Spin, Tag, Typography } from "antd";
 import {
   AuditOutlined, CheckOutlined, CheckSquareFilled, ClockCircleOutlined, EditOutlined, HomeOutlined,
-  InboxOutlined, LockOutlined, ProfileOutlined, SafetyCertificateOutlined, SendOutlined, TagOutlined, TruckOutlined,
+  InboxOutlined, LockOutlined, ProfileOutlined, SafetyCertificateOutlined, SendOutlined, TruckOutlined,
 } from "@ant-design/icons";
 import dayjs, { type Dayjs } from "dayjs";
 import type { CnPackage } from "../../shared/types";
-import { BatchFacts, BatchHeading, BatchPackageItems, BatchPackagesTable, BatchReviewAlerts } from "./BatchWorkspaceParts";
+import { BatchPackageItems, BatchPackagesTable, BatchReviewAlerts } from "./BatchWorkspaceParts";
 import type { BatchDispatchReview, BatchViewModel, DispatchFields } from "./types";
 import { saveDispatchProgress } from "./dispatchProgress";
 import { useBatchWorkspace } from "./useBatchWorkspace";
+import { DispatchBatchSummary, DispatchWizardHeader, DispatchWizardSteps } from "./DispatchWizardParts";
+import { formatWeight } from "./helpers";
 import "./batch-workspace.css";
+import "./dispatch-wizard.css";
 
 export type DispatchBatchInput = { progress_revision: number };
 
@@ -26,7 +29,6 @@ type Props = {
 };
 const toUtc = (value?: Dayjs) => value?.isValid() ? value.toISOString().slice(0, 19).replace("T", " ") : null;
 const fromUtc = (value?: string | null) => value ? dayjs(value.replace(" ", "T") + "Z") : undefined;
-const stepTitles = ["Kiểm tra lô", "Đóng gói", "Vận chuyển", "Bàn giao"];
 const packaging = [{ value: "bag", label: "Bao tải" }, { value: "carton", label: "Thùng carton" },
   { value: "cardboard", label: "Nẹp bìa" }, { value: "wood", label: "Đóng gỗ" }];
 const shipping = [{ value: "normal", label: "Thường" }, { value: "fast", label: "Nhanh" }];
@@ -56,12 +58,12 @@ export function DispatchBatchModal({ batch: summary, loading, canDispatch, partn
   const workspace = useBatchWorkspace(summary.id, partner);
   if (workspace.batch?.status === "pending" && workspace.review) return <DispatchBatchWizard batch={workspace.batch} review={workspace.review}
     loading={loading} canDispatch={canDispatch} partner={partner} onCancel={onCancel} onSubmit={onSubmit} onReload={workspace.reload} />;
-  return <Modal open centered width="min(calc(100vw - 32px), 1200px)" rootClassName="cn-batch-workspace" onCancel={onCancel}
-    title={<BatchHeading title="Xuất kho Trung Quốc" code={summary.batchCode} status={workspace.batch?.status ?? summary.status} dispatch />}
+  return <Modal open centered width="min(calc(100vw - 48px), 960px)" rootClassName="cn-batch-workspace cn-dispatch-wizard" onCancel={onCancel}
+    title={<DispatchWizardHeader batch={{ ...summary, status: workspace.batch?.status ?? summary.status }} />}
     footer={<Button onClick={onCancel}>Đóng</Button>}>
     {workspace.loading && <div className="cn-workspace-loading"><Spin /></div>}
-    {workspace.batch && workspace.batch.status !== "pending" && <Alert showIcon type="info" message="Lô đã rời trạng thái chờ xuất. Tiến độ được khóa." />}
-    {workspace.error && <Alert showIcon type="error" message="Không thể tải dữ liệu rà soát lô." description={workspace.error}
+    {workspace.batch && workspace.batch.status !== "pending" && <Alert showIcon type="info" title="Lô đã rời trạng thái chờ xuất. Tiến độ được khóa." />}
+    {workspace.error && <Alert showIcon type="error" title="Không thể tải dữ liệu rà soát lô." description={workspace.error}
       action={<Button onClick={workspace.reload} size="small">Tải lại</Button>} />}
   </Modal>;
 }
@@ -117,6 +119,8 @@ function DispatchBatchWizard({ batch, review, loading, canDispatch, partner, onC
 
   const persist = async (complete: boolean) => {
     const { departedAt, expectedArrivalAt, reviewedList, reviewedIssues, reviewedRoute, ...fields } = form.getFieldsValue(true);
+    delete fields.packing_confirmation_reason;
+    if (batch.crossBorder) delete fields.freight_cost;
     const saved = await saveDispatchProgress(batch.id, {
       expected_revision: progress?.revision ?? 0, review_version: review.version, step: step + 1, complete,
       reviewed_package_ids: reviewed, review_checks: checks.filter(({ name }) => ({ reviewedList, reviewedIssues, reviewedRoute })[name]).map(({ name }) => name),
@@ -154,15 +158,16 @@ function DispatchBatchWizard({ batch, review, loading, canDispatch, partner, onC
     }
   };
 
-  return <Modal open centered maskClosable={false} width="min(calc(100vw - 32px), 1200px)" rootClassName="cn-batch-workspace"
-    title={<BatchHeading title="Xuất kho Trung Quốc" code={batch.batchCode} status={batch.status} dispatch />} onCancel={close}
-    footer={closeWarning ? <Alert type="warning" showIcon className="cn-workspace-close-warning" message="Bạn muốn lưu thay đổi trước khi đóng?"
+  return <Modal open centered mask={{ closable: false }} width="min(calc(100vw - 48px), 960px)" rootClassName="cn-batch-workspace cn-dispatch-wizard"
+    title={<DispatchWizardHeader batch={batch} />} onCancel={close}
+    footer={closeWarning ? <Alert type="warning" showIcon className="cn-workspace-close-warning" title="Bạn muốn lưu thay đổi trước khi đóng?"
       description={<Space wrap>
         <Button disabled={working} onClick={() => setCloseWarning(false)}>Tiếp tục chỉnh sửa</Button>
         <Button type="primary" loading={working} onClick={() => void run("draft", true)}>Lưu và đóng</Button>
         <Button disabled={working} danger onClick={onCancel}>Bỏ thay đổi chưa lưu</Button>
       </Space>} /> : <div className={step === 3 ? "cn-workspace-footer cn-handover-footer" : "cn-workspace-footer"}>
-      <Button disabled={working} onClick={close}>Đóng</Button>
+      <div className="cn-dispatch-footer-meta"><Button disabled={working} onClick={close}>Đóng</Button>
+        {progress && <Typography.Text type="secondary">Đã lưu {fromUtc(progress.saved_at)?.format("DD/MM HH:mm")}</Typography.Text>}</div>
       <Space wrap>{step > 0 && <Button disabled={working} onClick={() => { setError(undefined); setStep(step - 1); }}>Quay lại</Button>}
         <Button loading={actionInFlight === "draft"} disabled={working} onClick={() => void run("draft")}>Lưu tiến độ</Button>
         {step < 3 ? <Button type="primary" icon={<SendOutlined />} loading={actionInFlight === "next"} disabled={working || (step === 0 && !canContinue)}
@@ -174,28 +179,21 @@ function DispatchBatchWizard({ batch, review, loading, canDispatch, partner, onC
     <Form<Values> form={form} name="cnDispatch" layout="vertical" disabled={working} className="cn-workspace-step-fields"
       initialValues={initialValues} onValuesChange={() => setDirty(true)}>
       <div className="cn-workspace-stack" style={{ marginBottom: 14 }}>
-        <Steps current={step} size="small" items={stepTitles.map((title, index) => ({
-          title, status: index < (progress?.completed_through ?? 0) ? "finish" : index === step ? "process" : "wait",
-          description: index < (progress?.completed_through ?? 0) ? "Đã hoàn thành"
-            : progress?.needs_review && index < 2 ? "Cần kiểm tra lại"
-              : progress?.last_step === index + 1 ? "Đã lưu nháp" : index === step ? "Đang thực hiện" : "Chưa thực hiện",
-        }))} />
-        {progress && <Typography.Text type="secondary">
-          {progress.completed_through}/4 bước hoàn thành · Đã lưu tiến độ lúc {fromUtc(progress.saved_at)?.format("DD/MM/YYYY HH:mm")}
-        </Typography.Text>}
-        {progress?.needs_review && <Alert showIcon type="warning" message="Dữ liệu lô đã thay đổi. Hãy kiểm tra lại từ bước đầu." />}
-        <BatchFacts batch={batch} review={{ ...review, progress }} />
-        {error && <Alert showIcon type="error" message={error} action={<Button size="small" disabled={working} onClick={onReload}>
+        <DispatchWizardSteps step={step} progress={progress} />
+        <DispatchBatchSummary batch={batch} />
+        {progress?.needs_review && <Alert showIcon type="warning" title="Dữ liệu lô đã thay đổi. Hãy kiểm tra lại từ bước đầu." />}
+        {error && <Alert showIcon type="error" title={error} action={<Button size="small" disabled={working} onClick={onReload}>
           {dirty ? "Bỏ sửa và tải lại" : "Tải lại tiến độ"}
         </Button>} />}
       </div>
       <div className={step === 0 ? "cn-workspace-stack" : undefined} hidden={step !== 0}>
-        <Typography.Title level={4}>Kiểm tra trước khi xuất kho</Typography.Title>
-        <BatchReviewAlerts review={review} />
-        <Alert type={reviewedAll ? "info" : "warning"} showIcon message={<>
-          <strong>Đã xác nhận rà soát lô: {reviewed.length}/{batch.packages.length} kiện.</strong>{" "}
-          {!reviewedAll && <span>Mở chi tiết từng kiện để rà soát kết quả kiểm item đã lưu.</span>}
-        </>} />
+        <div className="cn-workspace-inline-title">
+          <Typography.Title level={4}>Kiểm tra danh sách kiện</Typography.Title>
+          <span className="cn-dispatch-review-count">Đã rà soát {reviewed.length}/{batch.packages.length} kiện</span>
+        </div>
+        <BatchReviewAlerts review={review} compact context={!reviewedAll
+          ? `Cần rà soát ${batch.packages.filter(({ id }) => !reviewed.includes(id)).length} kiện. Mở chi tiết từng kiện để xác nhận kết quả kiểm item đã lưu.`
+          : "Đã xác nhận rà soát tất cả kiện trong lô."} />
         <BatchPackagesTable packages={batch.packages} review={review} onView={setInspected} reviewed={reviewed} partner={partner} />
         {inspected && <BatchPackageItems pkg={inspected} warnings={inspectedReview?.warnings ?? []} partner={partner} onClose={() => setInspected(undefined)}
           onReview={inspectedReview?.issues.length === 0 ? () => {
@@ -203,41 +201,68 @@ function DispatchBatchWizard({ batch, review, loading, canDispatch, partner, onC
             setDirty(true);
             setInspected(undefined);
           } : undefined} />}
+        <section className="cn-dispatch-confirmation">
+        <div>
+          <Typography.Title level={5}>Xác nhận trước khi tiếp tục</Typography.Title>
+          <div className="cn-workspace-checks">
+            {checks.map(({ name, label }) => <Form.Item key={name} name={name} valuePropName="checked">
+              <Checkbox disabled={blocked}>{label}</Checkbox>
+            </Form.Item>)}
+          </div>
+        </div>
         <Form.Item label="Kho nhận Việt Nam" name="destination_warehouse_id" rules={[{ required: true, message: "Vui lòng chọn kho nhận." }]}
           extra={!installedDestination ? "Chọn kho đang hoạt động để dùng khi xác nhận xuất." : undefined}>
           <Select disabled={Boolean(batch.crossBorder)} showSearch optionFilterProp="label" placeholder="Chọn kho nhận đang hoạt động" notFoundContent="Không có kho nhận đang hoạt động"
             onChange={() => form.setFieldValue("reviewedRoute", false)}
             options={review.destinations.map(({ id, code, name }) => ({ value: id, label: `${code} — ${name}` }))} />
         </Form.Item>
-        <div className="cn-workspace-checks">
-          {checks.map(({ name, label }) => <Form.Item key={name} name={name} valuePropName="checked">
-            <Checkbox disabled={blocked}>{label}</Checkbox>
-          </Form.Item>)}
-        </div>
-        <Alert type="info" showIcon message="Tiếp tục để nhập số liệu đóng gói. Lô vẫn ở trạng thái chờ xuất." />
+        </section>
+        <Typography.Text type="secondary" className="cn-dispatch-hint">
+          {canContinue ? "Sẵn sàng nhập số liệu đóng gói. Lô vẫn chờ xuất kho."
+            : "Để tiếp tục: xử lý dữ liệu chưa đạt, rà soát từng kiện, chọn kho nhận và hoàn tất 3 xác nhận."}
+        </Typography.Text>
       </div>
       <section className={step === 1 ? "cn-workspace-panel cn-workspace-stack" : undefined} hidden={step !== 1}>
         <Typography.Title level={4}>Đóng gói và cân nặng</Typography.Title>
-        <Row gutter={16}>
-          <Col xs={24} sm={12}><Form.Item label="Hình thức đóng gói" name="packaging_type" rules={[{ required: true }]}>
-            <Select options={packaging} />
-          </Form.Item></Col>
-          {packingNumbers.map(({ name, label, min, ...field }) => <Col key={name} xs={24} sm={12}>
-            <Form.Item name={name} label={label} rules={[{ required: min > 0, type: "number", min }]}>
-              <InputNumber min={min === 0 ? 0 : undefined} precision={"integer" in field ? 0 : 2} style={{ width: "100%" }} />
-            </Form.Item>
-          </Col>)}
-        </Row>
+        <details className="cn-dispatch-packages">
+          <summary><span>{batch.packages.length} kiện · Tổng cân hàng {formatWeight(batch.totalWeight)} · {blocked ? "Dữ liệu chưa đạt" : review.packages.some(({ warnings }) => warnings.length) ? "Dữ liệu cần lưu ý" : "Dữ liệu kiện hợp lệ"}</span>
+            <span className="cn-dispatch-expand">Xem danh sách kiện</span><span className="cn-dispatch-collapse">Thu gọn danh sách</span></summary>
+          <BatchPackagesTable packages={batch.packages} review={review} onView={setInspected} reviewed={reviewed} partner={partner} />
+        </details>
+        {inspected && <BatchPackageItems pkg={inspected} warnings={inspectedReview?.warnings ?? []} partner={partner} onClose={() => setInspected(undefined)} />}
+        {[{ title: "Quy cách đóng gói", fields: packingNumbers.slice(0, 1), packaging: true },
+          { title: "Cân nặng", fields: packingNumbers.slice(1, 3), packaging: false },
+          { title: "Kích thước đóng gói", fields: packingNumbers.slice(3), packaging: false }].map((group) => <div className="cn-dispatch-form-group" key={group.title}>
+          <Typography.Title level={5}>{group.title}</Typography.Title>
+          <Row gutter={16}>
+            {group.packaging && <Col xs={24} sm={12}><Form.Item label="Hình thức đóng gói" name="packaging_type" rules={[{ required: true }]}>
+              <Select options={packaging} />
+            </Form.Item></Col>}
+            {group.fields.map(({ name, label, min, ...field }) => <Col key={name} xs={24} sm={group.fields.length === 3 ? 8 : 12}>
+              <Form.Item name={name} label={label} rules={[{ required: min > 0, type: "number", min,
+                message: `Vui lòng nhập ${label.toLowerCase()} từ ${min}.` }]}>
+                <InputNumber min={0} precision={"integer" in field ? 0 : 2} placeholder={"integer" in field ? "Nhập số bao/thùng" : "Nhập số đo"} style={{ width: "100%" }} />
+              </Form.Item>
+            </Col>)}
+          </Row>
+        </div>)}
+        <Typography.Text type="secondary" className="cn-dispatch-hint">Nhấn Lưu tiến độ để lưu số liệu đóng gói hiện tại.</Typography.Text>
       </section>
       <section className={step === 2 ? "cn-workspace-panel cn-workspace-stack" : undefined} hidden={step !== 2}>
-        <Typography.Title level={4}>Thông tin vận chuyển</Typography.Title>
+        <Typography.Title level={4}>Thông tin tuyến vận chuyển</Typography.Title>
         <Row gutter={16}>
           <Col xs={24} md={8}><Form.Item label="Kho nhận tại Việt Nam"><Input value={destination?.name} readOnly /></Form.Item></Col>
           <Col xs={24} md={8}><Form.Item label="Hình thức vận chuyển" name="shipping_type" rules={[{ required: true }]}><Select disabled={Boolean(batch.crossBorder)} options={shipping} /></Form.Item></Col>
-          {transportText.map(({ name, label, ...field }) => <Col key={name} xs={24} md={8}>
+          {transportText.slice(0, 3).map(({ name, label, ...field }) => <Col key={name} xs={24} md={8}>
             <Form.Item name={name} label={label} rules={"required" in field ? [{ required: true, whitespace: true }] : undefined}><Input /></Form.Item>
           </Col>)}
-          {!partner && <Col xs={24} md={8}><Form.Item label="Chi phí vận chuyển (RMB)" name="freight_cost"><InputNumber min={0} style={{ width: "100%" }} /></Form.Item></Col>}
+        </Row>
+        <Typography.Title level={5}>Thông tin bàn giao và thời gian</Typography.Title>
+        <Row gutter={16}>
+          {transportText.slice(3).map(({ name, label }) => <Col key={name} xs={24} md={8}>
+            <Form.Item name={name} label={label}><Input /></Form.Item>
+          </Col>)}
+          {!partner && !batch.crossBorder && <Col xs={24} md={8}><Form.Item label="Chi phí vận chuyển (RMB)" name="freight_cost"><InputNumber min={0} style={{ width: "100%" }} /></Form.Item></Col>}
           <Col xs={24} md={12}><Form.Item label="Thời gian xuất kho" name="departedAt" rules={[{ required: true }]}>
             <DatePicker showTime format="DD/MM/YYYY HH:mm" style={{ width: "100%" }} />
           </Form.Item></Col>
@@ -255,14 +280,13 @@ function DispatchBatchWizard({ batch, review, loading, canDispatch, partner, onC
           </div>
         </div>
         <Alert className="cn-handover-warning" type="warning" showIcon
-          message="Xác nhận bàn giao sẽ khóa danh sách kiện và chuyển lô sang Đang vận chuyển." />
-        {!canDispatch && <Alert showIcon type="info" message="Cần người có quyền xuất lô để xác nhận bàn giao." />}
+          title="Xác nhận bàn giao sẽ khóa danh sách kiện và chuyển lô sang Đang vận chuyển." />
+        {!canDispatch && <Alert showIcon type="info" title="Cần người có quyền xuất lô để xác nhận bàn giao." />}
         <div className="cn-handover-grid">
           <div className="cn-handover-card">
             <Typography.Title level={5} className="cn-handover-card-heading"><ProfileOutlined /> Thông tin lô xuất kho</Typography.Title>
             <dl className="cn-handover-facts">
               {[
-                { label: "Mã lô", icon: <TagOutlined />, value: batch.batchCode },
                 {
                   label: "Trạng thái kiểm", icon: <SafetyCertificateOutlined />,
                   value: handoverReviewed

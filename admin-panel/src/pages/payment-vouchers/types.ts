@@ -146,6 +146,8 @@ export type VoucherPreview = {
 };
 
 export type PaymentTransaction = {
+  confirmation_source?: string | null;
+  provider_transaction_id?: string | null;
   id: string;
   transaction_code: string;
   amount: number;
@@ -181,6 +183,14 @@ export type PaymentVoucherRelatedOrder = {
 };
 
 export type PaymentVoucher = {
+  paymentAutomation?: {
+    enabled: boolean;
+    manual_bank_blocked: boolean;
+    intent?: { reference: string; amount_vnd: number; status: string; display_status: string; expires_at?: string | null; bank_name?: string | null; bank_code?: string | null; account_number?: string | null; account_holder?: string | null } | null;
+    latest_event?: { provider_transaction_id: string; status: string; reconciliation_reason?: string | null; amount_vnd?: number | null; occurred_at?: string | null; processed_at?: string | null } | null;
+    review_event?: { provider_transaction_id: string; status: string; reconciliation_reason?: string | null; amount_vnd?: number | null; occurred_at?: string | null; processed_at?: string | null } | null;
+  };
+
   id: string;
   voucher_code: string;
   voucher_type: string;

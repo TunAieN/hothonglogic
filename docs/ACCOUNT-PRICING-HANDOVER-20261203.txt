@@ -1,0 +1,40 @@
+BẢNG GIÁ TRONG TÀI KHOẢN — 03/12/2026
+
+Route: http://localhost:5173/tai-khoan/bang-gia
+Giữ CustomerPortalLayout, menu Tài chính có sẵn, breadcrumb và điều hướng tài khoản.
+Không iframe, không chuyển sang /bang-gia, không tạo menu hoặc engine thứ hai.
+
+Source thay đổi trực tiếp:
+- customer-web/src/pages/PricingPage.jsx: public wrapper dùng shared workspace.
+- customer-web/src/pages/customer/RealCustomerFinancePages.jsx: thay calculator cũ bằng workspace, giữ các phần ví/thanh toán.
+- customer-web/src/components/pricing/PricingWorkspace.jsx (mới): catalogue, lựa chọn phương thức/tuyến, bảng cước, dịch vụ, chính sách.
+- customer-web/src/components/pricing/PricingWorkspace.module.css: giao diện account, desktop/mobile, địa chỉ và thao tác kết quả.
+- customer-web/src/components/pricing/LivePriceCalculator.jsx: cùng một form/API, chọn default address, tự tính lại, nút Tính lại, sao chép, liên kết tạo yêu cầu/ký gửi.
+- customer-web/src/components/pricing/JourneyAddressFields.jsx: chọn địa chỉ đã lưu, hiển thị đầy đủ, nhập địa chỉ khác với danh mục GHN thực.
+- logistics-backend/app/Services/Shipping/CustomerPricingQuote.php: scope public/account theo rate thực sự chọn; giá riêng hợp lệ trên catalogue đã được chủ dự án duyệt.
+- logistics-backend/app/Services/Shipping/DomesticDeliveryQuote.php: trả default/full address và eligibility cấu trúc; chỉ nhận địa chỉ VN, kiểm tra quyền sở hữu và hierarchy GHN trước khi báo giá.
+- Tests: PricingWorkspace.test.jsx, LivePriceCalculator.test.jsx, PublicPricingTest.php, DomesticDeliveryQuoteTest.php.
+
+Nguồn dữ liệu/quy tắc:
+Tái sử dụng getPublicPricing/estimatePublicPricing, PublicPricingController, ShippingRateService::calculateCrossBorderFee, GhnService::quote và GhnClient::calculateFee.
+851 Tiêu chuẩn / 852 Nhanh là giá bán đã được chủ dự án duyệt. Không đọc partner_rate_cards để xuất giá khách.
+Customer/group lấy từ customer guard và password fingerprint backend, không nhận user_id/group từ frontend để định giá.
+ShippingRateService chọn biểu phí riêng hợp lệ theo nhóm/effective date/tuyến/kho; không có thì public fallback. UI dựa trên rate thực sự chọn, không chỉ dựa vào việc khách có vip_group.
+Saved address chỉ trả của customer_id trong phiên; không ghi địa chỉ. Default chỉ tự chọn khi có đủ cấu trúc VN/legacy codes/address. GHN tiếp tục kiểm tra mã thuộc đúng hierarchy trước khi báo giá; nếu lỗi khách chọn Nhập địa chỉ khác và xác nhận tỉnh/phường, không fuzzy map và không sửa DB.
+Địa chỉ mới dùng provinces-v2/wards-v2 qua Laravel, không lưu sổ địa chỉ.
+GHN Staging luôn ghi rõ kiểm thử; cước tham khảo không được thay cho phí thu khách production. Phí mua hộ xác nhận theo đơn, phí giao thực thu xác nhận trên phiếu giao. Không tính tổng cuối cùng khi chưa đủ phí.
+
+Kiểm tra đã thực hiện:
+- Frontend 4 files: 29 tests PASS, gồm trạng thái tải đầu tiên, public/account shared one form, nhãn scope thực, default address, thay địa chỉ gọi lại API, copy quote và liên kết nghiệp vụ.
+- Backend QA MySQL 3311 transaction rollback: 17 tests / 308 assertions PASS; private price/session isolation, spoofed group, foreign saved address bị chặn, GHN failure không biến thành 0, public rate approval.
+- Build PASS (còn cảnh báo kích thước bundle có sẵn).
+- Native Chrome source 5173: phiên đã đăng nhập sẵn mở đúng layout/sidebar/breadcrumb. Mua hộ 100 CNY × 5, tỷ giá 3600, 10 kg nhận kho: tiền hàng 1.800.000; Tiêu chuẩn lũy tiến 335.000; khoản đã xác định 2.135.000. Chuyển Nhanh tự tính lại 525.000, khoản đã xác định 2.325.000. Khớp engine/public cùng chính sách; không lấy 320.000 từ ảnh tham chiếu.
+- Responsive 390 px: bố cục một cột, menu mobile mở/đóng, có mục Bảng giá & ước tính đang active. Ảnh thực .codex-artifacts/account-pricing-5173/desktop.jpg, mobile.jpg, mobile-menu.jpg; fast-pickup.txt ghi AX kết quả.
+
+PHẦN NGHIỆM THU CÒN CHỜ:
+Chưa xác nhận phiên Chrome sẵn có là tài khoản thử nghiệm được phép. Không dùng địa chỉ cá nhân trong phiên này để gửi GHN.
+Chưa nghiệm thu live saved-address và đổi địa chỉ GHN trong tài khoản thử nghiệm ở 5173; chưa coi QA/mock tests là bằng chứng live GHN của account.
+Đăng nhập mới hiện ghi last_login_at + auth audit trên 3310. Đã hỏi chọn dùng phiên TEST có sẵn hoặc duyệt riêng metadata login; chưa có trả lời. Không tạo account, sửa session/cookie, đổi password hoặc tạo dữ liệu test trên 3310 để vượt giới hạn.
+Bước tiếp theo: xác nhận phiên TEST được phép hoặc đăng nhập TEST sau khi metadata login được duyệt; chọn own saved address, 10kg/30x25x20, báo giá GHN, đổi địa chỉ, đổi Tiêu chuẩn/Nhanh, ký gửi, nhận kho và đối chiếu public/account/backend. Không tạo đơn/phiếu giao/phiếu thanh toán.
+
+Không chạy migration, không đổi dữ liệu/giá 1/851/852 hay cấu hình production, không push/merge, không sửa Support Center/SePay/COD/checkout.

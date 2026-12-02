@@ -26,11 +26,14 @@ const Fact = ({ label, icon, value }: { label: string; icon: ReactNode; value: R
 
 export function BatchFacts({ batch, review }: { batch: BatchViewModel; review?: BatchDispatchReview }) {
   const missing = "Chưa cập nhật";
-  const packing = batch.crossBorder?.packingBy ? `Đã xác nhận · #${batch.crossBorder.packingBy}`
+  const confirmation = !review?.progress?.needs_review && review?.progress?.completed_through != null && review.progress.completed_through >= 2 ? review.progress.packing_confirmation : null;
+  const packing = confirmation ? `${confirmation.actor_type === "internal" ? (confirmation.reason ? "VietTrung xác nhận thay" : "VietTrung xác nhận") : "Đối tác xác nhận"} · #${confirmation.user_id} · ${batchTime(confirmation.confirmed_at)}`
+    : batch.crossBorder?.packingBy ? `Đã xác nhận (dữ liệu cũ) · #${batch.crossBorder.packingBy}`
     : review?.progress && review.progress.completed_through >= 2 && !review.progress.needs_review ? "Đã lưu bước đóng gói" : "Chưa xác nhận";
   const operations = [
     ["Người tạo", batch.crossBorder?.creator ? `#${batch.crossBorder.creator}` : missing],
     ["Xác nhận đóng gói", packing],
+    ...(confirmation?.reason ? [["Lý do xác nhận thay", confirmation.reason]] : []),
     ["Xác nhận bàn giao", batch.handedOverAt ? `${batchTime(batch.handedOverAt)}${batch.crossBorder?.handoverBy ? ` · #${batch.crossBorder.handoverBy}` : ""}` : "Chưa xác nhận"],
     ["Tổng thể tích kiện", batch.packages.length && batch.packages.every((pkg) => pkg.volume != null) ? formatVolume(batch.totalVolume) : missing],
     ["Đơn vị vận chuyển", batch.carrierName || missing],
@@ -63,15 +66,15 @@ export function BatchFacts({ batch, review }: { batch: BatchViewModel; review?: 
   </>;
 }
 
-export const BatchReviewAlerts = ({ review, extraIssues = [], context }: { review: BatchDispatchReview; extraIssues?: string[]; context?: ReactNode }) => {
+export const BatchReviewAlerts = ({ review, extraIssues = [], context, compact = false }: { review: BatchDispatchReview; extraIssues?: string[]; context?: ReactNode; compact?: boolean }) => {
   const blocked = review.packages.filter((pkg) => pkg.issues.length);
   const warnings = review.packages.flatMap((pkg) => pkg.warnings);
   const reasons = [...new Set([...review.issues, ...extraIssues, ...blocked.flatMap((pkg) => pkg.issues.map((issue) => `Kiện #${pkg.id}: ${issue}`)), ...warnings])];
   const hasIssues = review.issues.length > 0 || blocked.length > 0 || extraIssues.length > 0;
   return <Alert className="cn-workspace-readiness" type={hasIssues || warnings.length ? "warning" : "success"} showIcon
-    message={hasIssues ? "Chưa đủ điều kiện xuất kho" : warnings.length ? "Điều kiện dữ liệu: Cần lưu ý" : "Điều kiện dữ liệu: Đạt"}
+    title={hasIssues ? "Chưa đủ điều kiện xuất kho" : warnings.length ? "Điều kiện dữ liệu: Cần lưu ý" : "Điều kiện dữ liệu: Đạt"}
     description={<>
-      <div>{blocked.length > 0 && `${blocked.length} kiện có dữ liệu chưa đạt. `}Cần hoàn tất rà soát, đóng gói và xác nhận bàn giao trong luồng xuất kho.</div>
+      {!compact && <div>{blocked.length > 0 && `${blocked.length} kiện có dữ liệu chưa đạt. `}Cần hoàn tất rà soát, đóng gói và xác nhận bàn giao trong luồng xuất kho.</div>}
       {context}
       {reasons.length > 0 && <details><summary>Xem {reasons.length} lý do / lưu ý</summary><ul>{reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul></details>}
     </>} />;
@@ -115,9 +118,10 @@ export function BatchPackagesTable({ packages, review, onView, reviewed, detail 
       <span>{reviewed?.includes(pkg.id) ? "Đã rà soát" : "Xem chi tiết"}</span>
     </Button> },
   ];
-  return <Table rowKey="id" className="cn-workspace-table" size="small" columns={columns}
+  return <Table rowKey="id" className="cn-workspace-table" size="small" columns={detail ? columns.map((column) => ({ ...column, responsive: undefined, ...(column.key === "action" ? { fixed: "right" as const } : {}) })) : columns}
+    scroll={detail ? { x: 1000 } : undefined}
     dataSource={packages} tableLayout="fixed" pagination={packages.length > 6 ? { pageSize: 6, showSizeChanger: false, size: "small" } : false}
-    locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Lô chưa có kiện" /> }} />;
+    locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={detail ? "Chưa có kiện hàng trong lô." : "Lô chưa có kiện"} /> }} />;
 }
 
 export function BatchPackageItems({ pkg, warnings, onClose, onReview, partner = false }: {
@@ -128,7 +132,7 @@ export function BatchPackageItems({ pkg, warnings, onClose, onReview, partner = 
     {partner
       ? <div>{pkg.package_items_count ?? 0} dòng đã kiểm · {formatWeight(pkg.weight)}</div>
       : <div>Đơn VietTrung {pkg.order?.order_code || "Chưa liên kết"} · Người tiếp nhận {pkg.receiver_name || "Chưa rõ"}</div>}
-    {warnings.map((warning) => <Alert type="warning" showIcon message={warning} key={warning} />)}
+    {warnings.map((warning) => <Alert type="warning" showIcon title={warning} key={warning} />)}
     {!partner && <Table rowKey="id" className="cn-workspace-table" size="small" pagination={false} tableLayout="fixed" dataSource={pkg.package_items ?? []}
       columns={[
         { title: "Sản phẩm", key: "name", render: (_, item) => <Ellipsis value={item.order_item?.product_name || `Item #${item.order_item_id}`} /> },

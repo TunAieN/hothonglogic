@@ -10,6 +10,7 @@ vi.mock("../src/pages/cn-batches/useBatchWorkspace", () => ({ useBatchWorkspace:
 vi.mock("@refinedev/core", () => ({ useGetIdentity: () => ({ data: { id: "qa" } }) }));
 vi.mock("../src/shared/auth/permissions", () => ({ hasPermission: () => mocks.allowed }));
 vi.mock("@ant-design/icons", () => ({ ApartmentOutlined: () => null, CalendarOutlined: () => null,
+  DatabaseOutlined: () => null, ProfileOutlined: () => null, UnorderedListOutlined: () => null, InfoCircleOutlined: () => null,
   DropboxOutlined: () => null, EyeOutlined: () => null, InboxOutlined: () => null, SendOutlined: () => null, TeamOutlined: () => null }));
 // Isolate presentation/permission decisions. Chrome acceptance covers Ant Design.
 vi.mock("antd", () => {
@@ -18,9 +19,10 @@ vi.mock("antd", () => {
   return { Typography: { Text, Title: ({ children }) => <h3>{children}</h3> },
     Tag: Text, Empty: Object.assign(() => null, { PRESENTED_IMAGE_SIMPLE: "" }),
     Button: ({ children, onClick }) => <button onClick={onClick}>{children}</button>,
-    Alert: ({ message, description }) => <div role="alert">{message}{description}</div>,
+    Alert: ({ message, title, description }) => <div role="alert">{title ?? message}{description}</div>,
     Modal: ({ title, children, footer }) => <div role="dialog">{title}{children}{footer}</div>,
     Spin: () => null, Table: () => null, Descriptions,
+    Tabs: ({ items }) => <div>{items.map(({ key, label, children }) => <div key={key}>{label}{children}</div>)}</div>,
     Form: Object.assign(() => <form />, { Item: Text }), Input: Object.assign(() => null, { TextArea: () => null }), InputNumber: () => null, Space: Text,
   };
 });
@@ -59,11 +61,12 @@ test("one condition summary preserves every backend blocker and warning", () => 
   expect(screen.queryByText("Điều kiện dữ liệu: Đạt")).toBeNull();
 });
 
-test("opening dispatch from details invokes existing callback without issuing any write", async () => {
+test("details footer exposes viewing actions without duplicating dispatch entry or issuing writes", async () => {
   const dispatch = vi.fn(); const close = vi.fn();
   render(<BatchDetailModal summary={batch} canPrepareDispatch onCancel={close} onDispatch={dispatch} />);
-  fireEvent.click(screen.getByRole("button", { name: "Mở luồng xuất kho" }));
-  expect(dispatch).toHaveBeenCalledWith(batch);
+  expect(screen.queryByRole("button", { name: /luồng xuất kho/ })).toBeNull();
+  expect(screen.getByRole("button", { name: "Đối soát giá vốn" })).toBeTruthy();
+  expect(dispatch).not.toHaveBeenCalled();
   expect(mocks.request.mock.calls.every((call) => call[1] === "GET")).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "Đóng" })); expect(close).toHaveBeenCalledOnce();
 });
@@ -83,7 +86,7 @@ test("no payments.read means no cost request and no financial content", () => {
 test.each([false, true])("compact cost shows backend totals and never exposes confirmation form; confirmed=%s", async (confirmed) => {
   mocks.request.mockResolvedValue({ cost: { ...cost, status: confirmed ? "confirmed" : "estimated", confirmed_total: confirmed ? "130.00" : null }, can_confirm: true });
   const { container } = render(<PartnerBatchCostPanel batch={batch} compact />);
-  await screen.findByText(confirmed ? "Đã chốt 130.00 CNY" : "Dự kiến 125.50 CNY");
+  await screen.findByText(confirmed ? "130,00 CNY" : "125,50 CNY", { selector: "strong" });
   expect(container.querySelector("form")).toBeNull();
   expect(container.querySelector("details").open).toBe(false);
 });

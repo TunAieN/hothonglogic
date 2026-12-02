@@ -1,0 +1,136 @@
+BÀN GIAO THIẾT KẾ LẠI UX/UI BÁO CÁO DOANH THU
+Nhánh feature/customer-finance-sepay — /revenue-report — 02/12/2026
+
+1. KẾT QUẢ THIẾT KẾ
+
+- Banner navy thấp hơn, tái sử dụng ảnh logistics sẵn có trong dự án.
+- Bộ lọc chính: khoảng ngày, kho Việt Nam, dịch vụ; các mục còn lại mở bằng
+  Bộ lọc nâng cao. Phân biệt lựa chọn nháp/đã áp dụng và có Đặt lại.
+- Mặc định 30 ngày gần nhất, nhóm tuần; đổi ngày/tuần/tháng ngay trên biểu đồ.
+- Tổng quan có đúng bốn KPI chính: tổng theo phiếu, thực nhận, còn phải thu,
+  cước Trung–Việt. Số đơn/phiếu/kiện, cọc, ví, cấn trừ, phụ phí ở thanh phụ.
+- Biểu đồ hai đường xanh dương/xanh lá, tooltip tiền đầy đủ khi rê chuột hoặc
+  dùng bàn phím; chỉ có một thông báo thiếu cơ sở so sánh kỳ trước.
+- Cơ cấu cước tách khỏi hàng hóa, cọc, ví và cấn trừ; màu các nhóm khác nhau.
+- Tiền nhận và công nợ là hai nhóm riêng; phương thức được chuyển sang tiếng
+  Việt dễ hiểu. Không dùng hai số khác kỳ để tạo phương trình sai.
+- Giá vốn thiếu có giải thích và nút lọc thực các kiện chưa chốt; không dựng lãi.
+- Chi tiết & đối soát luôn có bảng phiếu, không gắn số 0 vào tên tab. Cảnh báo
+  nằm riêng, khi không có cảnh báo hiển thị trạng thái bình thường rõ ràng.
+- Bảng phiếu có tìm kiếm trên DB, phân trang, sort và phân loại phiếu thật.
+- Drawer phiếu gồm tổng quan, lịch sử thanh toán, chứng từ liên quan. Hiển thị
+  khoản phát sinh, cấn trừ, tổng chứng từ, đã thanh toán, còn thu và link gốc.
+- Cách tính các chỉ số chuyển vào drawer, nội dung nghiệp vụ đặt trước; các
+  ghi chú kỹ thuật nằm trong mục tài liệu quản trị viên thu gọn.
+- Bảng cuộn ngang trong vùng bảng. CSS có bố cục cho desktop/laptop/tablet.
+  Ảnh toàn trang 1366px có chiều rộng đúng 1366 CSS px, không phình ngang trang.
+
+2. FILE THAY ĐỔI TRONG LƯỢT UX/UI NÀY
+
+admin-panel/src/pages/revenue-report/:
+- index.tsx: bố cục bốn tab, luồng áp dụng lọc, tải dữ liệu và xuất XLSX.
+- revenue-report.css: hệ thống typography, màu, khoảng cách và responsive mới.
+- presentation.ts (mới): nhãn nghiệp vụ, tiền, ngày UTC+7, giải thích chỉ số.
+- ReportCharts.tsx (mới): bốn KPI, biểu đồ, cơ cấu cước/tiền nhận và việc cần chú ý.
+- ReportFilters.tsx (mới): ba bộ lọc chính và vùng nâng cao thu gọn.
+- ReportTables.tsx (mới): bảng/phân trang/tìm kiếm độc lập với tổng dashboard.
+- ReportDrawers.tsx (mới): chi tiết phiếu có nguồn và cách tính chỉ số.
+- api.ts: bổ sung trường trình bày/truy nguồn và request bảng riêng; tái sử dụng
+  các truy vấn, quyền và cơ chế XLSX đã có.
+
+Backend read-only, trong logistics-backend/:
+- app/Services/Reports/SalesReporting.php: trả loại phiếu, hạn, ID nguồn;
+  tìm kiếm mã phiếu/tên khách trên DB, không đổi tập tính tổng dashboard.
+- app/Services/Reports/CashCollectionReporting.php: thêm số giao dịch và lần
+  nhận gần nhất cho nhóm phương thức; giữ nguyên số tiền và phân loại gốc.
+- app/Services/Reports/FreightContributionReporting.php: trả số kiện có/thiếu
+  giá vốn và lọc hàng thiếu giá vốn ở bảng, không đổi KPI tổng.
+- app/Services/Reports/FinancialReportService.php: công bố hai chỉ số đếm kiện
+  để không suy ra số kiện từ phần trăm đã làm tròn; KPI tiền cũ giữ nguyên.
+- app/Services/Reports/FinancialReconciliationReporting.php: đọc header, nhóm
+  khoản theo loại/dấu, giao dịch và chứng từ liên quan, độc lập pagination.
+- graphql/reports.graphql: mở rộng trường tùy chọn cho bảng/truy nguồn, giữ API cũ.
+- tests/Feature/FinancialRevenueReportTest.php: kiểm thử bổ sung tìm kiếm,
+  nhóm cấn trừ, tổng drawer không lệ thuộc trang và nguồn phiếu ngoài kỳ.
+- admin-panel/tests/revenueReport.test.tsx: bổ sung kiểm thử UX và nhãn nghiệp vụ.
+
+Không sửa luồng đặt cọc/SePay/COD/ví/kho/vận chuyển/giá cước. Không thêm
+dependency hay migration, không ghi MySQL vận hành, không chỉnh lịch sử.
+
+3. ĐỐI CHIẾU TIỀN TRƯỚC/SAU
+
+Lấy snapshot read-only bằng scripts/revenue-report-audit.php trước và sau sửa,
+giữ cùng bộ lọc và đối chiếu theo từng key KPI cùng tổng các nhóm tiền:
+- Kỳ 03/11–02/12/2026, không demo: PASS, mọi KPI tiền cũ giữ nguyên.
+- Kỳ 01/01–02/12/2026, bao gồm demo: PASS, mọi KPI tiền cũ giữ nguyên.
+
+Kỳ 30 ngày mặc định, không demo:
+  Tổng tiền theo phiếu:             3.329.198 VND
+  Tiền thực nhận:                    692.293 VND
+  Số dư còn phải thu hiện tại:     2.656.905 VND
+  Cước Trung–Việt:                 1.898.000 VND
+  Cước + phụ phí (KPI dịch vụ cũ):  1.998.000 VND
+  Phụ phí:                          100.000 VND
+  Tiền cọc nhận:                    672.293 VND
+  Nạp ví nhận:                       20.000 VND
+  Cấn trừ:                         -155.594 VND
+  Đơn / phiếu / kiện:              16 / 21 / 5
+  Giá vốn hợp lệ:                  Chưa đủ dữ liệu, 0/5 kiện có giá vốn.
+
+KPI thứ tư lấy đúng hai loại dòng cước vận chuyển, không cộng phụ phí vào đó.
+KPI dịch vụ cũ vẫn giữ nguyên; thay đổi là chọn đúng khoản để trình bày riêng,
+không thay công thức lưu trữ. Mặc định từ đầu tháng đổi sang 30 ngày theo yêu
+cầu UX; khi so sánh trước/sau đã cố định cùng bộ lọc, không so hai kỳ khác nhau.
+
+Hai lỗi trình bày/truy nguồn được xử lý có kiểm thử:
+- Phiếu tạo tháng trước nhưng có tiền nhận trong kỳ: drawer cũ trả 404 do lọc
+  ngày tạo. Test tái hiện thất bại trước sửa, sau sửa pass. Chỉ bỏ giới hạn ngày
+  khi truy nguồn, vẫn giữ permission và các dimension; không đổi KPI dòng tiền.
+- Định dạng giờ dùng Intl với Asia/Bangkok, không cộng thêm 7 giờ vào giờ đã
+  chuyển của trình duyệt. Test 06:00 UTC -> 13:00 UTC+7, không chuyển hai lần.
+
+4. KẾT QUẢ KIỂM THỬ
+
+Backend:
+  php vendor/bin/phpunit --filter FinancialRevenueReportTest
+  29/29 test pass, 362 assertions.
+
+Regression báo cáo và các miền liên quan:
+  FinancialRevenueReportTest | ShippingRateServiceTest |
+  ShippingRateWorkspaceTest | CrossBorderFoundationTest |
+  CustomerFinanceSepayTest | PaymentVoucherAmountsTest |
+  GhnCodQaReconciliationTest
+  94/94 test pass, 1.047 assertions, DB test được allowlist; không chạy trên DB thật.
+
+Frontend:
+  node ../customer-web/node_modules/vitest/vitest.mjs run --config tests/revenueReport.vitest.config.mjs
+  15/15 test pass. Có cảnh báo jsdom không hỗ trợ pseudo-element getComputedStyle.
+  Bao gồm: lọc nháp/áp dụng, bốn KPI, help drawer không phát sinh request thừa,
+  tìm kiếm và phân trang server không đổi tổng dashboard, drawer tiền/cấn trừ,
+  lọc kiện thiếu vốn, tooltip bàn phím, đổi nhóm biểu đồ, nhãn phương thức,
+  UTC+7, tách cước khỏi hàng hóa/cọc, xuất đầy đủ nhiều trang và kiểm tra XLSX.
+
+Schema GraphQL: lighthouse:validate-schema PASS.
+Build frontend: npm run build (TypeScript + Vite) PASS.
+git diff --check trong phạm vi sửa: PASS.
+
+5. ẢNH GIAO DIỆN VÀ PHẦN CHƯA KIỂM TRA ĐỦ
+
+Ảnh do Chrome Capture full size screenshot xuất từ trang chạy thật, không phải
+mockup và không thay số liệu trong ảnh; lưu cục bộ trong thư mục đã gitignore:
+  .codex-artifacts/revenue-ux/overview-desktop-full.png
+    Desktop 1440 CSS px, ảnh 2880 x 2888 (DPR 2), đầy đủ từ đầu đến cuối trang.
+  .codex-artifacts/revenue-ux/overview-laptop-1366-full.png
+    Laptop 1366 CSS px, ảnh 2732 x 2894 (DPR 2), đầy đủ từ đầu đến cuối trang.
+
+Computer-use đã dừng cứng trong lượt này vì không xác minh chắc chắn được URL
+hiện tại trên Windows để thực thi chính sách. Đã dừng toàn bộ thao tác ứng dụng
+sau thông báo đó, không dùng cách tự động hóa khác để vượt giới hạn.
+Do đó chưa chụp được ảnh toàn trang của ba tab còn lại và ảnh tablet/drawer.
+Các tab và tương tác tương ứng đã qua test tự động; không tuyên bố đã kiểm tra
+native browser đầy đủ khi công cụ chưa cho phép tiếp tục. Đây là phần bàn giao
+hình ảnh còn thiếu, không đánh dấu là đã hoàn thành.
+
+Không chạy lại full suite 497 test ngoài phạm vi UX trong lượt này. Các lỗi
+checkout fixture/token QA đã nêu ở bàn giao hệ thống trước đó không được sửa
+trong nhiệm vụ thiết kế giao diện này.

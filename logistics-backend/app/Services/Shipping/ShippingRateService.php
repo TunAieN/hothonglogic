@@ -41,10 +41,11 @@ class ShippingRateService
             $rateData = $this->normalizeRateInput($input);
             $this->assertNoActiveOverlap($rateData);
             $this->assertDetailsValid($details);
+            $this->assertCrossBorderSchedule($rateData, $details);
 
             $rate = ShippingRate::query()->create($rateData + ['created_by' => Auth::id()]);
             foreach ($details as $index => $detail) {
-                $this->createDetail($rate->id, $detail + ['sort_order' => $detail['sort_order'] ?? $index]);
+                ShippingRateDetail::query()->create($this->normalizeDetailInput($rate->id, $detail + ['sort_order' => $detail['sort_order'] ?? $index]));
             }
 
             return $this->show($rate->id);
@@ -56,7 +57,8 @@ class ShippingRateService
         BusinessWriteGuard::assertEnabled(__METHOD__);
 
         return DB::transaction(function () use ($id, $input) {
-            $rate = ShippingRate::query()->findOrFail($id);
+            $rate = ShippingRate::query()->lockForUpdate()->findOrFail($id);
+            RateMutationSafety::assertEditable($rate);
             $rateData = $this->normalizeRateInput($input, $rate);
             $this->assertNoActiveOverlap($rateData, (int) $rate->id);
             $rate->update($rateData);
@@ -64,9 +66,10 @@ class ShippingRateService
             if (array_key_exists('details', $input)) {
                 $details = $input['details'] ?? [];
                 $this->assertDetailsValid($details);
+                $this->assertCrossBorderSchedule($rateData, $details);
                 $rate->details()->delete();
                 foreach ($details as $index => $detail) {
-                    $this->createDetail($rate->id, $detail + ['sort_order' => $detail['sort_order'] ?? $index]);
+                    ShippingRateDetail::query()->create($this->normalizeDetailInput($rate->id, $detail + ['sort_order' => $detail['sort_order'] ?? $index]));
                 }
             }
 
@@ -79,6 +82,7 @@ class ShippingRateService
         BusinessWriteGuard::assertEnabled(__METHOD__);
 
         $rate = ShippingRate::query()->findOrFail($id);
+        RateMutationSafety::assertEditable($rate);
         $rate->update(['status' => ShippingRate::STATUS_INACTIVE]);
 
         return $this->show($rate->id);
@@ -89,6 +93,7 @@ class ShippingRateService
         BusinessWriteGuard::assertEnabled(__METHOD__);
 
         $rate = ShippingRate::query()->with('details')->findOrFail($rateId);
+        RateMutationSafety::assertEditable($rate);
         $details = $rate->details->map(fn ($row) => [
             'min_weight' => $this->detailMin($row),
             'max_weight' => $this->detailMax($row),
@@ -100,6 +105,8 @@ class ShippingRateService
         ])->all();
         $this->assertDetailsValid($details);
 
+        $this->assertCrossBorderSchedule($rate->getAttributes(), $rate->details->map(fn ($row) => $row->getAttributes())->push($this->normalizeDetailInput($rateId, $input))->all());
+
         return ShippingRateDetail::query()->create($this->normalizeDetailInput($rateId, $input));
     }
 
@@ -109,6 +116,7 @@ class ShippingRateService
 
         $detail = ShippingRateDetail::query()->findOrFail($id);
         $rate = ShippingRate::query()->with('details')->findOrFail($detail->rate_id);
+        RateMutationSafety::assertEditable($rate);
         $details = $rate->details->filter(fn ($row) => (int) $row->id !== (int) $detail->id)->map(fn ($row) => [
             'min_weight' => $this->detailMin($row),
             'max_weight' => $this->detailMax($row),
@@ -119,6 +127,7 @@ class ShippingRateService
             'price' => $input['price'] ?? $input['price_per_kg'] ?? $this->detailPrice($detail),
         ])->all();
         $this->assertDetailsValid($details);
+        $this->assertCrossBorderSchedule($rate->getAttributes(), $rate->details->filter(fn ($row) => $row->id !== $detail->id)->map(fn ($row) => $row->getAttributes())->push($this->normalizeDetailInput($detail->rate_id, $input, $detail))->all());
         $detail->update($this->normalizeDetailInput($detail->rate_id, $input, $detail));
 
         return $detail->fresh();
@@ -128,7 +137,12 @@ class ShippingRateService
     {
         BusinessWriteGuard::assertEnabled(__METHOD__);
 
-        return (bool) ShippingRateDetail::query()->findOrFail($id)->delete();
+        $detail = ShippingRateDetail::query()->findOrFail($id);
+        $rate = ShippingRate::query()->with('details')->findOrFail($detail->rate_id);
+        RateMutationSafety::assertEditable($rate);
+        $this->assertCrossBorderSchedule($rate->getAttributes(), $rate->details->filter(fn ($row) => $row->id !== $detail->id)->map(fn ($row) => $row->getAttributes())->all());
+
+        return (bool) $detail->delete();
     }
 
     public function findActiveRate(array $criteria = []): ?ShippingRate
@@ -171,6 +185,28 @@ class ShippingRateService
         abort_unless($weight->isPositive(), 422, 'Cân tính phí Trung–Việt phải lớn hơn 0 kg.');
         $rate = $this->findExactCrossBorderRate($serviceId, $routeId, $criteria);
         abort_unless($rate, 422, 'Chưa có bảng giá khả dụng khớp dịch vụ và tuyến Trung–Việt.');
+        return $this->calculateForCrossBorderRate($weight, $rate, $criteria);
+    }
+
+    /** Preview an unsaved schedule with the exact same arithmetic as issued quotes. */
+    public function previewCrossBorderRate(array $input, BigDecimal $weight, string $date): array
+    {
+        $rateData = $input + ['cross_border_service_id' => $input['service_id'], 'cross_border_route_id' => $input['route_id']];
+        $this->assertDetailsValid($input['details']);
+        $this->assertCrossBorderSchedule($rateData, $input['details']);
+        $rate = new ShippingRate($rateData);
+        $rate->syncOriginal();
+        $rate->setRelation('details', collect($input['details'])->map(function ($row) {
+            $detail = new ShippingRateDetail($row);
+            $detail->syncOriginal();
+            return $detail;
+        }));
+        return $this->calculateForCrossBorderRate($weight, $rate, ['date' => $date]);
+    }
+
+    private function calculateForCrossBorderRate(BigDecimal $weight, ShippingRate $rate, array $criteria): array
+    {
+        abort_unless($weight->isPositive(), 422, 'Cân tính phí Trung–Việt phải lớn hơn 0 kg.');
         $method = $rate->calculation_method ?? CrossBorderTierPricing::WHOLE_WEIGHT;
         if ($method === CrossBorderTierPricing::PROGRESSIVE) {
             $weight = CrossBorderWeight::kg((string) $weight);
@@ -304,10 +340,13 @@ class ShippingRateService
         $to = array_key_exists('effective_to', $input) ? $input['effective_to'] : ($input['valid_to'] ?? $existing?->effective_to?->toDateString());
 
         return [
+            'cross_border_service_id' => $input['cross_border_service_id'] ?? $existing?->cross_border_service_id,
+            'cross_border_route_id' => $input['cross_border_route_id'] ?? $existing?->cross_border_route_id,
+            'calculation_method' => $input['calculation_method'] ?? $existing?->calculation_method,
             'name' => $input['name'] ?? $existing?->name ?? 'Bảng cước dành cho khách lẻ',
-            'customer_type' => $input['customer_type'] ?? $existing?->customer_type,
+            'customer_type' => array_key_exists('customer_type', $input) ? $input['customer_type'] : $existing?->customer_type,
             'route_type' => $input['route_type'] ?? $existing?->route_type,
-            'warehouse_id' => $input['warehouse_id'] ?? $existing?->warehouse_id,
+            'warehouse_id' => array_key_exists('warehouse_id', $input) ? $input['warehouse_id'] : $existing?->warehouse_id,
             'effective_from' => $from,
             'effective_to' => $to,
             'valid_from' => $from,
@@ -369,6 +408,25 @@ class ShippingRateService
         }
     }
 
+    private function assertCrossBorderSchedule(array $rateData, array $details): void
+    {
+        if (empty($rateData['cross_border_service_id'])) {
+            return;
+        }
+        abort_unless(! empty($rateData['cross_border_route_id']) && count($details), 422, 'Cần tuyến và khung cân cho bảng giá Trung–Việt.');
+        abort_if(! empty($rateData['effective_to']) && $rateData['effective_to'] < $rateData['effective_from'], 422, 'Ngày kết thúc phải sau ngày bắt đầu.');
+        if (($rateData['calculation_method'] ?? null) === CrossBorderTierPricing::PROGRESSIVE) {
+            try {
+                CrossBorderTierPricing::progressive(BigDecimal::of('0.001'), collect($details)->sortBy('min_weight')->values()->map(fn ($d, $i) => [
+                    'id' => $i, 'min_weight' => $d['min_weight'], 'max_weight' => $d['max_weight'] ?? null,
+                    'unit_price' => $d['price'], 'price_type' => $d['price_type'] ?? 'per_kg',
+                ]), true, 0);
+            } catch (DomainException $e) {
+                throw new HttpException(422, $e->getMessage(), $e);
+            }
+        }
+    }
+
     private function assertNoActiveOverlap(array $rateData, ?int $ignoreId = null): void
     {
         if (($rateData['status'] ?? null) !== ShippingRate::STATUS_ACTIVE) {
@@ -381,10 +439,13 @@ class ShippingRateService
             ->when($ignoreId, fn ($query) => $query->whereKeyNot($ignoreId))
             ->where('status', ShippingRate::STATUS_ACTIVE)
             ->when(Schema::hasColumn('shipping_rates', 'cross_border_service_id'), fn ($query) => $query
-                ->where('cross_border_service_id', $current?->cross_border_service_id)
-                ->where('cross_border_route_id', $current?->cross_border_route_id))
+                ->where('cross_border_service_id', $rateData['cross_border_service_id'] ?? $current?->cross_border_service_id)
+                ->where('cross_border_route_id', $rateData['cross_border_route_id'] ?? $current?->cross_border_route_id))
             ->where(function ($query) use ($rateData) {
                 foreach (['customer_type', 'route_type', 'warehouse_id'] as $field) {
+                    if ($field === 'route_type' && ! empty($rateData['cross_border_service_id'])) {
+                        continue;
+                    }
                     if (empty($rateData[$field])) {
                         $query->whereNull($field);
                     } else {

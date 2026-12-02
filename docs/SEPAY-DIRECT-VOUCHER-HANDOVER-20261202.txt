@@ -1,0 +1,125 @@
+BÀN GIAO — TỰ ĐỘNG XÁC NHẬN THANH TOÁN PHIẾU QUA SEPAY
+Ngày: 02/12/2026 (Asia/Bangkok)
+Repository local: C:\laragon\www\extention
+Branch: feature/customer-finance-sepay
+
+1. KẾT QUẢ VÀ PHẦN TÁI SỬ DỤNG
+Đã hoàn thiện tại source local và kiểm thử trực tiếp trên MySQL QA cách ly. Tái sử dụng CustomerFinanceService tạo/tái sử dụng intent, SepayWebhookService xác thực điều kiện nghiệp vụ, PaymentVoucherService::confirmExactCustomerPayment ghi payment_transactions, cập nhật phiếu, hóa đơn, giao nhận và CustomerNotificationService. Không tạo bảng giao dịch khác; không dùng frontend tự đánh dấu paid.
+Customer Web đã có lựa chọn ví/VietQR, tham chiếu VT, ngân hàng, số tiền, thời hạn, sao chép, polling và lịch sử. Giữ lại luồng này, chỉ sửa polling khi chậm xác nhận/hết hạn và bổ sung thông báo thành công.
+
+2. CHẨN ĐOÁN CẤU HÌNH VÀ NGUYÊN NHÂN
+Laravel thực tế: MySQL 8.4.3, 127.0.0.1:3310/logistics_system, viettrung_app@127.0.0.1, TLS_AES_256_GCM_SHA384.
+SEPAY_ENABLED=true
+SEPAY_WEBHOOK_ENABLED=true
+SEPAY_DEPOSIT_AUTO_CONFIRMATION_ENABLED=true
+SEPAY_DIRECT_VOUCHER_PAYMENT_ENABLED=true
+Không có Laravel config cache; secret được cấu hình (không xuất giá trị). Registry của ứng dụng tìm được tài khoản nhận đang hoạt động có ánh xạ verified hợp lệ. Đây là xác minh cấu hình phía ứng dụng; chưa kiểm tra dashboard tài khoản ngân hàng phía SePay.
+Route POST /api/webhooks/sepay tồn tại.
+APP_URL=http://127.0.0.1:8000. Có ngrok đang trỏ http://localhost:8000. Probe public tới https://patriot-preoccupy-doozy.ngrok-free.dev/api/webhooks/sepay trả 401 khi thiếu timestamp/chữ ký. Không ghi event vào DB chính.
+
+Không phải thiếu flag. Các vấn đề tìm thấy:
+- SepayWebhookService thiếu import App\Models\PaymentVoucher nhưng dùng PaymentVoucher::STATUS_PAID ở nhánh phiếu thường. Lỗi class tại bước này có thể rollback xác nhận và chuyển event sang retryable_failed.
+- Admin chỉ có xác nhận thủ công, chưa truy vấn paymentAutomation và chưa polling toàn bộ chi tiết phiếu.
+- Resolver báo enabled theo flag đặt cọc cho mọi loại phiếu và có thể chọn nhầm intent ví khi trả phần SePay.
+- Chuyển khoản ngoại lệ chưa được chặn khi có intent SePay đang chờ hoặc event cần đối soát.
+- Nội dung TT legacy chưa được phân biệt rõ với mã VT; QR có thể dùng thông tin tài khoản đã thay đổi; polling khách dừng ở confirmation_delayed.
+
+Luồng HMAC hiện có phù hợp mô tả timestamp.raw_body của SePay; không thay cơ chế xác thực:
+https://developer.sepay.vn/en/sepay-webhooks/xac-thuc
+Chưa xác minh URL/authentication/secret/filter cấu hình trên dashboard SePay hoặc callback do chính SePay phát sinh sau thay đổi. Phản hồi public 401 chỉ chứng minh đường vào và việc từ chối request không hợp lệ.
+
+3. THAY ĐỔI NGHIỆP VỤ VÀ GIAO DIỆN
+- Sửa import bị thiếu, kiểm tra chủ sở hữu voucher so với intent, kiểm tra ngân hàng/tài khoản theo snapshot lúc phát hành intent.
+- Chỉ chấp nhận duy nhất một mã VT đầy đủ; mã mơ hồ, mã phiếu TT hoặc số tiền trùng không đủ để thanh toán.
+- Lưu bank_snapshot cho intent mới trong metadata sẵn có; giữ dữ liệu lịch sử. Không cấp QR khi snapshot không còn khớp hoặc có ngoại lệ cần kiểm tra.
+- Admin có khu vực Thanh toán tự động qua SePay: trạng thái, mã VT, số tiền, ngân hàng, thời hạn, mã SePay, thực nhận, thời điểm và nguồn xác nhận.
+- Truy vấn riêng event cần đối soát trên mọi intent của phiếu, tránh mất ngoại lệ cũ khi xuất hiện intent mới. Link mở trang đối soát đã lọc đúng provider transaction.
+- Admin polling tuần tự 10 giây khi phiếu chờ/partial_paid, dừng khi paid, bỏ qua tab ẩn, hủy cập nhật của request cũ khi đổi phiếu/unmount. Dữ liệu phiếu thay toàn bộ để header/tổng quan/giao dịch/kiện liên quan/hóa đơn cập nhật cùng nhau.
+- Tổng quan hiển thị số tiền còn phải trả về 0 khi paid. Chỉnh bố cục hóa đơn để thông tin không vỡ thành từng ký tự.
+- Giữ modal tiền mặt. Chuyển khoản thủ công ghi rõ ngoại lệ, bắt buộc mã giao dịch, đường dẫn chứng từ đã kiểm tra và lý do >=10 ký tự; backend tiếp tục yêu cầu payments.confirm. Backend chặn bank_transfer khi có pending SePay còn hiệu lực hoặc event chưa đối soát. Tiền mặt không bị khóa bởi điều kiện này.
+- Customer Web tiếp tục polling khi xác nhận chậm, cho làm mới trạng thái QR hết hạn, không mô tả hết hạn/cần đối soát là thanh toán thất bại, hiển thị thông báo thành công sau xác nhận.
+Không sửa luồng COD, sổ cái ví, công nợ, GHN Staging hoặc chính sách VIP COD. Giữ payment hold hiện có.
+
+4. FILE ĐÃ CHỈNH SỬA
+logistics-backend/app/Services/Payments/SepayWebhookService.php
+logistics-backend/app/Services/Payments/CustomerFinanceService.php
+logistics-backend/app/Services/Payments/PaymentVoucherService.php
+logistics-backend/app/GraphQL/Resolvers/PaymentVoucherResolver.php
+logistics-backend/graphql/payments.graphql
+logistics-backend/tests/Feature/CustomerFinanceSepayTest.php
+logistics-backend/tests/Feature/PaymentVoucherAmountsTest.php
+logistics-backend/tests/Feature/SepayVoucherMysqlConcurrencyTest.php (mới)
+admin-panel/src/pages/payment-vouchers/show.tsx
+admin-panel/src/pages/payment-vouchers/api.ts
+admin-panel/src/pages/payment-vouchers/types.ts
+admin-panel/src/pages/payment-vouchers/payment-vouchers.css
+admin-panel/src/pages/sepay-reconciliation/index.tsx
+admin-panel/tests/sepayVoucher.test.tsx (mới)
+admin-panel/tests/sepayVoucher.vitest.config.mjs (mới)
+customer-web/src/pages/customer/RealCustomerFinancePages.jsx
+customer-web/src/pages/customer/RealCustomerFinancePages.test.jsx
+
+Đã kiểm tra Git status trước khi sửa. Các thay đổi chưa commit ở cn-batches, vận chuyển đối tác, GraphQL China warehouse và CustomerPurchasePortalTest được để nguyên. Không commit/push.
+
+5. KIỂM THỬ BACKEND VÀ WEBHOOK
+MySQL QA: 127.0.0.1:3311/logistics_system_test, viettrung_qa_runner@127.0.0.1. Server UUID khác DB chính; datadir QA-8.4; tài khoản QA chỉ có quyền DB test.
+Regression: 132 tests, 1.273 assertions, 0 failures, 0 errors; 2 skipped do test cũ yêu cầu Linux pcntl.
+Thêm 2 test shipping partial_paid và order_payment: 12 assertions, đều đạt.
+Tổng các test riêng biệt đã chạy: 134; 132 đạt, 2 skipped; 1.285 assertions.
+Artifacts:
+.codex-artifacts/sepay-voucher/backend-final.xml
+.codex-artifacts/sepay-voucher/backend-voucher-types.xml
+.codex-artifacts/sepay-voucher/qa-identity.txt
+
+Đã kiểm tra: shipping đúng tiền, partial_paid chỉ trả phần còn lại, order_payment, reuse intent, webhook lặp, sai/mơ hồ reference, TT legacy, hai phiếu cùng tiền, sai tiền, sai tài khoản, tài khoản bị thay đổi, giao dịch ra, chữ ký sai và timestamp cũ, QR hết hạn, đã trả ví, đã thu tiền mặt, ownership khách, thiếu quyền/chứng từ, event đối soát, cờ bật/tắt, nghiệp vụ số tiền, regression đặt cọc (webhook cập nhật order/deposit/invoice đúng một lần), công nợ/COD/GHN Staging và logic khoản bổ sung VIP COD theo bộ test hiện có.
+Một số regression chính sách dùng SQLite :memory: theo thiết kế bộ test cũ. Luồng webhook phiếu, đặt cọc và các test cạnh tranh mới chạy MySQL QA thật. Không gọi hãng vận chuyển thật hoặc phát sinh tiền thật.
+
+6. KIỂM THỬ CHỐNG TRÙNG VÀ CẠNH TRANH
+Ba test mới dùng hai tiến trình PHP đồng thời, cùng chờ khóa customer rồi được nhả khóa trên MySQL QA:
+- Hai worker cùng một event: một payment_transaction, paid_amount đúng một lần.
+- Hai provider transaction khác nhau cùng một intent: một khoản được ghi nhận; khoản còn lại cần đối soát.
+- Webhook và Admin thu tiền mặt cạnh tranh: tối đa một khoản thanh toán toàn phiếu, không cộng hai lần.
+Cả ba đạt trên Windows, không phụ thuộc pcntl. Không phát sinh credit ví để xử lý lỗi.
+
+7. KIỂM THỬ FRONTEND VÀ TRÌNH DUYỆT QA
+Customer Web: 20 tests đạt; Admin SePay: 4 tests đạt (mã/ ngân hàng thật từ payload, đối soát, refresh toàn phiếu, polling 10 giây và dừng khi paid).
+Admin TypeScript + production build + lint: đạt.
+Customer Web production build + lint: đạt. Build Customer Web còn cảnh báo chunk >500 kB hiện có; Vitest/jsdom Admin có thông báo getComputedStyle pseudo-elements chưa được mô phỏng, không gây test thất bại.
+
+Browser QA dùng Laravel cổng 8021, Customer Web 5187, Admin 5188; chỉ trỏ MySQL QA 3311. Tài khoản/ngân hàng mẫu ghi QA KHONG CHUYEN TIEN. Không dùng tài khoản ngân hàng thật.
+Nghiệm thu phiếu SPUI-d240ea21: khách tạo VietQR 518.539 VND, mã VT đúng phiếu; POST webhook có HMAC hợp lệ vào QA, ghi một transaction 518.539, phiếu paid, remaining 0, một hóa đơn và một thông báo. Cả hai UI cập nhật.
+Nghiệm thu tiếp phiếu SPUI-SUCCESS-c031cd: webhook cùng payload gửi 3 lần đều trả processed; Customer Web hiện thông báo xác nhận thành công, không còn nút thanh toán cho phiếu paid.
+Bằng chứng: qa-ui-webhook.json, qa-ui-success-webhook.json, qa-ui-evidence.json.
+Ảnh:
+.codex-artifacts/sepay-voucher/customer-qr.jpg
+.codex-artifacts/sepay-voucher/customer-reference.jpg
+.codex-artifacts/sepay-voucher/customer-success.jpg
+.codex-artifacts/sepay-voucher/admin-waiting.jpg
+.codex-artifacts/sepay-voucher/admin-cash-modal.jpg
+.codex-artifacts/sepay-voucher/admin-paid.jpg
+.codex-artifacts/sepay-voucher/admin-sepay-card.jpg
+Fixture giao diện không gắn kiện thật; cập nhật nghiệp vụ kiện/giao nhận được kiểm tra bằng regression service hiện có. Không nghiệm thu một chuyến GHN thực tế.
+
+8. MIGRATION VÀ MYSQL CHÍNH
+Không có migration mới. Không chạy Deploy-DirectVoucherPayment.ps1; chỉ đọc script. Không chạy migrate/rollback/seed trên DB chính. Migrate:status chỉ đọc xác nhận còn 16 Pending; không tác động chúng.
+Không thay .env, feature flag, config cache hoặc dữ liệu DB chính. Chỉ gửi probe public không chữ ký, bị từ chối trước lưu event.
+Đối chiếu trước/sau 10 bảng:
+customers=14; orders=62; payment_vouchers=43; payment_transactions=32;
+customer_balance_ledgers=3; customer_payment_intents=34; sepay_webhook_events=16;
+customer_notifications=37; audit_logs=379; migrations=75.
+Tất cả số lượng không thay đổi. Không khẳng định kiểm tra hash từng row trong lần này.
+Artifacts: production-before.json, production-after.json, production-comparison.json, migration-status.txt.
+
+9. BACKUP / RESTORE
+Đã kiểm tra danh sách backup trong C:\VietTrungBackups và bằng chứng restore đã có từ lần trước:
+.codex-artifacts/mysql-backups/cross-border-uat52-20261201_133126/restore-verified.json
+.codex-artifacts/mysql-backups/cross-border-uat52-20261201_133126/restore-verification.json
+Bằng chứng cũ xác nhận 75 bảng đã restore sang instance cổng 3317 và row/hash khớp snapshot tại thời điểm đó. Không tạo backup mới, không restore lại DB chính và không coi bằng chứng cũ là backup cập nhật đến hiện tại. Trước thay đổi cấu hình/dữ liệu production tiếp theo phải có backup mới và kiểm tra restore tương ứng.
+
+10. ĐIỀU KIỆN CÒN LẠI CHO NGHIỆM THU CHÍNH THỨC
+Các flag đã bật từ trước; không cần migration hay tự bật lại.
+Cần người có quyền dashboard SePay đối chiếu URL public hiện hành /api/webhooks/sepay, tài khoản ngân hàng, lọc mã VT và kiểu HMAC-SHA256/secret khớp hệ thống; chưa có bằng chứng truy cập dashboard ở phiên này.
+Cần một callback do SePay Test mode thực sự phát sinh tới môi trường QA đã bảo vệ để chứng minh toàn bộ đường provider -> tunnel -> Laravel. Callback QA hiện tại được tạo bởi công cụ kiểm thử của phiên này, không phải máy chủ SePay. Hướng dẫn: https://docs.sepay.vn/tich-hop-webhooks.html
+Không gửi webhook giả vào DB chính. Ngrok là URL hiện thời, cần bảo đảm URL ổn định và theo dõi lỗi/retry khi vận hành.
+Source local đã được sửa; không thực hiện một đợt release production riêng, không restart dịch vụ chính và không thao tác kích hoạt cấu hình production.
+Dữ liệu UI mẫu nằm trong DB QA, có thể dùng để xem lại kết quả; các server kiểm thử chỉ bind localhost.

@@ -142,8 +142,16 @@ class PaymentVoucherService
             $this->ensurePermission('payment_vouchers.create');
         }
 
-        return DB::transaction(function () use ($orderId, $depositPercent) {
+        // Resolve the mutex key before opening a new repeatable-read transaction;
+        // a pre-lock consistent read would retain a stale invoice snapshot.
+        $customerId = Order::query()->whereKey($orderId)->value('customer_id');
+
+        return DB::transaction(function () use ($orderId, $depositPercent, $customerId) {
+            // Serialize deposit creation/replays with webhook, wallet and support
+            // money writers before taking either the order or voucher lock.
+            Customer::query()->lockForUpdate()->findOrFail($customerId);
             $order = Order::query()->with(['items', 'customer'])->lockForUpdate()->findOrFail($orderId);
+            abort_unless($order->customer_id === $customerId, 409, 'Khách hàng của đơn đã thay đổi. Vui lòng tải lại.');
             if (! in_array((string) $order->status, ['pending', 'awaiting_deposit'], true)) {
                 throw new HttpException(422, 'Đơn hàng chưa ở trạng thái có thể tạo yêu cầu đặt cọc.');
             }
@@ -274,8 +282,14 @@ class PaymentVoucherService
             $this->ensurePermission('payments.confirm');
         }
 
-        return DB::transaction(function () use ($orderId, $input) {
+        $customerId = Order::query()->whereKey($orderId)->value('customer_id');
+
+        return DB::transaction(function () use ($orderId, $input, $customerId) {
+            // Webhook/wallet can already hold the voucher before entering here.
+            // Take the same customer mutex first on the manual entry point too.
+            Customer::query()->lockForUpdate()->findOrFail($customerId);
             $order = Order::query()->with(['depositVoucher'])->lockForUpdate()->findOrFail($orderId);
+            abort_unless($order->customer_id === $customerId, 409, 'Khách hàng của đơn đã thay đổi. Vui lòng tải lại.');
             $voucher = PaymentVoucher::query()
                 ->where('voucher_type', 'deposit')
                 ->where('order_id', $order->id)
@@ -646,6 +660,17 @@ class PaymentVoucherService
         });
     }
 
+    public function manualBankConfirmationBlocked(PaymentVoucher $voucher): bool
+    {
+        return $voucher->paymentIntents()->where('provider', 'sepay')
+            ->where(function ($query) {
+                $query->where(fn ($pending) => $pending->where('status', 'pending')->where('expires_at', '>', now()))
+                    ->orWhereHas('webhookEvents', fn ($events) => $events->whereIn('status', [
+                        'received', 'processing', 'retryable_failed', 'reconciliation_needed',
+                    ]));
+            })->exists();
+    }
+
     public function confirmTransaction(int|string $voucherId, array $input): PaymentVoucher
     {
         BusinessWriteGuard::assertFinancialEnabled(__METHOD__);
@@ -691,6 +716,15 @@ class PaymentVoucherService
             }
             if ($method === 'bank_transfer' && trim((string) ($input['bank_name'] ?? '')) === '') {
                 throw new HttpException(422, 'Vui lòng nhập ngân hàng nhận tiền.');
+            }
+
+            if ($method === 'bank_transfer') {
+                abort_if($this->manualBankConfirmationBlocked($voucher), 409,
+                    'Phiếu đang chờ SePay hoặc cần đối soát. Hãy xử lý đối soát trước khi xác nhận chuyển khoản thủ công.');
+                abort_if(trim((string) ($input['bank_transaction_code'] ?? '')) === ''
+                    || trim((string) ($input['proof_image_path'] ?? '')) === ''
+                    || mb_strlen(trim((string) ($input['note'] ?? ''))) < 10, 422,
+                    'Xác nhận chuyển khoản ngoại lệ cần mã giao dịch, chứng từ và lý do ít nhất 10 ký tự.');
             }
 
             $transaction = PaymentTransaction::query()->create([
@@ -1051,18 +1085,24 @@ class PaymentVoucherService
     {
         BusinessWriteGuard::assertFinancialEnabled(__METHOD__);
 
-        $paid = (float) $voucher->transactions()->where('status', PaymentTransaction::STATUS_CONFIRMED)->sum('amount');
-        $remaining = max(0, (float) $voucher->total_amount - $paid);
-        $voucher->update([
-            'paid_amount' => $this->money($paid),
-            'status' => $remaining <= 0 ? PaymentVoucher::STATUS_PAID : ($paid > 0 ? PaymentVoucher::STATUS_PARTIAL_PAID : PaymentVoucher::STATUS_WAITING_PAYMENT),
-        ]);
-        $this->syncLegacyColumns($voucher, [
-            'remaining_amount' => $this->money($remaining),
-            'paid_at' => $remaining <= 0
-                ? $voucher->transactions()->where('status', PaymentTransaction::STATUS_CONFIRMED)->max('received_at')
-                : null,
-        ]);
+        // A settled deposit must never become collectible again on recalculation.
+        // Keep the ordinary cancel guard and all non-deposit workflows unchanged.
+        DB::transaction(function () use ($voucher) {
+            $voucher = PaymentVoucher::lockForUpdate()->findOrFail($voucher->id);
+            abort_if($voucher->voucher_type === 'deposit' && ($voucher->cancelled_at || $voucher->status === PaymentVoucher::STATUS_CANCELLED), 422, 'Phiếu cọc đã hủy, không thể mở lại nghĩa vụ thanh toán.');
+            $paid = (float) $voucher->transactions()->where('status', PaymentTransaction::STATUS_CONFIRMED)->sum('amount');
+            $remaining = max(0, (float) $voucher->total_amount - $paid);
+            $voucher->update([
+                'paid_amount' => $this->money($paid),
+                'status' => $remaining <= 0 ? PaymentVoucher::STATUS_PAID : ($paid > 0 ? PaymentVoucher::STATUS_PARTIAL_PAID : PaymentVoucher::STATUS_WAITING_PAYMENT),
+            ]);
+            $this->syncLegacyColumns($voucher, [
+                'remaining_amount' => $this->money($remaining),
+                'paid_at' => $remaining <= 0
+                    ? $voucher->transactions()->where('status', PaymentTransaction::STATUS_CONFIRMED)->max('received_at')
+                    : null,
+            ]);
+        });
     }
 
     private function syncOrderDepositSnapshot(?Order $order, PaymentVoucher $voucher): void

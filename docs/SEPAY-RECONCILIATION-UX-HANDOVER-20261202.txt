@@ -1,0 +1,73 @@
+BÀN GIAO GIAO DIỆN ĐỐI SOÁT SEPAY — 02/12/2026
+
+Trang: /sepay-reconciliation
+Nhánh làm việc: feature/customer-finance-sepay
+
+CHỨC NĂNG
+- Dashboard navy/xanh/trắng, 4 KPI dùng toàn bộ kết quả lọc từ API thật.
+- Mặc định hôm nay theo giờ Việt Nam. Link ?reference=... mở toàn thời gian để không bỏ mất giao dịch liên quan.
+- Bộ lọc khoảng ngày, loại giao dịch, trạng thái, tìm mã SePay/tham chiếu/phiếu/tên khách; xóa bộ lọc.
+- Bảng chỉ hiển thị dữ liệu nghiệp vụ, trạng thái tiếng Việt; sort thời gian/số tiền và phân trang tại DB, 20 dòng/trang.
+- Có loading, empty, lỗi API và tải lại; bỏ phản hồi cũ khi bộ lọc đã thay đổi.
+- Click dòng/nút Chi tiết hoặc Enter trên dòng mở Drawer 520px, co theo màn hình.
+- Drawer: trạng thái, số tiền, ngày ngân hàng, ngày tiếp nhận, khách hàng, mã phiếu thật, ngân hàng nhận được che số, kết quả đối soát và so sánh số tiền.
+- Chỉ lấy khách/phiếu qua payment_intent_id đã liên kết. Không đoán khách, loại giao dịch từ số tiền, không dựng mã hóa đơn.
+- Link khách/phiếu sử dụng router có sẵn và chỉ mở khi có quyền tài nguyên tương ứng.
+- Thông tin kỹ thuật mặc định đóng: ID SePay/event/reference có sao chép, lỗi, số lần xử lý, thời gian và timeline. JSON chỉ là lịch sử xử lý, không phải toàn bộ payload.
+- Thử xử lý lại chỉ xuất hiện với received/retryable_failed và payments.confirm, có xác nhận. Giữ kết quả Backend: processed mới báo thành công; cần kiểm tra/lỗi vẫn được thông báo đúng. Sau mutation tải lại bảng và KPI.
+- Làm mới chỉ gọi query đọc. Có hướng dẫn bốn bước và phân biệt tiếp nhận/xử lý/cần kiểm tra/lỗi kỹ thuật.
+
+API CHỈ ĐỌC
+- Mới: sepayReconciliationSummary(filter), bắt buộc payments.read.
+  total_count/total_amount, processed_count/processed_amount, review_count, received_count, processing_count, failed_count, retryable_count.
+- Thêm context vào SepayWebhookEvent: transaction_type, customer_id/name, voucher_id/code, masked_account.
+- Mở rộng filter dùng chung: transaction_type, sort_by (created_at/amount_vnd), sort_direction (asc/desc). reference hỗ trợ cả tên khách và mã phiếu liên kết.
+- Giữ sepayWebhookEvents và retrySepayWebhookEvent, giữ quyền payments.read/payments.confirm.
+- Aggregate chỉ trên sepay_webhook_events, không cộng payment_transactions, không JOIN nhân dòng; loại giao dịch dùng EXISTS trên intent/phiếu, quan hệ được eager load.
+- Tổng tiền chỉ cộng amount_vnd > 0. Số tiền tổng trả về String để giữ số chính xác khi tổng hợp; không phải doanh thu.
+- Mốc lọc ngày giữ created_at (tiếp nhận), bảng ghi rõ; occurred_at hiển thị riêng trong Drawer. Giao diện đổi biên ngày UTC+7 sang UTC và hiển thị thống nhất UTC+7.
+- retryable_count = received + retryable_failed, đúng quy tắc thử lại thủ công đang có; next_retry_at chỉ giới hạn lịch tự động. Backend vẫn quyết định tại thời điểm thao tác.
+
+FILE THAY ĐỔI / BỔ SUNG
+admin-panel/src/pages/sepay-reconciliation/index.tsx
+admin-panel/src/pages/sepay-reconciliation/api.ts
+admin-panel/src/pages/sepay-reconciliation/EventDrawer.tsx (mới)
+admin-panel/src/pages/sepay-reconciliation/presentation.ts (mới)
+admin-panel/src/pages/sepay-reconciliation/sepay-reconciliation.css (mới)
+logistics-backend/app/GraphQL/Resolvers/SepayReconciliationResolver.php
+logistics-backend/graphql/sepayReconciliation.graphql
+admin-panel/tests/sepayReconciliation.test.tsx (mới)
+admin-panel/tests/sepayReconciliation.vitest.config.mjs (mới)
+logistics-backend/tests/Feature/SepayReconciliationDashboardTest.php (mới)
+docs/SEPAY-RECONCILIATION-UX-HANDOVER-20261202.txt (tài liệu này)
+
+KIỂM CHỨNG
+1. Frontend: 16 ca đạt.
+   cd admin-panel
+   node ../customer-web/node_modules/vitest/vitest.mjs run --config tests/sepayReconciliation.vitest.config.mjs
+   Bao gồm tổng API khác tổng trang; loại/status/tìm kiếm/sort/phân trang; Drawer/che tài khoản/khách chưa xác định; refresh chỉ đọc; điều kiện và quyền retry; xác nhận trước mutation; mismatch và lỗi Backend không báo thành công; UTC+7.
+2. Backend: 86 ca, 789 assertions đạt.
+   cd logistics-backend
+   php vendor/bin/phpunit --filter 'SepayReconciliationDashboardTest|CustomerFinanceSepayTest|FinancialRevenueReportTest|PaymentVoucherAmountsTest'
+   Riêng dashboard mới: 6 ca, 98 assertions, chạy trong transaction trên MySQL QA logistics_system_test:3311 qua DatabaseSafetyGuard. Không dùng DB thật cho fixture.
+3. php artisan lighthouse:validate-schema: hợp lệ.
+4. npm run build: đạt TypeScript + Vite production, 6232 modules. Build cuối chạy ngoài sandbox vì tiến trình con Vite bị spawn EPERM trong sandbox.
+5. git diff --check trong phạm vi: không lỗi whitespace.
+6. Kiểm tra Chrome tại localhost:5174/sepay-reconciliation bằng skill computer-use:
+   - API thật tải được 2 sự kiện hôm nay, tổng 530.496 đồng; phân biệt phiếu PT000043 518.539 đồng và cọc DC000042 11.957 đồng.
+   - Mở Drawer đúng giao dịch, khách/mã phiếu thật, tài khoản nhận che phần đầu.
+   - Đã quan sát desktop và khung mô phỏng 1366x900: KPI bốn cột, bộ lọc một hàng; bảng cuộn ngang trong card khi cần.
+   - CSS có breakpoint desktop lớn, tablet hai cột và mobile; chưa hoàn tất kiểm tra trực tiếp khung 1920/tablet. Không khẳng định đã kiểm chứng các khung này.
+   - Không thử Retry trên dữ liệu thật.
+
+ẢNH BÀN GIAO (ảnh chụp Chrome thật, gồm khung trình duyệt)
+C:/laragon/www/extention/.codex-artifacts/sepay-ux/desktop.png
+C:/laragon/www/extention/.codex-artifacts/sepay-ux/drawer.png
+Ảnh lưu trong thư mục artifact được gitignore, không phải ảnh mockup.
+
+PHẠM VI AN TOÀN
+Không sửa SepayWebhookService, CustomerFinanceService hay cơ chế ghi nhận tiền trong nhiệm vụ UX này.
+Không chạy migration/seed trên MySQL thật; không retry thực tế, không tạo dữ liệu demo hoặc sửa/xóa lịch sử.
+Giữ nguyên idempotency, xác minh tài khoản/số tiền/reference/trạng thái yêu cầu, chống trùng, audit log và retry service.
+Các thay đổi có sẵn trong workspace ở dịch vụ và module khác từ trước nhiệm vụ được giữ lại.
+Không bổ sung thư viện, không thay sidebar/header/router hoặc các nghiệp vụ checkout/COD/ví/cọc/GHN/kho/giá cước/hóa đơn.

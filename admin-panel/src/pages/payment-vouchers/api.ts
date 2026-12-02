@@ -94,7 +94,13 @@ const VOUCHER_FIELDS = `
     address { id receiver_name receiver_phone province_code province_name district_code district_name ward_code ward_name address_line full_address }
     shipments { id carrier_code service_code carrier_order_id tracking_number shipping_fee cod_amount weight length width height status label_url }
   }
-  transactions { id transaction_code amount payment_method bank_name bank_transaction_code received_at status note }
+  paymentAutomation {
+    enabled manual_bank_blocked
+    intent { reference amount_vnd status display_status expires_at bank_name bank_code account_number account_holder }
+    review_event { provider_transaction_id status reconciliation_reason amount_vnd occurred_at processed_at }
+    latest_event { provider_transaction_id status reconciliation_reason amount_vnd occurred_at processed_at }
+  }
+  transactions { id transaction_code amount payment_method bank_name bank_transaction_code received_at status note confirmation_source provider_transaction_id }
   invoice { id invoice_code issued_at total_amount paid_amount status items { id item_type description quantity unit_price amount } }
 `;
 
@@ -308,6 +314,7 @@ export const confirmPaymentTransaction = async (payment_voucher_id: string, inpu
   bank_transaction_code?: string;
   received_at?: string;
   note?: string;
+  proof_image_path?: string;
 }) => {
   const mutation = `mutation ConfirmPaymentTransaction($payment_voucher_id: ID!, $input: ConfirmPaymentTransactionInput!) { confirmPaymentTransaction(payment_voucher_id: $payment_voucher_id, input: $input) { ${VOUCHER_FIELDS} } }`;
   const res = await requestGraphql<{ confirmPaymentTransaction: PaymentVoucher }, { payment_voucher_id: string; input: typeof input }>(mutation, { payment_voucher_id, input });

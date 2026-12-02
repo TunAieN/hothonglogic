@@ -20,6 +20,18 @@ input RevenueReportInput {
   detailPageSize: Int
   detailSortField: String
   detailSortDirection: String
+  routeId: ID
+  cnWarehouseId: ID
+  partnerId: ID
+  serviceCode: String
+  customerId: ID
+  customerGroup: String
+  paymentMethod: String
+  paymentStatus: String
+  costStatus: String
+  includeDemo: Boolean
+  detailSearch: String
+  freightMissingOnly: Boolean
 }
 
 type RevenueMetric {
@@ -106,3 +118,108 @@ type RevenueDrilldownItem {
   paid: Float!
 }
 # =========================
+
+type FinancialMetric {
+  key: String!
+  label: String!
+  value: Float
+  previous: Float
+  changePercent: Float
+}
+
+type FinancialPeriod {
+  period: String!
+  sales: Float!
+  cash: Float!
+  previousSales: Float
+}
+
+type FinancialGroup {
+  dimension: String!
+  label: String!
+  amount: Float!
+  count: Int
+  latestAt: String
+}
+
+type FinancialRow {
+  id: ID!
+  code: String!
+  date: String
+  customer: String
+  status: String
+  amount: Float
+  paid: Float
+  remaining: Float
+  voucherId: ID
+  voucherCode: String
+  voucherType: String
+  category: String
+  invoiceCode: String
+  orderCode: String
+  method: String
+  provider: String
+  dueAt: String
+  packageCode: String
+  batchCode: String
+  route: String
+  partner: String
+  service: String
+  cnWarehouse: String
+  vnWarehouse: String
+  customerRateId: ID
+  partnerRateId: ID
+  weight: Float
+  batchEstimated: Float
+  currency: String
+  confirmedCost: Float
+  contribution: Float
+  margin: Float
+  costStatus: String
+  demo: Boolean
+  expected: Float
+  actual: Float
+  difference: Float
+  reason: String
+  positiveAmount: Float
+  adjustments: Float
+}
+
+type FinancialPage {
+  rows: [FinancialRow!]!
+  pagination: RevenuePagination!
+}
+
+type FinancialTrace {
+  voucher: FinancialRow!
+  components: [FinancialRow!]!
+  related: FinancialPage!
+  items: FinancialPage!
+  payments: FinancialPage!
+  documents: FinancialPage!
+  freight: FinancialPage!
+}
+
+type FinancialFilterOption {
+  kind: String!
+  value: String!
+  label: String!
+}
+
+type FinancialReport {
+  version: Int!
+  timezone: String!
+  generatedAt: String!
+  dateFrom: String!
+  dateTo: String!
+  metrics: [FinancialMetric!]!
+  timeline: [FinancialPeriod!]!
+  groups: [FinancialGroup!]!
+  sales: FinancialPage!
+  components: FinancialPage!
+  cash: FinancialPage!
+  receivables: FinancialPage!
+  freight: FinancialPage!
+  quality: FinancialPage!
+  notes: [String!]!
+}

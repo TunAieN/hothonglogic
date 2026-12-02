@@ -120,4 +120,11 @@ class CrossBorderBatch
             throw new CnPackageInputException('Kho đích và dịch vụ phải khớp với tuyến đã chốt của lô.');
         }
     }
+
+    public function assertNoManualFreight(CnBatch $batch, array $fields): void
+    {
+        if ($batch->cross_border_service_id && array_key_exists('freight_cost', $fields) && $fields['freight_cost'] !== null) {
+            throw new CnPackageInputException('Lô Trung–Việt sử dụng giá vốn theo bảng giá đối tác; không được nhập chi phí vận chuyển thủ công.', 'freight_cost');
+        }
+    }
 }

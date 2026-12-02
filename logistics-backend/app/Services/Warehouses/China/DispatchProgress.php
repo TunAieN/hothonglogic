@@ -36,6 +36,7 @@ final class DispatchProgress
             'departed_at' => 'nullable|date_format:Y-m-d H:i:s',
             'expected_arrival_at' => 'nullable|date_format:Y-m-d H:i:s',
             'dispatch_note' => 'nullable|string|max:4000',
+            'packing_confirmation_reason' => 'nullable|string|max:1000',
         ];
         $fields = array_fill_keys(array_keys($rules), null);
         foreach ($fields as $key => $_) {

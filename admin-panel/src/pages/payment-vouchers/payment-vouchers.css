@@ -552,7 +552,7 @@
 
 .payment-vouchers-show__document {
   display: grid;
-  grid-template-columns: 112px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   align-items: start;
 }
@@ -560,8 +560,8 @@
 .payment-vouchers-show__document-preview {
   display: grid;
   place-items: center;
-  width: 112px;
-  aspect-ratio: 0.78;
+  width: 56px;
+  aspect-ratio: 1;
   color: #1677ff;
   font-size: 34px;
   background: #f8fbff;

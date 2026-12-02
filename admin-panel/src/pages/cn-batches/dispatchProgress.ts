@@ -5,10 +5,11 @@ import { crossBorderRequest } from "../../providers/crossBorderTransport";
 
 export const dispatchProgressFields = `
   revision completed_through last_step needs_review reviewed_package_ids review_confirmed review_checks saved_at saved_by
+  packing_confirmation { actor_type user_id confirmed_at reason }
   fields {
     destination_warehouse_id shipping_type packaging_type transport_container_count actual_batch_weight package_material_weight
     actual_length actual_width actual_height carrier_name transport_code route_name vehicle_plate driver_name driver_phone
-    freight_cost departed_at expected_arrival_at dispatch_note
+    freight_cost departed_at expected_arrival_at dispatch_note packing_confirmation_reason
   }
 `;
 

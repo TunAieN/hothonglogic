@@ -1,0 +1,73 @@
+NGHIỆM THU SỬA /BANG-GIA — 02/12/2026
+
+DEMO CHẠY ĐƯỢC
+URL QA: http://127.0.0.1:5183/bang-gia
+Trang ghi rõ DEMO QA; nhập 100 CNY, số lượng 5, trọng lượng 10kg, Tiêu chuẩn, tuyến Quảng Châu → Hà Nội, nhận tại kho.
+Kết quả API và Customer Web cùng: tiền hàng 1.800.000đ + cước 335.000đ = khoản đã xác định 2.135.000đ.
+Đổi Ký gửi: chỉ cước 335.000đ, không cộng tiền hàng/phí mua hộ.
+Đổi Nhanh: cước 525.000đ; mua hộ cùng đầu vào có khoản xác định 2.325.000đ.
+Chọn cồng kềnh, 60×50×40cm và thực tế 10kg: quy đổi 20kg, cước Tiêu chuẩn 655.000đ, mua hộ có khoản xác định 2.455.000đ.
+Đây là báo giá trước cân đo. Phí chưa xác nhận không cộng vào số trên; không phải số phải thanh toán cuối cùng.
+
+GIAO DIỆN ĐÃ SỬA
+Hero gọn có ảnh logistics; 4 thẻ thông tin; bảng giá và calculator cùng khu vực; chuyển Tiêu chuẩn/Nhanh đồng bộ bảng cước và input.
+Calculator có radio Mua hộ/Ký gửi, nhóm input gọn, điểm nhận theo tuyến, chi tiết từng khoản, bậc cước và phần cần báo giá.
+Không còn hướng dẫn Admin hoặc cấu trúc CSDL trên trang khách. Tỷ giá ghi CẬP NHẬT LẦN CUỐI và có chú thích về ngày dữ liệu; không coi timestamp cũ là cập nhật hôm nay.
+Desktop 1440px, tablet 768px, mobile 390px đã kiểm tra trực tiếp. Mobile: scrollWidth=390=innerWidth; menu hiện tại mở/đóng được.
+
+LUỒNG NGHIỆP VỤ ĐÃ TRUY VẾT
+CustomerPurchaseController -> CustomerPurchaseRequestService::submit: lưu giá CNY tham khảo; OrderPricingService nhân số lượng và tính tổng CNY.
+PurchaseCheckout::save chỉ lưu lựa chọn nhận hàng/thanh toán; không có công thức tự tính phí mua hộ.
+OrderResolver chuyển trạng thái/đặt cọc -> OrderPricingService::lockExchangeRateForOrder: khóa tỷ giá và quy đổi từng dòng hàng sang VND; đơn cũ giữ tỷ giá đã khóa.
+CrossBorderShipping::requestSelection ghi lựa chọn dịch vụ/tuyến; CnPackageResolver gọi inherit khi nhập kiện; CrossBorderBatch kiểm tra dịch vụ/tuyến/kho và snapshot khi gom/xuất lô.
+Kiện về VN -> PaymentVoucherService::calculatePackageRows:
+- Có service/lựa chọn được quản lý: CrossBorderRetailQuote::forPackage kiểm tra snapshot đã khóa, tuyến, lô, kho và version -> ShippingRateService::calculateCrossBorderFee.
+- Không có service/lựa chọn: ShippingRateService::calculateFee, criteria chỉ gồm ngày, kho nhận, customers.vip_group; KHÔNG phân biệt nhanh/thường ở nhánh cũ này.
+Cân mới = max(CrossBorderWeight::kg thực tế, dài×rộng×cao cm/6000); HALF_UP 3 chữ số kg. Cước progressive tính từng phần hoặc whole_weight tính toàn bộ theo bậc; HALF_UP đến đồng.
+CustomerPricingQuote dùng chính CrossBorderWeight/ShippingRateService/CrossBorderTierPricing và OrderPricingService; JS không có công thức tính giá.
+ChinaPurchaseShipping::forVoucher bổ sung ship nội địa TQ đã xác nhận (trừ hoàn phí), khóa tỷ giá riêng theo purchase. Chưa xác nhận không được tự gán miễn phí.
+PaymentVoucherService::calculateVoucherAmounts: tiền hàng + cước + ship TQ + giao VN + phụ phí nhập thực tế, rồi mới trừ cọc và credit. Calculator mới không lấy công nợ/cọc/ví làm chi phí hoặc tạo phiếu.
+Phí mua hộ: đã kiểm tra cả checkout, tạo phiếu, normalizeSurcharges và persistVoucherItems. Admin payment-vouchers/index.tsx:115 có purchaseFee=0 để trình bày; backend không có engine biểu phí tương ứng. Không coi placeholder này là chính sách miễn phí.
+Phụ phí thực tế đã đọc: 2 dòng packing 10.000đ/dòng và 1 dòng oversized 100.000đ; đều là khoản nhập trên phiếu. Không lấy các số đó làm giá chung.
+
+ID 1 / 851 / 852 VÀ ĐỐI CHIẾU CHỨNG TỪ (READ ONLY 3310, KHÔNG TÊN/ĐIỆN THOẠI/ĐỊA CHỈ KHÁCH)
+shipping_rates 1: giá khách luồng cũ, active, không service/tuyến; 14 dòng kiện đã dùng. Không thể quảng bá thành bảng nhanh hoặc thường theo tuyến.
+shipping_rates 851/852: giá bán [DEMO], service normal/fast, route 1, progressive; 2 dòng normal và 1 dòng fast. Vẫn giữ DEMO; không chuyển thành giá thương mại.
+partner_rate_cards/tiers: vốn đối tác, không trả ra API khách. Không có bảng vốn được dùng thay giá bán.
+Tính lại 6 dòng theo đúng nhánh và ngày/scope snapshot:
+- Dòng 695 / phiếu 1270 / đơn 3309: 10kg, rate 851, đã lưu 335.000đ, engine 335.000đ.
+- Dòng 694 / phiếu 1264 / đơn 3302: 10kg, rate 852, đã lưu 525.000đ, engine 525.000đ.
+- Dòng 693 / phiếu 1263 / đơn 3301: 10kg, rate 851, đã lưu 335.000đ, engine 335.000đ.
+- Dòng 692 / phiếu 1260: 10kg, rate 1, đã lưu 350.000đ, engine 350.000đ.
+- Dòng 691 / phiếu 1258: 11,1kg, rate 1, đã lưu 444.000đ, engine 444.000đ.
+- Dòng 690 / phiếu 1256: 10kg, rate 1, đã lưu 350.000đ, engine 350.000đ.
+Bảng website theo dịch vụ dùng cùng engine nhánh mới; KHÔNG dùng ID 1 để thay cước normal/fast. Số dư phiếu có thể khác khoản ước tính do cọc/credit và phí thực tế.
+
+CẤU HÌNH QA ĐÃ SỬ DỤNG
+scripts/public-pricing-qa-router.php nạp .env.testing vào tiến trình riêng, kiểm tra guard + DATABASE/@@port/CURRENT_USER trước mọi fixture; chỉ chấp nhận QA 3311/logistics_system_test/viettrung_qa_runner.
+Dữ liệu thử có ID ổn định 980001/980002, được tạo trong transaction rồi rollback từng HTTP request. Giá lấy đúng lịch QA CrossBorderFoundationSeeder: Tiêu chuẩn 35k/32k/29k; Nhanh 55k/50k/46k; bậc 0–5/5–20/trên20kg, progressive; tỷ giá QA 3600.
+10kg Tiêu chuẩn = 5×35000+5×32000=335000. Nhanh = 5×55000+5×50000=525000. Tất cả do engine backend tính.
+DEMO chỉ mở bằng context tiến trình QA được kiểm tra, không qua query param. Mặc định trên 3310 vẫn loại danh mục DEMO; không đổi .env hoặc flags chính.
+Kiểm tra sau HTTP: 0 fixture còn lại; số đơn/phiếu/giao dịch/hóa đơn QA không đổi (1/2/2/2). AUTO_INCREMENT của QA có thể tăng dù rollback. Không chạy migration.
+Khởi động lại nếu cần, ở hai terminal:
+C:\laragon\www\extention\logistics-backend> php -S 127.0.0.1:8011 scripts/public-pricing-qa-router.php
+C:\laragon\www\extention\customer-web> npm run dev -- --config vite.pricing-qa.config.js
+
+BẰNG CHỨ NGHIỆM THU
+.codex-artifacts/public-pricing-revision/desktop-purchase.jpg, desktop-consignment.jpg, desktop-fast.jpg
+mobile-fast.jpg (toàn trang), mobile-calculator.jpg (ảnh chụp vùng calculator), mobile-purchase.jpg, mobile-bulky.jpg, tablet-bulky.jpg
+ui-purchase.txt/ui-consignment.txt/ui-fast.txt: trạng thái UI đã quan sát; tiền hiển thị khớp qa-purchase.json/qa-consignment.json/qa-fast.json từ HTTP backend.
+trace.json: dữ liệu truy vết đã bỏ tên/thông tin liên hệ; preservation.json: SameRates/SameCounts/SameFlags=true trên nguồn chính đã kiểm tra.
+38 test backend/344 assertion; 23 test frontend và Vite build đạt. Đây là kiểm tra bổ sung cho hai kịch bản UI thực tế, không thay thế bằng chứng UI.
+
+CHÍNH XÁC PHẦN CẦN DUYỆT TRƯỚC GIÁ THƯƠNG MẠI
+Cần xác nhận/tạo danh mục thực tế (không đổi nhãn DEMO của dữ liệu cũ): cross_border_services, cross_border_routes gắn kho CN/VN active, logistics_partners và partner_service_offerings active. Sau đó tạo shipping_rates + shipping_rate_details có service/tuyến/nhóm khách/kho nhận/ngày hiệu lực/phương pháp và đơn giá bán được duyệt; dùng module /shipping-rates hiện có.
+Khách vãng lai chỉ dùng customer_type=NULL; khách đăng nhập dùng vip_group của chính phiên. Không có trục giá loại hàng hoặc customer_id riêng trong schema shipping_rates hiện tại; không dựng input/công thức ngoài các trục này.
+Tỷ giá hiện tại đã có; cần chủ nghiệp vụ xác nhận giá trị/chu kỳ cập nhật ở /exchange-rates. Không tự thay tỷ giá cũ hoặc tự coi là cập nhật mới.
+Nếu muốn tự động tính phí mua hộ: cần duyệt nghiệp vụ và thiết kế chính sách riêng; chưa tạo migration hoặc tỷ lệ % giả. Phí hiện chưa tự động hóa vẫn chờ xác nhận.
+Không cần viết lại công thức calculator khi có bộ giá dịch vụ thương mại hợp lệ. Không sửa ID1, 851/852, chứng từ cũ hoặc các luồng giao dịch.
+
+FILE SỬA LẦN NÀY
+customer-web/src/pages/PricingPage.jsx; components/pricing/PricingHero.jsx; LivePriceCalculator.jsx; LivePriceCalculator.test.jsx; PricingWorkspace.module.css (mới); vite.pricing-qa.config.js (mới).
+logistics-backend/app/Services/Shipping/CustomerPricingQuote.php; app/Http/Controllers/PublicPricingController.php; tests/Feature/PublicPricingTest.php; scripts/public-pricing-qa-router.php (mới).
+Không sửa header/menu, Support Center, SePay/COD/GHN, engine tài chính hoặc dữ liệu thật; không push/merge.

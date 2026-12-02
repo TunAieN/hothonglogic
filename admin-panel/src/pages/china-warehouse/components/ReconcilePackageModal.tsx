@@ -4,6 +4,7 @@ import { Link } from "react-router";
 import { CN_PACKAGE_RECONCILIATION_ORDERS_QUERY } from "../../../graphql/cnPackages";
 import { client, getGraphqlAuthHeaders, syncGraphqlAuthToken } from "../../../providers/graphqlClient";
 import type { ChinaWarehousePackage } from "../types";
+import { WarehouseCaseLink } from '../../support-center/WarehouseCaseLink';
 
 type OrderResult = {
   id: string;
@@ -97,6 +98,7 @@ export const ReconcilePackageModal = ({ record, canSearch, onClose, onSave }: {
       }}
     >
       <Space direction="vertical" style={{ width: "100%" }}>
+        <WarehouseCaseLink type="cn_warehouse" packageId={record.id} />
         <Descriptions size="small" column={{ xs: 1, sm: 2 }} items={[
           { key: "id", label: "Mã kiện", children: record.id },
           { key: "tracking", label: "Vận đơn", children: record.trackingCode },

@@ -5,6 +5,7 @@ namespace App\Services\Payments;
 use App\Models\Customer;
 use App\Models\CustomerPaymentIntent;
 use App\Models\GhnStagingDispatch;
+use App\Models\PaymentVoucher;
 use App\Models\SepayWebhookEvent;
 use App\Support\BusinessWriteGuard;
 use Illuminate\Database\QueryException;
@@ -33,6 +34,11 @@ class SepayWebhookService
         try {
             $event = $this->receive($providerId, $payload, $rawBody);
         } catch (QueryException $exception) {
+            // Only a competing insert of the same provider ID is idempotent.
+            // A deadlock/connection/constraint failure must not become a fake ACK.
+            if ((int) ($exception->errorInfo[1] ?? 0) !== 1062) {
+                throw $exception;
+            }
             $event = SepayWebhookEvent::query()->where('provider_transaction_id', $providerId)->first();
             if (! $event) {
                 throw $exception;
@@ -118,7 +124,11 @@ class SepayWebhookService
                 }
 
                 $intent->loadMissing('paymentAccount');
+                $mapping = $this->accounts->mappingFor($intent->paymentAccount);
                 if (! $intent->paymentAccount
+                    || ! $mapping
+                    || $mapping['bank_code'] !== ($intent->metadata['verified_bank_code'] ?? null)
+                    || $mapping['account_number'] !== ($intent->metadata['verified_account_number'] ?? null)
                     || ! $this->accounts->webhookMatches($intent->paymentAccount, $event->bank_code, (string) $event->account_number)) {
                     return $this->reconcile($event, 'receiving_account_not_verified');
                 }
@@ -134,6 +144,9 @@ class SepayWebhookService
                     $intent->update(['status' => 'completed', 'completed_at' => now(), 'ledger_id' => $ledger->id]);
                 } elseif ($intent->type === 'voucher_payment' && $intent->payment_voucher_id) {
                     $voucher = $intent->voucher()->lockForUpdate()->first();
+                    if (! $voucher || (int) $voucher->customer_id !== (int) $intent->customer_id) {
+                        return $this->reconcile($event, 'voucher_customer_mismatch');
+                    }
                     if ($voucher && GhnStagingDispatch::paymentHeld($voucher->id, lock: true)) {
                         return $this->reconcile($event, 'ghn_staging_cod_held');
                     }
@@ -205,8 +218,12 @@ class SepayWebhookService
         $hash = hash('sha256', $rawBody);
 
         return DB::transaction(function () use ($providerId, $payload, $hash) {
-            $existing = SepayWebhookEvent::query()->where('provider_transaction_id', $providerId)->lockForUpdate()->first();
+            // Do not lock a missing unique key: at REPEATABLE READ two absent
+            // provider IDs in one gap otherwise deadlock on their later inserts.
+            // The unique index arbitrates insert races; lock only an existing row.
+            $existing = SepayWebhookEvent::query()->where('provider_transaction_id', $providerId)->first();
             if ($existing) {
+                $existing = SepayWebhookEvent::query()->lockForUpdate()->findOrFail($existing->id);
                 if (! hash_equals((string) $existing->payload_hash, $hash)) {
                     $existing->update([
                         'status' => 'reconciliation_needed',
@@ -241,7 +258,7 @@ class SepayWebhookService
             ]);
 
             return $event;
-        });
+        }, 3); // DB-only ingestion is safe to retry; no notifications/payment here.
     }
 
     private function recordProcessingFailure(int $eventId, Throwable $exception): SepayWebhookEvent
@@ -311,13 +328,15 @@ class SepayWebhookService
 
     private function extractReference(array $payload): ?string
     {
+        $references = [];
         foreach ([$payload['code'] ?? null, $payload['content'] ?? null, $payload['description'] ?? null] as $value) {
-            if (preg_match('/VT[0-9A-F]{24}/i', (string) $value, $matches)) {
-                return strtoupper($matches[0]);
+            preg_match_all('/(?<![A-Z0-9])VT[0-9A-F]{24}(?![A-Z0-9])/i', (string) $value, $matches);
+            foreach ($matches[0] as $match) {
+                $references[strtoupper($match)] = true;
             }
         }
 
-        return null;
+        return count($references) === 1 ? array_key_first($references) : null;
     }
 
     private function integerAmount(mixed $value): ?int

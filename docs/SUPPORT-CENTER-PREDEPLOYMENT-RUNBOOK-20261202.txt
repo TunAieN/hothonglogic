@@ -1,0 +1,220 @@
+SUPPORT CENTER — PRE-DEPLOYMENT RUNBOOK — 02/12/2026
+TRẠNG THÁI: NO-GO. TOÀN BỘ LỆNH THAY ĐỔI DƯỚI ĐÂY CHỈ LÀ KẾ HOẠCH, CHƯA CHẠY.
+Đọc RELEASE-READINESS-20261202 trước; runbook này bổ sung/thay thế trình tự vận hành
+của ACTIVATION-RUNBOOK cũ khi có khác biệt. Không tự sửa release candidate52.
+Không chạy script này như batch. Mỗi bước có operator, evidence và gate riêng.
+Không migrate:fresh/db:wipe/seed/backfill. Không migration blanket hoặc rollback blanket.
+
+ĐỊNH DANH VÀ NGƯỜI CHỊU TRÁCH NHIỆM
+DB MAIN: mysql TCP127.0.0.1:3310/logistics_system;
+UUID38314517-e061-11f1-9329-b44506abce66;75 bảng, chưa72/73 tại audit.
+QA:3311/logistics_system_test, không dùng làm đích deploy/restore đè.
+Release hiện tại: commit7878b02502f50d8ae4a51deba4204ef6df094a96+candidate52;
+patch fe89e45b607aee5bbe33efb472889c8b76ee9a3ba77830cf606defb01ca354d7;
+ZIP2aeb598af99b09544a93d59d5dd8a00ae81ff07b94a2c3ad8572c39b2c75393e.
+Chưa tương thích với source workspace đang phục vụ8000: dừng ở bước1.
+Owner cần điền trước GO: release reviewer, deployment operator, DBA/backup verifier,
+SePay/bank reconciliation owner, CS/accountant/admin signoff, incident commander.
+Chốt T0 freeze, deadline hủy window, RTO/RPO, các mốc theo dõi +15m/+1h/+24h và người trực.
+Chưa có các giá trị được duyệt: không tự đặt downtime hoặc coi recovery30 phút là an toàn.
+
+1. XÁC NHẬN RELEASE ĐƯỢC DUYỆT — REVIEWER + CHỦ HỆ THỐNG
+Đối chiếu baseline source thực trên từng node/process với release, kể cả shared finance,
+SePay, GraphQL/UI/report. Giải quyết68 khác biệt trong readiness bằng task review riêng;
+không phủ ZIP hoặc overlay vào dirty tree. Nếu đổi baseline/hunk, đóng manifest/hash mới,
+clean install/QA/build lại và cập nhật mọi guard trong runbook trước khi phê duyệt.
+Lệnh đọc: git rev-parse HEAD; Get-FileHash -Algorithm SHA256 <approved-source.zip>;
+Get-FileHash -Algorithm SHA256 <approved.patch>.
+Lưu source/config/assets trước, build/package immutable ở thư mục mới, không đưa QA.env/
+autoload shim/dependencies gốc vào release. KHÔNG switch live symlink/path lúc này.
+CHECK: người dùng duyệt đúng hash/manifest/phạm vi. FAIL→dừng, không tiếp bước2.
+
+2. XÁC NHẬN OPERATOR VÀ DB ĐÍCH — OPERATOR + DBA
+viettrung_migrator đã có DDL, nhưng cần phê duyệt sử dụng trong window. Không đổi app grants.
+Nạp secret từ kho được duyệt vào process deployment riêng; không password CLI/log/history.
+Không dùng .env live để đổi tài khoản thường trực. Cẩn thận config cache/DB_URL override.
+Trước mỗi migration và grant kiểm effective connection của CHÍNH process artisan bằng
+Laravel bootstrap/DB::select trong helper được review; mysql CLI đúng đích chưa đủ.
+Lệnh SQL đọc trên connection đó:
+ SET SESSION TRANSACTION READ ONLY; START TRANSACTION READ ONLY;
+ SELECT DATABASE(),@@port,@@server_uuid,CURRENT_USER(),VERSION();
+ SHOW GRANTS FOR CURRENT_USER;
+ SELECT migration,batch FROM migrations ORDER BY id;
+ ROLLBACK;
+CHECK: đúng host/db/UUID/account, không72/73, schema75 bảng, quyền được duyệt;
+không có migration module dở dang. Ngắt phiên READ ONLY trước command ghi sau này.
+FAIL→không tự unlock/reset user hoặc GRANT; trả DBA/người phê duyệt.
+
+3. ĐÓNG TRAFFIC VÀ DỪNG WRITER — OPS, CHỈ SAU DUYỆT BƯỚC4
+Bước4 là gate tiền điều kiện của bước3: chọn webhook plan trước khi thực hiện closure.
+Inventory thật: reverse proxy/LB, Admin/Customer/API/GraphQL/extension/scanner/partner,
+artisan workers/schedule runner/cron/Windows tasks/import/CLI, external DB integrations.
+Map từng service→lệnh stop/start/status được review, log tên node/PID/service và trạng thái
+ban đầu; không dùng PID audit làm kill list, không dừng QA hoặc service task khác.
+Các lệnh proxy/service cụ thể hiện CHƯA XÁC ĐỊNH, là gate BLOCKED cần Ops cung cấp.
+Sau khi perimeter plan được duyệt: đóng ingress theo route/method đã kiểm, rồi trong
+backend live phù hợp: php artisan down
+Không dùng --secret bypass công khai hoặc queue-only để thay freeze. Queue hiện sync.
+Dừng scheduler/consumers/import/scanner bằng lệnh service đã duyệt; chờ request/transaction
+đang chạy kết thúc; DBA kiểm active transactions/processlist, không kill tùy tiện.
+CHECK: mọi writer không còn chạy, không lối đi trực tiếp vào8000 hoặc DB; giữ read probes
+không tạo session nghiệp vụ. Snapshot schema/migrations/role JSON/config flags/current
+bank event/transaction IDs+timestamps,binlog position nếu có quyền,source/private files.
+Không chỉ dựa global status counters khi app khác còn hoạt động. FAIL→không backup/migrate.
+
+4. SEPAY TRONG WINDOW — PAYMENTS OWNER, GATE BẮT BUỘC TRƯỚC BƯỚC3
+Ghi nhận từ tài khoản provider thực: product/version,URL/node,auth mode,success ACK,
+auto-retry setting,schedule/max attempts,delivery history,replay/export/API entitlement.
+Kiểm thử mất kết nối/non2xx/recovery bằng endpoint test được duyệt và lưu bằng chứng;
+không thử bằng cách tắt thanh toán thật. Phải biết cách lấy lại toàn bộ giao dịch dù
+retry hết, độ trễ sync từ ngân hàng,phân trang/timezone/cutoff và ai thực hiện catchup.
+Tài liệu tham khảo (chưa là bằng chứng config tài khoản):
+ https://developer.sepay.vn/vi/sepay-webhooks/xu-ly-loi
+ https://docs.sepay.vn/tich-hop-webhooks.html
+ https://developer.sepay.vn/vi/sepay-webhooks/doi-soat-giao-dich
+Lựa chọn A: chỉ sau chứng nhận auto-retry cho non2xx,khả năng redelivery/catchup và
+window được duyệt, đóng ingress bằng503 thật tại perimeter, không tạo fake ACK. Theo
+dõi failures/provider IDs và deadline; retry hữu hạn không bảo đảm không mất delivery.
+Lựa chọn B: ingress durable độc lập đã được thiết kế/duyệt/test trước, xác thực payload,
+lưu bền vững provider ID/body hash/received_at trước ACK, ngừng financial processor tới
+sau release, replay idempotent sau đó. Hiện chưa có bằng chứng hệ thống này tồn tại;
+không xem Laravel queue=sync hoặc event table trên main là buffer ngoài freeze.
+Nếu A/B chưa đủ bằng chứng: hoãn window, giữ runtime hiện tại. Không toggle SEPAY_* hoặc
+financial flags tùy tiện; không200/201 khi chưa durable-save, không discard payload.
+Nếu không giữ được thời gian freeze trong redelivery/catchup đã duyệt: bỏ triển khai,
+khôi phục baseline ingress theo incident plan rồi reconcile, không tiếp migration.
+
+5. BACKUP MỚI TẠI FREEZE — DBA, PHÊ DUYỆT BACKUP RIÊNG
+Tên đường dẫn mới có release+timestamp; không ghi đè daily cũ; kiểm dung lượng/ACL.
+Không chạy backup.ps1 có retention delete. Lệnh mẫu một lần (protected option file do
+operator quản lý ngoài repo, không log nội dung, quyền NTFS tối thiểu):
+ mysqldump --defaults-extra-file="<protected-backup.cnf>" --protocol=TCP --host=127.0.0.1 --port=3310 --single-transaction --quick --routines --triggers --events --hex-blob --set-gtid-purged=OFF --no-tablespaces --result-file="<unique-preactivation.partial.sql>" logistics_system
+CHECK: exit0,stderr sạch,footer,schema75 bảng (hoặc approved baseline),không truncated;
+không USE/CREATE DATABASE hướng main; hash SHA256 trước rename atomic sang unique.sql.
+ Get-FileHash -Algorithm SHA256 -LiteralPath '<unique-preactivation.sql>'
+Lưu manifest/hash/binlog cutoff T0,row counts+deterministic hashes của từng bảng dưới
+freeze; source/build trước/sau,config bảo mật,private attachments và roles nguyên bản.
+Không sửa routine/event để dump pass. FAIL→giữ file lỗi riêng, không tiếp migration.
+
+6. RESTORE THỬ ĐÚNG BACKUP — DBA, PHÊ DUYỆT CLONE RIÊNG
+Chọn instance/port/schema clone mới được duyệt, account chỉ được ghi clone. KHÔNG dùng
+main3310/logistics_system hoặc QA3311 hiện dùng; không tự tái sử dụng clone cũ có dữ liệu.
+Kiểm hash/trùng source file,review USE/CREATE DATABASE/DEFINER/EVENT trước import;
+clone tắt event_scheduler và chặn network integrations để không kích hoạt tác vụ thật.
+Provision clone bằng quy trình DBA được review. Guard UUID/port/schema allowlist khác main.
+Lệnh import mẫu bằng stdin vào mysql client qua shell/wrapper được review:
+ mysql --defaults-extra-file="<protected-clone.cnf>" --host=<clone-host> --port=<clone-port> --database=<approved-new-clone-schema>
+Input là file unique-preactivation.sql, không đổi file gốc. Không import bằng app main.
+CHECK: import exit0,không lỗi/FK fail. FAIL→không migration, không thử restore lên main.
+
+7. XÁC MINH PHỤC HỒI — DBA + FINANCE SIGNOFF
+So schema/column/index/FK,75 bảng,row counts và deterministic per-table hashes với T0;
+đối chiếu receipts/refunds/ledger/invoice/order-deposit snapshots,bank event/intent IDs.
+Kiểm app read trên clone với outbound integrations bị chặn; private attachments có thể
+đọc bằng quyền đúng. Lưu restore report/source hash/clone identity/exit codes/duration.
+Binlog enabled không là PITR proof; nếu dựa PITR cần thử archive chain/position riêng.
+CHECK: người kiểm độc lập ký restore đúng backup release. Thời gian đã vượt deadline
+provider/window→hoãn,khôi phục ingress có kiểm soát,không chạy72.
+
+8. MIGRATION000072 — PHÊ DUYỆT GHI DB RIÊNG, OPERATOR
+Từ logistics-backend của source deploy đã duyệt và credentials migrator process riêng:
+ php artisan migrate --path=database/migrations/2026_12_02_000072_create_support_center.php --force
+Chỉ chạy sau guard bước2 lặp lại ngay trước lệnh. Không dùng migrate tổng.
+CHECK sơ bộ: exit0 và chỉ migration72; lỗi→giữ freeze,sang rollback nhánh R1.
+
+9. KIỂM TRA SAU72 — DBA
+SELECT migration row72;SHOW CREATE TABLE cho5 bảng;tables80,module rows0,24 FKs,
+unique/index/nullability/type đúng source; không73/notifications. Parent/source rows,
+receipts/ledger/invoices/roles/flags không đổi so T0. Kiểm metadata locks/error logs.
+CHECK: không partial DDL/orphans/unexpected change. FAIL→không chạy73.
+
+10. MIGRATION000073 — PHÊ DUYỆT GHI DB RIÊNG, OPERATOR
+ php artisan migrate --path=database/migrations/2026_12_02_000073_complete_support_center_links.php --force
+CHECK sơ bộ: exit0,chỉ73; lỗi→giữ freeze,inventory partial DDL,nhánh R2.
+
+11. KIỂM TRA SAU73 + NẠP CODE — DBA + OPS
+tables81;3 cột mới đúng kiểu;6 bảng đủ29 FKs;unique notification(action,user);migration
+72/73 đúng1 row mỗi loại,không migration ngoài phạm vi. Source/financial rows chưa đổi.
+Sau schema hoàn chỉnh mới switch backend+Admin+Customer sang release đã duyệt khi còn
+freeze. Lệnh switch/service/cache phụ thuộc deployment topology phải được Ops điền và
+review trước window, không copy ZIP vào live workspace. Chỉ rebuild cache nếu kế hoạch
+đã duyệt; loại credentials migrator khỏi runtime,kiểm runtime trở lại viettrung_app.
+Không config:cache dưới tài khoản migrator. Cache/session/cookie/API origins phải tương
+thích; worker restart nạp source mới nhưng chưa mở writer. FAIL→nhánh R2.
+
+12. PHÂN QUYỀN — CHỦ NGHIỆP VỤ DUYỆT, OPERATOR
+Snapshot roles JSON +staff trước; so với ma trận đã ký,đủ5 role IDs và trạng thái người.
+ php artisan support-center:grant-permissions
+CHECK preview đúng29 addition entries/5 roles,7 active+1 inactive thừa hưởng tương lai;
+admin all không cộng. Nếu roles/staff thay đổi thì dừng xin duyệt delta mới.
+Sau phê duyệt đúng delta mới thực hiện:
+ php artisan support-center:grant-permissions --apply
+CHECK exact old∪approved additions,không mất quyền cũ/không role khác bị đổi. Không dựa
+exit0 vì command skip role thiếu. Lưu role trước/sau cho revert có điều kiện.
+
+13. SMOKE ĐƯỢC DUYỆT — QA + CS + FINANCE, GIỮ PERIMETER ĐÓNG
+Cho phép riêng runner/operator có audit,không mở bypass công khai. Duyệt trước user,
+nguồn/đơn,hồ sơ,hành động và cleanup policy;không tạo fake receipts/fixtures lẫn dữ liệu thật.
+Read: Admin/Customer desktop/mobile,list/detail,status/history,private attachment,
+scope sở hữu/type,không lộ nội bộ;denied role/inactive/cross-customer/expired session.
+Write chỉ theo kịch bản được duyệt: case,message,attachment,idempotent retry,version409,
+CN/VN source link+sync,notification;đóng hồ sơ test có audit,không xóa chứng từ nguồn.
+Hủy/refund/review/approve/execute/reconcile và chuyển tiền thật cần phê duyệt riêng về
+đơn/amount/người/bằng chứng. Không tự tạo chuyển khoản SePay hoặc hoàn tiền để smoke.
+Nếu chưa duyệt financial smoke live, ghi N/A/chưa kiểm live, dựa QA và giữ gate nghiệp
+vụ tương ứng theo quyết định chủ hệ thống. CHECK bằng chứng+signoff;fail→nhánh R3.
+
+14. MỞ WRITER/TRAFFIC THEO LỚP — INCIDENT COMMANDER DUYỆT
+Xác nhận runtime app account,config flags khôi phục đúng snapshot;không dùng migrator.
+Chốt T1,provider inventory T0..T1 và pending events trước mở. Tháo maintenance nội bộ:
+ php artisan up
+Perimeter vẫn giữ kiểm soát. Khởi động service/worker/scheduler theo mapping đã duyệt,
+mở ingress SePay/catchup đã xác thực trước khi mở client payment writers;kiểm state,
+sau đó mở Admin/Customer/API/scanner theo từng lớp. Không claim đã nhận đủ chỉ vì HTTP200.
+CHECK từng lớp: health/auth/5xx/backlog/DB locks/tài chính;FAIL→dừng mở,nhánh R3.
+
+15. MONITOR VÀ RECONCILE — PAYMENTS OWNER + DBA
+Theo dõi từ T0 đến sau mở theo window đã ký: HTTP ACK thực/latency/5xx,1213/1205,
+deadlocks/slow queries,received/processing/retryable_failed/reconciliation_needed,
+duplicate provider IDs,idempotency,transactions/invoices/ledger và refund budget.
+Đối chiếu bank/provider transaction IDs mọi trang của time window có overlap với DB;
+đếm tổng/amount/phân loại missing/duplicate/pending. Ghi nhận late bank sync cho đến khi
+coverage đầy đủ;đừng chỉ đối chiếu những event DB đã có. Refund không tự giảm gross cash.
+RetryDue command chỉ xử lý event đã lưu;missing delivery phải provider redelivery/catchup
+được duyệt qua auth path,đảm bảo fresh timestamp/signature;không hand-insert/backfill SQL.
+Không retry mù reconciliation_needed. Nếu dấu hiệu double credit/thiếu ledger: giữ chứng
+cứ,freeze nhóm writer liên quan theo incident plan;không tự đảo tiền hoặc xóa event.
+
+16. KÝ NGHIỆM THU SAU DEPLOY — OWNER ĐƯỢC CHỈ ĐỊNH
+Tổng hợp hashes/source/schema/migration/role snapshots/restore proof/smoke/monitoring/
+provider coverage và lỗi còn lại. Signoff CS,finance,DBA,ops,release owner;chốt GO vận hành
+hoặc rollback. Kiểm lịch backup thực đã được chủ vận hành chứng nhận và backup sau deploy
+theo phê duyệt riêng;không coi nightly setup metadata là task đang chạy.
+
+ROLLBACK: KHÔNG PHẢI LỆNH TỰ ĐỘNG
+R0. Trước migration: không thay schema. Hủy switch release nếu có;khôi phục nguyên source,
+config/flags/service states đã snapshot theo phê duyệt;provider catchup/reconcile vẫn
+bắt buộc vì freeze có thể làm gián đoạn webhook. Không restore DB nếu DB chưa đổi.
+R1. Sau72 hoặc72 lỗi giữa chừng: giữ freeze,inventory bảng/FK/migration rows thực tế.
+DDL implicit commit nên không chạy lại hoặc rollback mù. Ưu tiên giữ additive schema,
+trở code baseline đã kiểm tương thích;không để code cần73 phục vụ. Chỉ xóa5 bảng nếu
+DBA chứng minh tất cả rỗng/không writer/dependency và người dùng duyệt SQL chính xác.
+Không chạy migrate:rollback --step=1 vì có thể đụng batch/migration khác hoặc mất dữ liệu.
+R2. Sau73 nhưng module còn rỗng (kể cả73 partial): kiểm6 bảng+audit+file có thực sự rỗng,
+giữ additive schema và roll code an toàn là mặc định. Nếu buộc revert schema,duyệt riêng
+down73 rồi down72 với dependency checks và backup hiện thời;không disable foreign_key_checks.
+Role revert chỉ bỏ additions của release dựa old/new snapshot dưới lock,không overwrite
+permissions đã được người khác cấp đồng thời. Không đụng quyền có trước release.
+R3. Đã có case/refund/hủy/payment/SePay: không DROP,không down,không restore snapshot T0 đè
+main. Freeze có kiểm soát,backup/giữ trạng thái sự cố nếu được duyệt,capture delta T0..now:
+events/provider IDs,intents,transactions,vouchers,orders,ledger,invoices,refunds,audit,
+notifications,private files và actor/version. Tiền đã chuyển ngoài hệ thống không thể
+undo bằng SQL. Finance quyết định sửa bù theo nghiệp vụ/case riêng có chứng từ.
+Nếu cần restore: clone riêng từ backup đã verify,áp dụng delta/binlog đã chứng nhận,
+đối chiếu toàn bộ bank/provider/financial invariants,người dùng phê duyệt cutover riêng.
+Không replay lặp tạo thu/hoàn hai lần;giữ unique/idempotency và lịch sử trước/sau. Nạp
+lại qua provider auth hợp lệ,không nới HMAC timestamp hoặc tạo success ACK giả.
+Sau mọi nhánh: kiểm restored source/account/flags/service/traffic đúng snapshot hoặc
+thay đổi đã duyệt;provider catchup đầy đủ;giữ incident evidence và signoff trước mở lại.
+
+ĐIỂM DỪNG HIỆN TẠI: BƯỚC1. Chưa thực hiện bất kỳ bước vận hành thay đổi nào ở trên.

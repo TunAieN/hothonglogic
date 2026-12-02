@@ -17,6 +17,7 @@ class GhnService
         private readonly GhnClient $client,
         ?GhnFeeAudit $feeAudit = null,
         ?GhnInsuranceValueService $insuranceValueService = null,
+        private readonly ?array $quoteOrigin = null,
     ) {
         $this->feeAudit = $feeAudit ?? new GhnFeeAudit;
         $this->insuranceValueService = $insuranceValueService ?? new GhnInsuranceValueService;
@@ -58,33 +59,37 @@ class GhnService
 
     public function quote(array $input, ?Collection $packages = null): array
     {
+        $newAddress=($input['is_new_to_address']??false)===true;
         $districtId = (int) ($input['to_district_id'] ?? 0);
         $wardCode = trim((string) ($input['to_ward_code'] ?? ''));
-        if ($districtId <= 0 || $wardCode === '') {
+        if (!$newAddress && ($districtId <= 0 || $wardCode === '')) {
             throw new HttpException(422, 'Vui lòng chọn đầy đủ Quận/Huyện và Phường/Xã GHN.');
         }
 
-        $this->findWard($districtId, $wardCode);
+        if(!$newAddress)$this->findWard($districtId, $wardCode);
+        else abort_unless((int)($input['to_ward_id_v2']??0)>0 && mb_strlen(trim($input['to_address_v2']??''))>=5,422,'Cần phường/xã và địa chỉ nhận hệ mới.');
         $packages ??= $this->loadPackages($input['package_ids'] ?? []);
-        $dimensions = $this->aggregatePackages($packages);
-        $service = $this->selectService($districtId, isset($input['service_id']) ? (int) $input['service_id'] : null);
-        $fromWardCode = trim((string) config('services.ghn.from_ward_code'));
-        $fromDistrictId = (int) config('services.ghn.from_district_id');
+        $dimensions = $this->aggregatePackages($packages, !$newAddress || $packages->contains(fn($p)=>(float)$p->actual_length>0 || (float)$p->actual_width>0 || (float)$p->actual_height>0));
+        $service = $newAddress ? ['service_id'=>null,'service_type_id'=>self::stagingServiceType($dimensions['weight'],$packages->count()),'service_name'=>'GHN giao nội địa'] : $this->selectService($districtId, isset($input['service_id']) ? (int) $input['service_id'] : null);
+        $fromWardCode = trim((string) ($this->quoteOrigin['ward_code']??config('services.ghn.from_ward_code')));
+        $fromDistrictId = (int) ($this->quoteOrigin['district_id']??config('services.ghn.from_district_id'));
         if ($fromDistrictId <= 0 || $fromWardCode === '') {
             throw new HttpException(503, 'GHN chưa được cấu hình đầy đủ trên máy chủ.');
         }
 
         $payload = [
-            ...$this->routingService($service),
+            ...($newAddress ? ['service_type_id'=>$service['service_type_id']] : $this->routingService($service)),
             'from_district_id' => $fromDistrictId,
             'from_ward_code' => $fromWardCode,
             'to_district_id' => $districtId,
             'to_ward_code' => $wardCode,
+            ...($newAddress ? ['is_new_to_address'=>true,'to_ward_id_v2'=>(int)$input['to_ward_id_v2'],'to_address_v2'=>$input['to_address_v2']] : []),
             ...$dimensions,
             'insurance_value' => $this->insuranceValueService->clamp((float) ($input['insurance_value'] ?? 0)),
             'cod_value' => min(5_000_000, max(0, (int) round((float) ($input['cod_amount'] ?? 0)))),
             'coupon' => null,
         ];
+        if($newAddress && $dimensions['length']===0 && $dimensions['width']===0 && $dimensions['height']===0)unset($payload['length'],$payload['width'],$payload['height']);
         $fee = $this->client->calculateFee($payload);
         $this->feeAudit->log('PAYMENT_VOUCHER', [
             ...$payload,
@@ -205,10 +210,10 @@ class GhnService
         return $packages;
     }
 
-    public function aggregatePackages(Collection $packages): array
+    public function aggregatePackages(Collection $packages, bool $requireDimensions=true): array
     {
         foreach ($packages as $package) {
-            foreach (['actual_weight', 'actual_length', 'actual_width', 'actual_height'] as $field) {
+            foreach ($requireDimensions ? ['actual_weight', 'actual_length', 'actual_width', 'actual_height'] : ['actual_weight'] as $field) {
                 if ((float) $package->{$field} <= 0) {
                     throw new HttpException(422, 'Vận đơn '.$package->tracking_number_snapshot.' chưa có đủ cân nặng/kích thước thực tế.');
                 }
@@ -238,7 +243,7 @@ class GhnService
 
     private function selectService(int $districtId, ?int $serviceId = null): array
     {
-        return $this->chooseService($this->availableServices((int) config('services.ghn.from_district_id'), $districtId), $serviceId);
+        return $this->chooseService($this->availableServices((int) ($this->quoteOrigin['district_id']??config('services.ghn.from_district_id')), $districtId), $serviceId);
     }
 
     private function availableServices(int $fromDistrictId, int $toDistrictId): array

@@ -343,7 +343,7 @@ export const CnBatchesPage = () => {
       await updateBatch({
         resource: "cnBatches",
         id: editingBatch.id,
-        values: mapEditFormValuesToInput(values),
+        values: mapEditFormValuesToInput(values, Boolean(editingBatch.crossBorder)),
       });
       await batchListQuery.refetch();
       closeEditModal();

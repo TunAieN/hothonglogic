@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import dayjs from "dayjs";
 import { Link, useNavigate, useParams } from "react-router";
-import { Alert, Breadcrumb, Button, Card, DatePicker, Empty, Form, Input, InputNumber, Modal, Radio, Skeleton, Space, Table, Tag, Typography, message } from "antd";
+import { Descriptions, Alert, Breadcrumb, Button, Card, DatePicker, Empty, Form, Input, InputNumber, Modal, Radio, Skeleton, Space, Table, Tag, Typography, message } from "antd";
 import { ArrowLeftOutlined, BankOutlined, CalendarOutlined, CheckCircleOutlined, CloseOutlined, CloseCircleOutlined, DollarOutlined, FileTextOutlined, InfoCircleOutlined, PrinterOutlined, SafetyCertificateOutlined, SendOutlined, UserOutlined } from "@ant-design/icons";
 import type { ColumnsType } from "antd/es/table";
 import { cancelPaymentVoucher, confirmPaymentTransaction, fetchPaymentVoucher, getPaymentErrorMessage } from "./api";
@@ -106,11 +106,12 @@ const SummaryLine = ({ label, value, danger, strong }: { label: string; value: R
   </div>
 );
 
-const PaymentConfirmMethodOption = ({ selected, icon, title, description, tone, onClick }: { selected: boolean; icon: ReactNode; title: string; description: string; tone: "blue" | "green"; onClick: () => void }) => (
+const PaymentConfirmMethodOption = ({ selected, icon, title, description, tone, onClick, disabled }: { disabled?: boolean; selected: boolean; icon: ReactNode; title: string; description: string; tone: "blue" | "green"; onClick: () => void }) => (
   <button
     type="button"
     className={"payment-vouchers-show__pay-method payment-vouchers-show__pay-method--" + tone + (selected ? " payment-vouchers-show__pay-method--selected" : "")}
     onClick={onClick}
+    disabled={disabled}
   >
     <span className="payment-vouchers-show__pay-method-icon">{icon}</span>
     <span className="payment-vouchers-show__pay-method-copy">
@@ -194,7 +195,7 @@ const VoucherInfoCard = ({ voucher, isDeposit }: { voucher: PaymentVoucher; isDe
           { label: "Kho hàng", value: isDeposit ? undefined : voucher.warehouse?.name },
           { label: "Tài khoản nhận", value: hasBankSnapshot ? voucher.bank_account_number_snapshot : undefined },
           { label: "Ngân hàng / Đơn vị nhận", value: hasBankSnapshot ? [voucher.bank_name_snapshot, voucher.bank_account_holder_snapshot].filter(Boolean).join(" - ") : undefined, full: true },
-          { label: "Nội dung chuyển khoản", value: voucher.transfer_content, full: true },
+          { label: "Nội dung trên chứng từ gốc (lịch sử)", value: voucher.transfer_content, full: true },
         ]}
       />
     </DetailCard>
@@ -256,7 +257,7 @@ const ShipmentPaymentSummaryCard = ({ voucher }: { voucher: PaymentVoucher }) =>
         <SummaryLine label="Tiền dư áp dụng" value={money(voucher.customer_credit_applied)} danger />
         <SummaryLine label="Đã thanh toán" value={money(voucher.paid_amount)} />
         <SummaryLine label="Còn phải trả" value={money(voucher.remaining_amount)} />
-        <SummaryLine label="Số tiền cần thanh toán" value={money(voucher.total_amount)} strong />
+        <SummaryLine label="Số tiền cần thanh toán" value={money(voucher.remaining_amount)} strong />
       </div>
     </DetailCard>
   );
@@ -364,6 +365,44 @@ const NotesCard = ({ voucher }: { voucher: PaymentVoucher }) => (
   </DetailCard>
 );
 
+const formatSepayDateTime = (value?: string | null) => {
+  if (!value) return EMPTY_VALUE;
+  // Lighthouse serializes UTC database dates without an offset.
+  const iso = /(?:Z|[+-]\d{2}:?\d{2})$/.test(value) ? value : value.replace(" ", "T") + "Z";
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? EMPTY_VALUE : date.toLocaleString("vi-VN", { timeZone: "Asia/Bangkok" });
+};
+
+export const SepayAutomationCard = ({ voucher, onRefresh }: { voucher: PaymentVoucher; onRefresh: () => void }) => {
+  const automation = voucher.paymentAutomation;
+  const intent = automation?.intent;
+  const event = automation?.review_event ?? automation?.latest_event;
+  const review = event?.status === "reconciliation_needed";
+  const status = review ? "Cần đối soát" : voucher.status === "paid" ? "Đã thanh toán"
+    : ["received", "processing", "retryable_failed"].includes(event?.status ?? "") ? "Đang xác minh"
+      : intent?.display_status === "expired" ? "QR hết hạn — chờ đối soát nếu đã chuyển tiền"
+        : intent?.status === "cancelled" ? "Mã thanh toán đã hủy"
+          : intent ? "Chờ khách chuyển khoản" : "Chưa có yêu cầu VietQR";
+  return <Card title="Thanh toán tự động qua SePay" extra={<Button onClick={onRefresh}>Làm mới trạng thái</Button>}>
+    <Space orientation="vertical" style={{ width: "100%" }}>
+      <Tag color={review ? "orange" : voucher.status === "paid" ? "green" : "blue"}>{status}</Tag>
+      {!automation?.enabled && <Alert type="warning" title="Kênh xác nhận tự động đang tạm tắt" />}
+      <Descriptions column={2} items={[
+        { key: "amount", label: "Số tiền cần thanh toán", children: money(voucher.status === "paid" || intent?.status === "completed" ? voucher.remaining_amount : intent?.amount_vnd ?? voucher.remaining_amount) },
+        { key: "reference", label: "Mã thanh toán", children: intent ? <Text copyable>{intent.reference}</Text> : "Khách tạo VietQR trên Customer Web để nhận mã" },
+        { key: "bank", label: "Ngân hàng nhận", children: intent ? `${intent.bank_name ?? ""} · ${intent.account_number ?? ""} · ${intent.account_holder ?? ""}` : EMPTY_VALUE },
+        { key: "expiry", label: "Hiệu lực đến", children: formatSepayDateTime(intent?.expires_at) },
+        { key: "provider", label: "Mã giao dịch SePay", children: event?.provider_transaction_id ?? EMPTY_VALUE },
+        { key: "received", label: "Số tiền thực nhận", children: event ? money(event.amount_vnd) : EMPTY_VALUE },
+        { key: "time", label: "Thời điểm nhận tiền", children: formatSepayDateTime(event?.occurred_at) },
+        { key: "source", label: "Nguồn xác nhận", children: voucher.transactions.some((row) => row.confirmation_source === "sepay_auto") ? "SePay tự động" : "Chưa xác nhận qua SePay" },
+      ]} />
+      {review && <Link to={`/sepay-reconciliation?reference=${encodeURIComponent(event?.provider_transaction_id ?? "")}`}>Xem chi tiết đối soát · {event?.reconciliation_reason}</Link>}
+      <Text type="secondary">Chỉ chuyển khoản với mã VT của intent còn hiệu lực. Nội dung TT trên chứng từ cũ là dữ liệu lịch sử, không dùng để xác nhận SePay tự động.</Text>
+    </Space>
+  </Card>;
+};
+
 export const PaymentVoucherShow = () => {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -373,23 +412,28 @@ export const PaymentVoucherShow = () => {
   const [cancelOpen, setCancelOpen] = useState(false);
   const [form] = Form.useForm();
   const [cancelForm] = Form.useForm();
-  const loadVoucher = useCallback(async () => {
-    if (!id) return;
-    setLoading(true);
-    try {
-      setVoucher(await fetchPaymentVoucher(id));
-    } catch (error) {
-      message.error(getPaymentErrorMessage(error));
-    } finally {
-      setLoading(false);
-    }
-  }, [id]);
-
+  const [refreshNonce, setRefreshNonce] = useState(0);
   useEffect(() => {
-    void loadVoucher();
-  }, [loadVoucher]);
+    if (!id) return;
+    let disposed = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      if (document.visibilityState === "hidden") { timer = setTimeout(poll, 10000); return; }
+      setLoading(true);
+      try {
+        const next = await fetchPaymentVoucher(id);
+        if (!disposed) {
+          setVoucher(next);
+          if (["waiting_payment", "partial_paid"].includes(next.status)) timer = setTimeout(poll, 10000);
+        }
+      } catch (error) {
+        if (!disposed) { message.error(getPaymentErrorMessage(error)); timer = setTimeout(poll, 15000); }
+      } finally { if (!disposed) setLoading(false); }
+    };
+    void poll();
+    return () => { disposed = true; clearTimeout(timer); };
+  }, [id, refreshNonce]);
 
-  
   const handleConfirmPayment = async () => {
     if (!voucher) return;
     try {
@@ -401,6 +445,7 @@ export const PaymentVoucherShow = () => {
         bank_transaction_code: values.bank_transaction_code,
         received_at: values.received_at?.format("YYYY-MM-DD HH:mm:ss"),
         note: values.note,
+        proof_image_path: values.proof_image_path,
       });
       setVoucher(updated);
       setPaymentOpen(false);
@@ -430,9 +475,9 @@ export const PaymentVoucherShow = () => {
     { title: "Nội dung", dataIndex: "transaction_code", render: (value: string | null | undefined, item) => value || item.note || EMPTY_VALUE },
     { title: "Số tiền", dataIndex: "amount", render: (value: number | null | undefined, item) => <Text className={item.status === "confirmed" ? "payment-vouchers-show__money-success" : undefined}>{money(value)}</Text>, align: "right", width: 150 },
     { title: "Phương thức", dataIndex: "payment_method", render: paymentMethodLabel, width: 150 },
-    { title: "Người thực hiện", render: () => voucher?.creator?.name ?? "Admin", width: 150 },
+    { title: "Nguồn xác nhận", render: (_, item) => item.confirmation_source === "sepay_auto" ? "SePay tự động" : item.payment_method === "customer_balance" ? "Ví VietTrung" : "Nhân viên xác nhận", width: 170 },
     { title: "Trạng thái", dataIndex: "status", render: (value: string) => <Tag color={value === "confirmed" ? "green" : "default"}>{value || EMPTY_VALUE}</Tag>, width: 130 },
-  ], [voucher?.creator?.name]);
+  ], []);
 
   const packageColumns: ColumnsType<VoucherPackage> = useMemo(() => [
     {
@@ -483,7 +528,7 @@ export const PaymentVoucherShow = () => {
         onConfirmPayment={() => {
           form.setFieldsValue({
             amount: voucher.remaining_amount,
-            payment_method: voucher.payment_method_expected === "cash" ? "cash" : "bank_transfer",
+            payment_method: "cash",
             received_at: dayjs(),
             bank_name: getPaymentAccount(voucher),
           });
@@ -491,6 +536,8 @@ export const PaymentVoucherShow = () => {
         }}
         onCancelVoucher={() => setCancelOpen(true)}
       />
+
+      <SepayAutomationCard voucher={voucher} onRefresh={() => setRefreshNonce((value) => value + 1)} />
 
       <div className="payment-vouchers-show__top-grid">
         <VoucherInfoCard voucher={voucher} isDeposit={isDeposit} />
@@ -528,7 +575,7 @@ export const PaymentVoucherShow = () => {
                     <Radio.Group style={{ display: "none" }} options={[{ value: "bank_transfer", label: "Chuyển khoản" }, { value: "cash", label: "Tiền mặt" }]} />
                   </Form.Item>
                   <div className="payment-vouchers-show__pay-method-grid">
-                    <PaymentConfirmMethodOption selected={selectedMethod === "bank_transfer"} icon={<BankOutlined />} title="Chuyển khoản" description="Thanh toán qua ngân hàng" tone="blue" onClick={() => form.setFieldsValue({ payment_method: "bank_transfer" })} />
+                    <PaymentConfirmMethodOption disabled={voucher.paymentAutomation?.manual_bank_blocked} selected={selectedMethod === "bank_transfer"} icon={<BankOutlined />} title="Chuyển khoản ngoại lệ" description={voucher.paymentAutomation?.manual_bank_blocked ? "Đang chờ SePay / cần đối soát — không thể xác nhận thủ công" : "Cần chứng từ và quyền xác nhận"} tone="blue" onClick={() => { if (!voucher.paymentAutomation?.manual_bank_blocked) form.setFieldsValue({ payment_method: "bank_transfer" }); }} />
                     <PaymentConfirmMethodOption selected={selectedMethod === "cash"} icon={<DollarOutlined />} title="Tiền mặt" description="Thanh toán bằng tiền mặt" tone="green" onClick={() => form.setFieldsValue({ payment_method: "cash" })} />
                   </div>
                 </div>;
@@ -541,9 +588,10 @@ export const PaymentVoucherShow = () => {
                   <Form.Item name="bank_name" label="Ngân hàng nhận" rules={[{ required: true, message: "Vui lòng nhập ngân hàng" }]}> 
                     <Input className="payment-vouchers-show__large-input" prefix={<BankOutlined />} placeholder="Chọn ngân hàng nhận"  readOnly />
                   </Form.Item>
-                  <Form.Item name="bank_transaction_code" label="Mã giao dịch ngân hàng" extra="Mã giao dịch giúp đối soát nhanh hơn.">
+                  <Form.Item name="bank_transaction_code" rules={[{ required: true }]} label="Mã giao dịch ngân hàng" extra="Mã giao dịch giúp đối soát nhanh hơn.">
                     <Input className="payment-vouchers-show__large-input" prefix={<SafetyCertificateOutlined />} placeholder="Nhập mã giao dịch / tham chiếu (nếu có)" />
                   </Form.Item>
+                  <Form.Item name="proof_image_path" label="Đường dẫn chứng từ đã kiểm tra" rules={[{ required: true }]}><Input placeholder="Đường dẫn chứng từ lưu trong hệ thống" /></Form.Item>
                 </div>
               ) : null}
             </Form.Item>
@@ -578,7 +626,7 @@ export const PaymentVoucherShow = () => {
               description={<ul><li>Vui lòng kiểm tra kỹ thông tin trước khi xác nhận.</li><li>Hệ thống sẽ ghi nhận thanh toán và cập nhật trạng thái phiếu.</li><li>Kiểm tra lại chứng từ hoặc thông tin đối soát trước khi lưu.</li></ul>}
             />
 
-            <Form.Item name="note" label="Ghi chú" className="payment-vouchers-show__payment-note">
+            <Form.Item name="note" label="Ghi chú / lý do xử lý ngoại lệ" rules={[{ validator: (_, value) => form.getFieldValue("payment_method") === "bank_transfer" && String(value ?? "").trim().length < 10 ? Promise.reject(new Error("Nhập lý do ít nhất 10 ký tự")) : Promise.resolve() }]} className="payment-vouchers-show__payment-note">
               <Input.TextArea rows={4} maxLength={500} showCount placeholder="Nhập ghi chú (nếu có)..." />
             </Form.Item>
           </div>

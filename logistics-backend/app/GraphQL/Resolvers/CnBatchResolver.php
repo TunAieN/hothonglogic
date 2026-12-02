@@ -136,9 +136,12 @@ class CnBatchResolver
             if ($step < 1 || $step > 4 || ($step === 4 && $complete)) {
                 throw new CnPackageInputException('Bước lưu tiến độ không hợp lệ.');
             }
-            $fields = DispatchProgress::normalize($partner
-                ? ['freight_cost' => $saved['fields']['freight_cost'] ?? null] + $input['fields']
-                : $input['fields']);
+            app(CrossBorderBatch::class)->assertNoManualFreight($batch, $input['fields']);
+            $fields = DispatchProgress::normalize($input['fields']);
+            // Carry historical draft values without accepting new manual costs.
+            if ($batch->cross_border_service_id) {
+                $fields['freight_cost'] = $saved['fields']['freight_cost'] ?? null;
+            }
             app(CrossBorderBatch::class)->assertDispatchFields($batch, $fields);
             $destinationId = $fields['destination_warehouse_id'];
             if ($destinationId !== null && ! VnWarehouse::query()->whereKey($destinationId)->where('status', 'active')->lockForUpdate()->first()) {
@@ -189,16 +192,24 @@ class CnBatchResolver
                 'review_confirmed' => $confirmed, 'review_checks' => $checks, 'fields' => $fields,
                 'saved_by' => (string) Auth::id(), 'saved_at' => now()->utc()->toDateTimeString(),
             ];
-            $batch->dispatch_progress = $progress;
             if ($batch->cross_border_service_id) {
                 if ($complete && $step === 2) {
-                    $batch->partner_confirmed_by = Auth::id();
-                    $batch->partner_confirmed_at = now();
+                    $isPartner = app(CrossBorderBatch::class)->partnerActor();
+                    $progress['packing_confirmation'] = [
+                        'actor_type' => $isPartner ? 'partner' : 'internal', 'user_id' => (string) Auth::id(),
+                        'confirmed_at' => now()->utc()->toDateTimeString(),
+                        'reason' => $isPartner ? null : $fields['packing_confirmation_reason'],
+                    ];
+                    $batch->partner_confirmed_by = $isPartner ? Auth::id() : null;
+                    $batch->partner_confirmed_at = $isPartner ? now() : null;
                 } elseif ($done < 2) {
                     $batch->partner_confirmed_by = null;
                     $batch->partner_confirmed_at = null;
+                } elseif (isset($saved['packing_confirmation'])) {
+                    $progress['packing_confirmation'] = $saved['packing_confirmation'];
                 }
             }
+            $batch->dispatch_progress = $progress;
             $batch->save();
             $this->audit($batch, 'cn_batch_dispatch_progress_saved', [
                 'revision' => $revision, 'completed_through' => $saved['completed_through'] ?? 0,
@@ -206,6 +217,7 @@ class CnBatchResolver
                 'revision' => $progress['revision'], 'completed_through' => $done, 'step' => $step,
                 'reviewed_package_ids' => $reviewed, 'review_version' => $review['version'], 'review_checks' => $checks,
                 'destination_warehouse_id' => $destinationId, 'changed_fields' => array_keys(array_diff_assoc($fields, $old)),
+                'packing_confirmation' => $progress['packing_confirmation'] ?? null,
             ]);
 
             return $progress + ['needs_review' => false];
@@ -404,6 +416,7 @@ class CnBatchResolver
             $before = $this->editableAuditState($batch);
             $input = $args['input'] ?? [];
             $payload = [];
+            app(CrossBorderBatch::class)->assertNoManualFreight($batch, $input);
             if ($batch->cross_border_service_id && (
                 (array_key_exists('destination_warehouse_name', $input) && $this->normalizeOptionalString($input['destination_warehouse_name']) !== $batch->destination_warehouse_name)
                 || (array_key_exists('shipping_type', $input) && $input['shipping_type'] !== $batch->shipping_type)
@@ -438,7 +451,7 @@ class CnBatchResolver
                 $payload['note'] = $this->normalizeOptionalString($input['note']);
             }
 
-            if (array_key_exists('freight_cost', $input)) {
+            if (! $batch->cross_border_service_id && array_key_exists('freight_cost', $input)) {
                 $payload['freight_cost'] = isset($input['freight_cost'])
                     ? max(0, (float) $input['freight_cost'])
                     : null;
@@ -506,6 +519,7 @@ class CnBatchResolver
             $batch = CnBatch::query()->lockForUpdate()->findOrFail($args['id']);
             $this->assertBatchAccess($batch, $partner);
             $permissions = app(PermissionService::class);
+            app(CrossBorderBatch::class)->assertNoManualFreight($batch, $args['input'] ?? []);
             if (! $permissions->allows(Auth::user(), 'cn_batches.read') || ! $permissions->allows(Auth::user(), 'cn_batches.dispatch')) {
                 throw new CnPackageInputException('Bạn không có quyền xem hoặc xuất lô hàng.', null, 'CN_BATCH_FORBIDDEN', 403);
             }
@@ -543,7 +557,11 @@ class CnBatchResolver
                 throw new CnPackageInputException('Cần xác nhận đã rà soát từng kiện trước khi xuất kho.');
             }
 
-            $input = DispatchProgress::normalize($progress['fields']);
+            $dispatchFields = $progress['fields'];
+            if ($batch->cross_border_service_id) {
+                unset($dispatchFields['freight_cost']);
+            }
+            $input = DispatchProgress::normalize($dispatchFields);
             app(CrossBorderBatch::class)->assertDispatchFields($batch, $input);
             $destination = VnWarehouse::query()->lockForUpdate()->find($input['destination_warehouse_id']);
             if (! $destination || $destination->status !== 'active') {
@@ -552,7 +570,10 @@ class CnBatchResolver
             $packageWeight = $this->calculateTotalWeight($packages);
             DispatchProgress::checkPacking($input, $packageWeight);
             DispatchProgress::checkTransport($input);
-            if ($batch->cross_border_service_id && ! $batch->partner_confirmed_at) {
+            $packingConfirmation = $progress['packing_confirmation'] ?? null;
+            $internalConfirmation = ($packingConfirmation['actor_type'] ?? null) === 'internal'
+                && ! empty($packingConfirmation['user_id']) && ! empty($packingConfirmation['confirmed_at']);
+            if ($batch->cross_border_service_id && ! $batch->partner_confirmed_at && ! $internalConfirmation) {
                 throw new CnPackageInputException('Cần xác nhận thông tin đóng gói trước khi bàn giao.');
             }
 
@@ -613,7 +634,7 @@ class CnBatchResolver
                 'vehicle_plate' => $this->normalizeOptionalString($input['vehicle_plate'] ?? null),
                 'driver_name' => $this->normalizeOptionalString($input['driver_name'] ?? null),
                 'driver_phone' => $this->normalizeOptionalString($input['driver_phone'] ?? null),
-                'freight_cost' => isset($input['freight_cost']) ? max(0, (float) $input['freight_cost']) : null,
+                ...(! $batch->cross_border_service_id ? ['freight_cost' => isset($input['freight_cost']) ? max(0, (float) $input['freight_cost']) : null] : []),
                 'departed_at' => $departedAt,
                 'expected_arrival_at' => $expectedArrivalAt,
                 'handed_over_by' => Auth::id(),
@@ -625,6 +646,7 @@ class CnBatchResolver
                     'package_weight' => round($packageWeight, 2),
                     'item_reviewed_package_ids' => $reviewedPackageIds->all(),
                     'packages' => $snapshot,
+                    ...($packingConfirmation ? ['packing_confirmation' => $packingConfirmation] : []),
                     ...($batch->cross_border_service_id ? $batch->only(['cross_border_service_id', 'cross_border_route_id', 'logistics_partner_id', 'partner_confirmed_by']) : []),
                 ],
                 'dispatch_note' => $this->normalizeOptionalString($input['dispatch_note'] ?? null),

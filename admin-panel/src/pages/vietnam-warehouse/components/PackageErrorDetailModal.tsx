@@ -5,6 +5,7 @@ import dayjs, { type Dayjs } from "dayjs";
 import type { UploadFile } from "antd/es/upload/interface";
 import type { VietnamPackageErrorUpdateInput, VietnamWarehousePackageListItem } from "../types";
 import { PackageEvidenceUpload } from "./PackageEvidenceUpload";
+import { WarehouseCaseLink } from '../../support-center/WarehouseCaseLink';
 import { MEDIA_IMAGE_FALLBACK } from "../../../shared/utils/mediaUrl";
 import "./package-error-detail-modal.css";
 
@@ -65,6 +66,7 @@ export const PackageErrorDetailModal = ({ open, loading, error, item, onClose, o
       footer={<Space><Button onClick={onClose}>Đóng</Button><Button type="primary" ghost onClick={openUpdate} disabled={!item || Boolean(error)}>Cập nhật xử lý</Button><Popconfirm title="Xác nhận hoàn tất xử lý lỗi?" description={'Sau khi hoàn tất, mã vận đơn sẽ được chuyển khỏi danh sách "Chờ xử lý lỗi".'} okText="Xác nhận hoàn tất" cancelText="Hủy" onConfirm={() => void complete()}><Button danger type="primary" disabled={!canComplete} loading={loading}>Xác nhận hoàn tất</Button></Popconfirm></Space>}>
       {loading ? <Row gutter={[16, 16]}>{Array.from({ length: 6 }).map((_, index) => <Col xs={24} lg={index < 3 ? 8 : 12} key={index}><Card><Skeleton active paragraph={{ rows: 4 }} /></Card></Col>)}</Row> : null}
       {!loading && error ? <Alert type="error" showIcon message="Không thể tải thông tin mã vận đơn" description={error} action={<Button onClick={onRetry}>Thử lại</Button>} /> : null}
+      {item && !error && <WarehouseCaseLink type="vn_warehouse" packageId={item.id} />}
       {!loading && item && !error ? <div className="package-error-detail__layout">
         <div className="package-error-detail__top-grid">
         <Card className="package-error-detail__card" size="small"><SectionTitle index={1}>THÔNG TIN KIỆN HÀNG</SectionTitle><div className="package-error-detail__shipment-grid"><div><InfoLine label="Mã vận đơn"><Text strong copyable>{item.trackingCode}</Text></InfoLine><InfoLine label="Mã đơn hàng"><Text className="package-error-detail__link">{item.orderCode || "—"}</Text></InfoLine><InfoLine label="Mã lô hàng"><Button type="link" className="package-error-detail__inline-link" onClick={() => onOpenBatch?.(item.batchCode)}>{item.batchCode}</Button></InfoLine><InfoLine label="Khách hàng"><Text>{item.customerName || "—"}</Text></InfoLine><InfoLine label="Kho nhận"><Text strong>{item.warehouseName}</Text></InfoLine></div><div className="package-error-detail__shipment-meta"><InfoLine label="Ngày phát hiện"><Space><CalendarOutlined />{formatDateTime(item.errorDetectedAt ?? item.scannedAt)}</Space></InfoLine><InfoLine label="Người phát hiện"><Space><UserOutlined />{item.handlerName}</Space></InfoLine><InfoLine label="Người phụ trách"><Space><UserOutlined />{item.handlerName}</Space></InfoLine></div></div></Card>

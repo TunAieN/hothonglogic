@@ -12,7 +12,7 @@ async function request(path, options = {}) {
   if (method !== "GET") await fetch(`${apiBase}/sanctum/csrf-cookie`, { credentials: "include", headers: { Accept: "application/json" } });
   const response = await fetch(`${apiBase}/customer-portal/${path}`, {
     ...options, cache: "no-store", method, credentials: "include",
-    headers: { Accept: "application/json", "Content-Type": "application/json", "X-XSRF-TOKEN": cookie("XSRF-TOKEN"), ...options.headers },
+    headers: { Accept: "application/json", ...(!(options.body instanceof FormData) ? { "Content-Type": "application/json" } : {}), "X-XSRF-TOKEN": cookie("XSRF-TOKEN"), ...options.headers },
   });
   const body = await response.json().catch(() => ({}));
   if (response.status === 401) {
@@ -86,3 +86,17 @@ export const updateVoucherCollection = (id, action, method, deliveryMethod) => {
 };
 export const getCustomerPricing = () => request("pricing");
 export const estimateCustomerPricing = (input) => request("pricing/estimate", json("POST", input));
+export const getSupportCases = (params = {}) => request(`support-cases?${new URLSearchParams(Object.entries(params).filter(([, value]) => value !== '' && value != null))}`);
+export const getSupportCase = (id) => request(`support-cases/${encodeURIComponent(id)}`);
+export const getSupportOptions = (q) => request(`support-cases/options?${new URLSearchParams({ kind: 'order', q })}`);
+export const createSupportCase = (input, files = []) => {
+  if (!files.length) return request('support-cases', json('POST', input));
+  const body = new FormData();
+  Object.entries(input).forEach(([key, value]) => { if (value != null) body.append(key, String(value)); });
+  files.forEach(file => body.append('files[]', file));
+  return request('support-cases', { method: 'POST', body });
+};
+export const replySupportCase = (id, input) => request(`support-cases/${encodeURIComponent(id)}/messages`, json('POST', input));
+export const uploadSupportEvidence = (id, files) => { const body = new FormData(); files.forEach(file => body.append('files[]', file)); return request(`support-cases/${encodeURIComponent(id)}/attachments`, { method: 'POST', body }); };
+export const supportEvidenceUrl = (id, attachmentId) => `${apiBase}/customer-portal/support-cases/${encodeURIComponent(id)}/attachments/${encodeURIComponent(attachmentId)}`;
+export const getCancellationEligibility = (id) => request(`orders/${encodeURIComponent(id)}/cancellation-eligibility`);

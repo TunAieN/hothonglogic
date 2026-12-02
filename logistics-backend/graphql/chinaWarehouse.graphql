@@ -423,6 +423,7 @@ input SaveCnBatchDispatchProgressInput {
 }
 
 input CnBatchDispatchFieldsInput {
+    packing_confirmation_reason: String
     destination_warehouse_id: ID
     shipping_type: String
     packaging_type: String
@@ -445,6 +446,7 @@ input CnBatchDispatchFieldsInput {
 }
 
 type CnBatchDispatchFields {
+    packing_confirmation_reason: String
     destination_warehouse_id: ID
     shipping_type: String
     packaging_type: String
@@ -467,6 +469,7 @@ type CnBatchDispatchFields {
 }
 
 type CnBatchDispatchProgress {
+    packing_confirmation: CnBatchPackingConfirmation
     revision: Int!
     completed_through: Int!
     last_step: Int!
@@ -477,6 +480,13 @@ type CnBatchDispatchProgress {
     saved_at: DateTime!
     saved_by: ID!
     fields: CnBatchDispatchFields!
+}
+
+type CnBatchPackingConfirmation {
+    actor_type: String!
+    user_id: ID!
+    confirmed_at: DateTime!
+    reason: String
 }
 
 input CreateVietnamInboundTaskInput {

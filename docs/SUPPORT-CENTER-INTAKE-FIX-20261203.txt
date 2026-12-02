@@ -1,0 +1,100 @@
+SUPPORT CENTER — SỬA LUỒNG TIẾP NHẬN HỒ SƠ — 03/12/2026
+
+KẾT QUẢ
+Đã sửa trên source ứng dụng hiện tại. Không còn dùng điều kiện đủ hủy để từ chối
+CREATE hồ sơ. Gửi hồ sơ chỉ ghi nhận yêu cầu, không hủy đơn hoặc thực hiện hoàn tiền.
+Không tạo migration, bảng mới, module/chat/DEMO riêng hoặc release candidate mới.
+
+NGUYÊN NHÂN VÀ THAY ĐỔI
+1.SupportCaseService::create trước đây gọi CancellationEligibility::inspect và abort
+khi can_request=false, gây thông báo quốc tế ngay tại bước tiếp nhận. Đã bỏ guard này
+khỏi intake; vẫn bắt buộc đơn tồn tại, đúng khách/quyền, nội dung hợp lệ và idempotency.
+CancellationEligibility.can_request luôn cho phép yêu cầu hợp lệ; can_cancel vẫn là
+điều kiện thực hiện hủy. cancelOrder/lockFinancialContext và CaseRefundService không đổi
+so với source đã nghiệm thu; không bỏ review/approve/budget/financial-write guards.
+2.Không dùng source_key cancel:<order> để ép mọi yêu cầu khác nhau về cùng một hồ sơ.
+Idempotency_key+actor+request_hash vẫn chống lặp/collision; ngân sách hoàn vẫn tổng hợp
+trên toàn bộ hồ sơ như cũ. Các source_key của luồng sự cố kho giữ nguyên.
+3.Hồ sơ và bằng chứng ban đầu gửi trong cùng request multipart/DB transaction. Kiểm
+mime/thực chất ảnh,5tệp/5MB,quyền và giới hạn30tệp được giữ. Storage hoặc lưuDB thất bại:
+rollback ticket/actions/notifications/attachments và dọn đúng file vừa tạo của request.
+Replay cùng key/nội dung/file trả hồ sơ cũ,không upload lặp. Nội dung/file đổi cùng key409.
+4.Lưu order_snapshot vào created action.data JSON có sẵn, gồm id/code/status/time;
+không thêm cột. Admin/Customer xem trạng thái lúc gửi và hiện tại; hồ sơ cũ thiếu
+snapshot ghi rõ chưa ghi nhận,không bịa dữ liệu lịch sử.
+5.Customer form gửi thành công mới thông báo mã/status và mở chi tiết. Cảnh báo đơn
+quốc tế chỉ cung cấp thông tin,không khóa nút. Link yêu cầu hủy không phụ thuộc can_cancel.
+Bằng chứng của lần gửi thành công được xóa khỏi ô chọn file để tránh hiển thị file cũ.
+6.Danh sách tách loading/error/empty/data,loại response đến muộn;API lỗi không hiện
+số0 hoặc giữ số cũ như dữ liệu đã tải. Có thử lại; lỗi form và lỗi danh sách tách riêng.
+7.Throttle gửi hồ sơ vẫn10/phút,thêm prefix riêng cho POST support-case;GET danh sách
+không tiêu quota gửi hồ sơ. Test đọc15lần vẫn gửi đủ10lần,request11bị429.
+8.Trao đổi,bằng chứng,lý do từ chối,public/internal và notification dùng module hiện có.
+
+XÁC MINH ĐÚNG ĐƠN3309 — CHỈ ĐỌC
+DB127.0.0.1:3310/logistics_system,UUID38314517-e061-11f1-9329-b44506abce66.
+Đơn3309/REQ-961E95E1FF823B0D3D71 hiện có statusreceiving và lô1068statusarrived_vn.
+Đây là nhánh lô liên kết quốc tế của guard cũ,không chỉ kiểm order.status=shipped.
+Đã có test nhận hồ sơ tương đương receiving+lôarrived_vn và vẫn cấm hủy trực tiếp.
+Session kiểm tra thực dùng READ ONLY,tất cả counters ghi/DDL bằng0.
+Không gửi request ghi/hủy/hoàn tiền hoặc sửa trạng thái/chứng từ của đơn thật.
+
+KIỂM THỬ
+- Backend65tests/731assertions,0failure/error/skip:SupportRequestIntakeTest,
+  SupportCenterTest,SupportCancellationTest;QA3311/logisticscsystem_test,guard giữ nguyên,
+  mỗi test dùng transaction rollback,không reset/migrate/seed/copy productiondata.
+- Customer component7tests PASS;Admin3tests PASS;TypeScriptAdmin PASS;PHP lint PASS.
+- Dữ liệu fixtureUI QA riêng,không giả payload thành công của API.
+- Mở actual CustomerWeb localhost5173 và Admin localhost5174 trong Chromium riêng;
+  chuyển toàn bộ API sang actual backendQA8031 bằng test routing,không chuyển API người
+  dùng hiện tại hoặc đổi cấu hình frontend/production. Không có request ghi3310.
+- CaseQA#283/YC-01M8W1DZ04020EBY9018WYVM6G,orderQA#340 là bản tương đương shipped.
+  UI gửi kèmPDF ->201/open/mãYC ->có trong danh sách/chi tiết;nhân viên phân công,
+  waiting_customer,phản hồi ->khách trả lời/kèmPDF ->nhân viên rejected có lý do ->khách
+  đọc kết quả. ĐơnQA không tự hủy,không phát sinh giao dịch tiền. Hai tệp được lưu đúng.
+- Lỗi mạng danh sách:không hiện0 hoặc số cũ;Thử lại lấy đúng hồ sơ.
+- FilePNG giả thực tế ->422;UI không báo thành công,không tăng số hồ sơ.
+- Ảnh desktop1440/mobile390 là UI thật dùng DBQA,không là HTML/DEMO hoặc dữ liệu main.
+- BackendQA8031 do task tạo đã dừng sau test;giữ fixture và bằng chứng để xem lại.
+  Không dừng5173/5174/8000 hoặc MySQL/QAservice khác.
+
+ĐỐI CHIẾU14CA YÊU CẦU
+1.Quốc tế:dataprovider shipped+UI gửi201.
+2.Chờ mua:dataprovider pending/purchasing nhận201.
+3.VN:receiving+lôarrived_vn nhận201,guardhủyfalse.
+4.Đã giao/hoàn tất:delivered/completed nhận201.
+5.Hư/thiếu/vậnđơn/refund:các loại/category nhận201,không ghi finance.
+6.Nhận/phân công:API+UIassigned đúngrole.
+7.Yêu cầu bổ sung:waiting_customer+publicmessage API+UI.
+8.Khách trả lời/bằng chứng:API+UI,quay về verifying.
+9.Từ chối có lý do:API+UI,khách đọc kết quả/public history.
+10.Thực hiện hủy/hoàn:regression giữ quyền/approval/budget/financial guards,không tiền thật.
+11.Sở hữu:khách khác không đọc/link/reply/upload được;403/404 như cũ.
+12.Idempotency:retry cùng key/file một hồ sơ/một bộfile;đổi nội dung409.
+13.File/storage/API lỗi:không orphan/notification/thành công giả.
+14.List/detail/snapshot/result khớp DB;loading/error/empty/data phân biệt.
+
+BẰNG CHỨNG VÀ TÁI LẬP
+.codex-artifacts/support-intake-20261203/backend-tests.log và backend-tests.xml.
+scope-and-validation.json xác nhận code cancel/refund không đổi.
+ui-flow-result.json,ui-final-proof.json và các ảnh PNG cùng thư mục.
+main-order-readonly.json:đúng identity/3309/batch và counters0.
+QA runner:run-qa.ps1 -Mode tests;UI cần chạy -Mode serve trong process riêng,QA8031,
+fixture đã có trong ui-fixture.private.json (QA only,không gửi/commit credentials).
+Không chạy lại Modefixture khi file đã tồn tại. Flow đã rejected không reset/xóa để
+chạy lại;dùng ui-final-proof.mjs để xem danh sách/chi tiết/retry và evidence cuối.
+Harness chỉ đổi tên schemaQA/factory fixture starter columns;không nới assertion hoặc
+sửa schema. Fixture invoice có created_by hợp lệ,không nới ràng buộc chứng từ.
+
+PHẠM VI FILE
+logistics-backend/app/Services/Support/{SupportCaseService,CancellationEligibility}.php
+logistics-backend/app/Http/Controllers/SupportCaseController.php
+logistics-backend/routes/web.php (chỉ prefix throttle POST support-case)
+customer-web/src/api/customerPortal.js (chỉ createSupportCase)
+customer-web/src/pages/customer/RealSupportRequestsPage.jsx và test tương ứng
+admin-panel/src/pages/support-center/{api.ts,CaseDetail.tsx}
+logistics-backend/tests/Feature/{SupportRequestIntakeTest,SupportCenterTest,SupportCancellationTest}.php
+Không thay SePay/COD/GHN/finance service,ma trận quyền hoặc dữ liệu MySQL3310.
+Không push/merge/reset,không package/overlay source hoặc tạo candidate mới.
+Baseline ZIP3442a799... giữ nguyên làm bằng chứng release trước;source hiện tại có
+bản sửa Support Center được yêu cầu ở task này,không khẳng định còn khớp ZIP cũ.

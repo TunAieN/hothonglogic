@@ -26,7 +26,29 @@ Route::get('/', function () {
     return view('welcome');
 });
 
+// Public read-only pricing; web middleware supplies the optional customer session.
+Route::prefix('customer-portal/public-pricing')->middleware('throttle:60,1')->group(function () {
+    Route::get('/', [\App\Http\Controllers\PublicPricingController::class, 'index']);
+    Route::get('estimate', [\App\Http\Controllers\PublicPricingController::class, 'estimate'])->middleware('throttle:30,1');
+    Route::post('estimate', [\App\Http\Controllers\PublicPricingController::class, 'estimate'])->middleware('throttle:30,1');
+    Route::get('domestic/locations/{kind}', [\App\Http\Controllers\PublicPricingController::class, 'domesticLocations']);
+    Route::get('domestic/services', [\App\Http\Controllers\PublicPricingController::class, 'domesticServices']);
+    Route::post('domestic/quote', [\App\Http\Controllers\PublicPricingController::class, 'domesticQuote'])->middleware('throttle:20,1');
+});
+
 Route::prefix('customer-portal')->middleware(['auth:customer', 'customer.session.current', 'throttle:120,1'])->group(function () {
+    Route::prefix('support-cases')->controller(\App\Http\Controllers\SupportCaseController::class)->group(function () {
+        Route::get('/', 'index');
+        Route::get('options', 'options');
+        Route::get('{case}', 'show')->whereNumber('case');
+        Route::get('{case}/attachments/{attachment}', 'download')->whereNumber(['case', 'attachment']);
+        Route::middleware('business.writes')->group(function () {
+            Route::post('/', 'store')->middleware('throttle:10,1,support-case-create:');
+            Route::post('{case}/messages', 'message')->whereNumber('case');
+            Route::post('{case}/attachments', 'upload')->whereNumber('case');
+        });
+    });
+    Route::get('orders/{order}/cancellation-eligibility', [\App\Http\Controllers\SupportCaseController::class, 'eligibility'])->whereNumber('order');
     Route::get('product-metadata', CustomerProductMetadataController::class)->middleware('throttle:20,1');
     Route::get('product-lookups', [CustomerProductLookupController::class, 'index']);
     Route::get('product-lookups/{lookup}', [CustomerProductLookupController::class, 'show'])->whereNumber('lookup');

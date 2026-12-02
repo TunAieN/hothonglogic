@@ -16,6 +16,7 @@ import CartAndDraftsPage from "./CartAndDraftsPage.jsx";
 import TrackingPage from "./TrackingPage.jsx";
 import CustomerPricingPage from "./CustomerPricingPage.jsx";
 import SupportRequestsPage from "./SupportRequestsPage.jsx";
+import RealSupportRequestsPage from './RealSupportRequestsPage.jsx';
 import { DemoPortalProvider, useDemoPortal } from "../../components/customer/DemoPortalContext.jsx";
 import styles from "../../components/customer/CustomerPortal.module.css";
 import { changeCustomerPassword, CustomerAuthError } from "../../api/customerAuth.js";
@@ -161,6 +162,8 @@ function AuthenticatedPortal({ pathname, account, signOut }) {
     content = <RealNotificationsPage onUnreadChange={setUnreadCount} />;
   } else if (pathname === portalRoutes.addresses) {
     content = <AddressesPage />;
+  } else if (pathname === portalRoutes.support) {
+    content = <RealSupportRequestsPage />;
   } else {
     content = <><PageHeader title="Chức năng đang được hoàn thiện" description="Không sử dụng API quản trị hoặc dữ liệu Demo trong phiên thật."/><IntegrationNotice>Module này chưa có API Customer được phân quyền theo customer_id.</IntegrationNotice></>;
   }

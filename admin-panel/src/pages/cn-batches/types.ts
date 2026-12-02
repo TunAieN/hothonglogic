@@ -31,6 +31,9 @@ export type BatchViewModel = {
   driverPhone?: string;
   freightCost?: number;
   handedOverAt?: string;
+  createdBy?: string;
+  handedOverBy?: string;
+  packingConfirmedAt?: string;
   dispatchNote?: string;
   departedAt?: string;
   expectedArrivalAt?: string;
@@ -69,9 +72,11 @@ export type DispatchFields = {
   departed_at: string;
   expected_arrival_at: string;
   dispatch_note?: string;
+  packing_confirmation_reason?: string;
 };
 
 export type BatchDispatchProgress = {
+  packing_confirmation?: { actor_type: "partner" | "internal"; user_id: string; confirmed_at: string; reason?: string | null } | null;
   revision: number;
   completed_through: number;
   last_step: number;
@@ -126,6 +131,7 @@ export type BatchApiRecord = CnBatch & {
   logistics_partner?: { name: string } | null;
   created_by?: string | null;
   partner_confirmed_by?: string | null;
+  partner_confirmed_at?: string | null;
   handed_over_by?: string | null;
 };
 export type BatchUpdateInput = CnBatchUpdateInput;

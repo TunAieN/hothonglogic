@@ -1,0 +1,135 @@
+PHỤ LỤC A — MA TRẬN QUYỀN HIỆN TẠI VÀ DELTA (CHƯA APPLY)
+Mọi quyền bên dưới còn chịu ownership/type/version/state/active-user guards.
+
+Role admin (id=1)
+Hiện tại: all
+Bổ sung: (không)
+Active: 2; IDs=[1, 1803]; tổng user gắn role=2
+Được: Đọc/xử lý mọi loại;assign/approve/cancel/refund/reconcile theo guard nghiệp vụ
+Cấm: Không vượt tách người/version/financial flags;không tự ACK hoặc hoàn tiền ngoài quy trình
+
+Role customer_service (id=2)
+Hiện tại: customers.read, customers.update, orders.read
+Bổ sung: support_cases.read, support_cases.support.read, support_cases.cancel.read, support_cases.cn_warehouse.read, support_cases.vn_warehouse.read, support_cases.refund.read, support_cases.update, support_cases.assign, support_cases.refund.propose
+Active: 2; IDs=[7, 1805]; tổng user gắn role=2
+Được: Đọc mọi loại;update/assign và propose refund trong phạm vi hồ sơ được phép
+Cấm: Không refund.review/approve/execute/reconcile hoặc duyệt hủy đơn
+
+Role accountant (id=3)
+Hiện tại: payment_vouchers.read, payment_vouchers.create, payment_vouchers.update, payment_vouchers.confirm, payments.read, payments.confirm, invoices.read, invoices.create, invoices.update, shipping_rates.read, shipping_rates.update, exchange_rates.read, exchange_rates.update, revenue_report.read
+Bổ sung: support_cases.read, support_cases.support.read, support_cases.refund.read, support_cases.cancel.read, support_cases.cn_warehouse.read, support_cases.vn_warehouse.read, support_cases.update, support_cases.refund.propose, support_cases.refund.review, support_cases.refund.execute
+Active: 1; IDs=[1808]; tổng user gắn role=1
+Được: Đọc mọi loại;update/propose/review/execute refund có chứng từ
+Cấm: Không assign/approve/reconcile hoặc duyệt hủy đơn
+
+Role shipping_staff (id=4)
+Hiện tại: shipping_queue.read, shipping_tasks.read, shipping_tasks.create, shipping_tasks.update, shipping_tasks.complete, export_slips.read, export_slips.create, export_slips.update
+Bổ sung: (không)
+Active: 1; IDs=[1809]; tổng user gắn role=1
+Được: Không được bổ sung quyền Support Center
+Cấm: Các action Support Center không có quyền;giữ hành vi hiện hữu
+
+Role sales_staff (id=1786)
+Hiện tại: customers.read, customers.create, customers.update, orders.read, orders.create, orders.update
+Bổ sung: support_cases.read, support_cases.support.read, support_cases.cancel.read, support_cases.update
+Active: 2; IDs=[1804, 1810]; tổng user gắn role=3
+Được: Đọc/xử lý support,cancel theo quyền loại và update
+Cấm: Không đọc loại kho/refund;không assign/approve/các bước refund
+
+Role china_warehouse_staff (id=1787)
+Hiện tại: cn_packages.read, cn_packages.create, cn_packages.update, cn_packages.inspect, cn_batches.read, cn_batches.create, cn_batches.update, cn_batches.dispatch
+Bổ sung: support_cases.read, support_cases.cn_warehouse.read, support_cases.update
+Active: 1; IDs=[1806]; tổng user gắn role=1
+Được: Đọc/cập nhật hồ sơ kho TQ theo scope
+Cấm: Không đọc loại khác/assign/duyệt hủy/các bước refund
+
+Role vietnam_warehouse_staff (id=1788)
+Hiện tại: vn_warehouse.read, vn_warehouse.receive, vn_warehouse.scan, vn_warehouse.inspect, vn_warehouse.resolve_discrepancy
+Bổ sung: support_cases.read, support_cases.vn_warehouse.read, support_cases.update
+Active: 1; IDs=[1807]; tổng user gắn role=1
+Được: Đọc/cập nhật hồ sơ kho VN theo scope
+Cấm: Không đọc loại khác/assign/duyệt hủy/các bước refund
+
+Role china_warehouse_partner (id=3992)
+Hiện tại: (rỗng)
+Bổ sung: (không)
+Active: 0; IDs=[]; tổng user gắn role=0
+Được: Không được bổ sung quyền Support Center
+Cấm: Các action Support Center không có quyền;giữ hành vi hiện hữu
+
+Role uat_cross_border_20261201 (id=3993)
+Hiện tại: orders.read, orders.update
+Bổ sung: (không)
+Active: 0; IDs=[]; tổng user gắn role=1
+Được: Không được bổ sung quyền Support Center
+Cấm: Các action Support Center không có quyền;giữ hành vi hiện hữu
+
+PHỤ LỤC B — TOÀN BỘ68 KHÁC BIỆT SOURCE RUNTIME SO VỚI CANDIDATE
+admin-panel/src/pages/cn-batches/BatchDetailModal.tsx — local runtime source differs from candidate
+admin-panel/src/pages/cn-batches/BatchWorkspaceParts.tsx — local runtime source differs from candidate
+admin-panel/src/pages/cn-batches/DispatchBatchModal.tsx — local runtime source differs from candidate
+admin-panel/src/pages/cn-batches/EditBatchModal.tsx — local runtime source differs from candidate
+admin-panel/src/pages/cn-batches/PartnerBatchCostPanel.tsx — local runtime source differs from candidate
+admin-panel/src/pages/cn-batches/batch-workspace.css — local runtime source differs from candidate
+admin-panel/src/pages/cn-batches/dispatchProgress.ts — local runtime source differs from candidate
+admin-panel/src/pages/cn-batches/helpers.tsx — local runtime source differs from candidate
+admin-panel/src/pages/cn-batches/index.tsx — local runtime source differs from candidate
+admin-panel/src/pages/cn-batches/types.ts — local runtime source differs from candidate
+admin-panel/src/pages/cn-batches/useBatchWorkspace.ts — local runtime source differs from candidate
+admin-panel/src/pages/payment-vouchers/api.ts — local runtime source differs from candidate
+admin-panel/src/pages/payment-vouchers/payment-vouchers.css — local runtime source differs from candidate
+admin-panel/src/pages/payment-vouchers/show.tsx — local runtime source differs from candidate
+admin-panel/src/pages/payment-vouchers/types.ts — local runtime source differs from candidate
+admin-panel/src/pages/revenue-report/api.ts — local runtime source differs from candidate
+admin-panel/src/pages/revenue-report/index.tsx — local runtime source differs from candidate
+admin-panel/src/pages/revenue-report/revenue-report.css — local runtime source differs from candidate
+admin-panel/src/pages/sepay-reconciliation/api.ts — local runtime source differs from candidate
+admin-panel/src/pages/sepay-reconciliation/index.tsx — local runtime source differs from candidate
+admin-panel/src/pages/shipping-rates/index.tsx — local runtime source differs from candidate
+customer-web/src/pages/customer/RealCustomerFinancePages.jsx — local runtime source differs from candidate
+customer-web/src/pages/customer/RealCustomerFinancePages.test.jsx — local runtime source differs from candidate
+logistics-backend/app/GraphQL/Resolvers/CnBatchResolver.php — local runtime source differs from candidate
+logistics-backend/app/GraphQL/Resolvers/PaymentVoucherResolver.php — local runtime source differs from candidate
+logistics-backend/app/GraphQL/Resolvers/RevenueReportResolver.php — local runtime source differs from candidate
+logistics-backend/app/GraphQL/Resolvers/SepayReconciliationResolver.php — local runtime source differs from candidate
+logistics-backend/app/Http/Controllers/PartnerBatchCostController.php — local runtime source differs from candidate
+logistics-backend/app/Http/Controllers/PartnerTransportController.php — local runtime source differs from candidate
+logistics-backend/app/Models/ShippingRate.php — local runtime source differs from candidate
+logistics-backend/app/Services/Payments/CustomerFinanceService.php — local runtime source differs from candidate
+logistics-backend/app/Services/Payments/PaymentVoucherService.php — local runtime source differs from candidate
+logistics-backend/app/Services/Payments/SepayWebhookService.php — local runtime source differs from candidate
+logistics-backend/app/Services/Reports/RevenueReportService.php — local runtime source differs from candidate
+logistics-backend/app/Services/Shipping/ShippingRateService.php — local runtime source differs from candidate
+logistics-backend/app/Services/Warehouses/China/CrossBorderBatch.php — local runtime source differs from candidate
+logistics-backend/app/Services/Warehouses/China/DispatchProgress.php — local runtime source differs from candidate
+logistics-backend/graphql/chinaWarehouse.graphql — local runtime source differs from candidate
+logistics-backend/graphql/payments.graphql — local runtime source differs from candidate
+logistics-backend/graphql/reports.graphql — local runtime source differs from candidate
+logistics-backend/graphql/schema.graphql — local runtime source differs from candidate
+logistics-backend/graphql/sepayReconciliation.graphql — local runtime source differs from candidate
+logistics-backend/routes/api.php — local runtime source differs from candidate
+logistics-backend/app/Http/Controllers/ShippingRateWorkspaceController.php — local runtime source absent from candidate
+logistics-backend/app/Services/Reports/CashCollectionReporting.php — local runtime source absent from candidate
+logistics-backend/app/Services/Reports/FinancialReconciliationReporting.php — local runtime source absent from candidate
+logistics-backend/app/Services/Reports/FinancialReportScope.php — local runtime source absent from candidate
+logistics-backend/app/Services/Reports/FinancialReportService.php — local runtime source absent from candidate
+logistics-backend/app/Services/Reports/FreightContributionReporting.php — local runtime source absent from candidate
+logistics-backend/app/Services/Reports/ReceivablesReporting.php — local runtime source absent from candidate
+logistics-backend/app/Services/Reports/SalesReporting.php — local runtime source absent from candidate
+logistics-backend/app/Services/Shipping/RateMutationSafety.php — local runtime source absent from candidate
+admin-panel/src/pages/cn-batches/batch-detail.css — local runtime source absent from candidate
+admin-panel/src/pages/cn-batches/BatchDetailParts.tsx — local runtime source absent from candidate
+admin-panel/src/pages/cn-batches/dispatch-wizard.css — local runtime source absent from candidate
+admin-panel/src/pages/cn-batches/DispatchWizardParts.tsx — local runtime source absent from candidate
+admin-panel/src/pages/revenue-report/presentation.ts — local runtime source absent from candidate
+admin-panel/src/pages/revenue-report/ReportCharts.tsx — local runtime source absent from candidate
+admin-panel/src/pages/revenue-report/ReportDrawers.tsx — local runtime source absent from candidate
+admin-panel/src/pages/revenue-report/ReportFilters.tsx — local runtime source absent from candidate
+admin-panel/src/pages/revenue-report/ReportTables.tsx — local runtime source absent from candidate
+admin-panel/src/pages/revenue-report/xlsx.ts — local runtime source absent from candidate
+admin-panel/src/pages/sepay-reconciliation/EventDrawer.tsx — local runtime source absent from candidate
+admin-panel/src/pages/sepay-reconciliation/presentation.ts — local runtime source absent from candidate
+admin-panel/src/pages/sepay-reconciliation/sepay-reconciliation.css — local runtime source absent from candidate
+admin-panel/src/pages/shipping-rates/RateEditor.tsx — local runtime source absent from candidate
+admin-panel/src/pages/shipping-rates/shipping-rates.css — local runtime source absent from candidate
+admin-panel/src/pages/shipping-rates/workspace-api.ts — local runtime source absent from candidate

@@ -504,7 +504,10 @@ class CustomerPurchasePortalTest extends TestCase
         $handedOver = $resolver->dispatch(null, ['id' => $fastBatch->id, 'input' => ['progress_revision' => 3]]);
         $this->assertSame('exporting', $handedOver->status);
         $this->assertSame($admin->id, $handedOver->handed_over_by);
-        $this->assertSame($admin->id, $handedOver->partner_confirmed_by);
+        $this->assertNull($handedOver->partner_confirmed_by);
+        $this->assertNull($handedOver->partner_confirmed_at);
+        $this->assertSame('internal', $handedOver->dispatch_snapshot['packing_confirmation']['actor_type']);
+        $this->assertSame((string) $admin->id, $handedOver->dispatch_snapshot['packing_confirmation']['user_id']);
         $this->assertNotNull($fast[0]->fresh()->service_locked_at);
         $this->assertSame('fast', $handedOver->dispatch_snapshot['packages'][0]['cross_border_service']['code']);
 
@@ -768,6 +771,151 @@ class CustomerPurchasePortalTest extends TestCase
         $this->expectException(CnPackageInputException::class);
         $this->expectExceptionMessage('Số cân tính giá vốn');
         $estimate('normal', '0.000');
+    }
+
+    public function test_managed_freight_is_rejected_on_graphql_and_partner_api_and_history_is_preserved(): void
+    {
+        config(['cross_border.enabled' => true, 'cross_border.partner_cost_enabled' => true]);
+        $payload = $this->payload();
+        $catalog = $this->crossBorderCatalog((int) $payload['vn_warehouse_id']);
+        $admin = $this->crossBorderStaff(['all']);
+        $this->actingAs($admin, 'api');
+        $packages = $this->crossBorderPackages($payload, $catalog, 'normal', $admin);
+        $batch = $this->prepareRatedBatch($catalog, 'normal', $packages, 20);
+        $batch->refresh();
+        $batch->freight_cost = 77.25;
+        $historical = $batch->dispatch_progress;
+        $historical['fields']['freight_cost'] = 88.5;
+        $batch->dispatch_progress = $historical;
+        $batch->save();
+        $resolver = app(CnBatchResolver::class);
+        $input = ['expected_revision' => 3, 'review_version' => $historical['review_version'], 'step' => 3,
+            'complete' => true, 'reviewed_package_ids' => $historical['reviewed_package_ids'],
+            'review_checks' => $historical['review_checks'], 'fields' => $historical['fields']];
+        foreach ([0, 123.45] as $amount) {
+            foreach (['progress', 'update', 'dispatch'] as $operation) {
+                try {
+                    match ($operation) {
+                        'progress' => $resolver->saveDispatchProgress(null, ['id' => $batch->id, 'input' => [...$input, 'fields' => [...$input['fields'], 'freight_cost' => $amount]]]),
+                        'update' => $resolver->update(null, ['id' => $batch->id, 'input' => ['freight_cost' => $amount]]),
+                        'dispatch' => $resolver->dispatch(null, ['id' => $batch->id, 'input' => ['progress_revision' => 3, 'freight_cost' => $amount]]),
+                    };
+                    $this->fail('Manual freight accepted');
+                } catch (CnPackageInputException $exception) {
+                    $this->assertStringContainsString('không được nhập', $exception->getMessage());
+                }
+                $this->assertSame(77.25, $batch->fresh()->freight_cost);
+                $this->assertSame($historical, $batch->fresh()->dispatch_progress);
+            }
+        }
+        $this->postJson('/graphql', ['query' => 'mutation ($id: ID!, $input: UpdateCnBatchInput!) { updateCnBatch(id: $id, input: $input) { id } }',
+            'variables' => ['id' => (string) $batch->id, 'input' => ['freight_cost' => 100]]])->assertJsonStructure(['errors'])
+            ->assertJsonPath('errors.0.extensions.code', 'CN_PACKAGE_INVALID_INPUT');
+        $this->postJson('/graphql', ['query' => 'query ($id: ID!) { cnBatchDispatchReview(id: $id) { progress { packing_confirmation { actor_type user_id reason confirmed_at } fields { packing_confirmation_reason } } } }',
+            'variables' => ['id' => (string) $batch->id]])->assertOk()->assertJsonMissingPath('errors')
+            ->assertJsonPath('data.cnBatchDispatchReview.progress.packing_confirmation.actor_type', 'internal');
+        unset($input['fields']['freight_cost']);
+        $saved = $resolver->saveDispatchProgress(null, ['id' => $batch->id, 'input' => $input]);
+        $this->assertSame(88.5, $saved['fields']['freight_cost']);
+        $this->partnerCard($catalog, 'normal', [22000, 20000, 18000], 'active');
+        $resolver->dispatch(null, ['id' => $batch->id, 'input' => ['progress_revision' => 4]]);
+        $this->assertSame(77.25, $batch->fresh()->freight_cost);
+        $this->assertSame('110000.00', $batch->partnerCost()->sole()->estimated_total);
+        $partner = $this->crossBorderStaff(['cn_batches.read', 'cn_batches.update', 'cn_batches.dispatch'], true);
+        DB::table('partner_user_warehouses')->insert(['user_id' => $partner->id, 'partner_id' => $catalog['partner'], 'cn_warehouse_id' => $catalog['cn']]);
+        $this->actingAs($partner, 'api');
+        $this->putJson("/api/partner-transport/batches/{$batch->id}/progress", [...$input, 'fields' => [...$input['fields'], 'freight_cost' => 1]])->assertUnprocessable();
+        $this->postJson("/api/partner-transport/batches/{$batch->id}/dispatch", ['progress_revision' => 4, 'freight_cost' => 1])->assertUnprocessable();
+        $this->actingAs($admin, 'api');
+        $legacy = CnBatch::query()->create(['batch_code' => 'LEGACY-'.Str::random(10), 'warehouse_id' => $catalog['cn'], 'status' => 'pending', 'freight_cost' => 56.75]);
+        $resolver->update(null, ['id' => $legacy->id, 'input' => ['note' => 'Legacy retained']]);
+        $this->assertSame(56.75, $legacy->fresh()->freight_cost);
+        $resolver->update(null, ['id' => $legacy->id, 'input' => ['freight_cost' => 60]]);
+        $this->assertSame(60.0, $legacy->fresh()->freight_cost);
+    }
+
+    public function test_ordinary_packing_needs_no_reason_and_records_scoped_actor_with_audit(): void
+    {
+        config(['cross_border.enabled' => true]);
+        $payload = $this->payload();
+        $catalog = $this->crossBorderCatalog((int) $payload['vn_warehouse_id']);
+        $admin = $this->crossBorderStaff(['all']);
+        $this->actingAs($admin, 'api');
+        $packages = $this->crossBorderPackages($payload, $catalog, 'normal', $admin);
+        $batch = $this->prepareRatedBatch($catalog, 'normal', $packages, 20);
+        $resolver = app(CnBatchResolver::class);
+        $progress = $batch->fresh()->dispatch_progress;
+        $this->assertSame('internal', $progress['packing_confirmation']['actor_type']);
+        $this->assertNull($progress['packing_confirmation']['reason']);
+        $this->assertNull($batch->fresh()->partner_confirmed_by);
+        $input = ['expected_revision' => 3, 'review_version' => $progress['review_version'], 'step' => 2, 'complete' => true,
+            'reviewed_package_ids' => $progress['reviewed_package_ids'], 'review_checks' => $progress['review_checks'], 'fields' => $progress['fields']];
+        unset($input['fields']['packing_confirmation_reason']);
+        $reader = $this->crossBorderStaff(['cn_batches.read']);
+        $this->actingAs($reader, 'api');
+        try {
+            $resolver->saveDispatchProgress(null, ['id' => $batch->id, 'input' => $input]);
+            $this->fail('Read-only user confirmed packing');
+        } catch (CnPackageInputException $exception) {
+            $this->assertSame(403, $exception->status);
+        }
+        $this->assertSame($progress, $batch->fresh()->dispatch_progress);
+        $this->actingAs($admin, 'api');
+        $saved = $resolver->saveDispatchProgress(null, ['id' => $batch->id, 'input' => $input]);
+        $this->assertNull($saved['packing_confirmation']['reason']);
+        $this->assertSame((string) $admin->id, $saved['packing_confirmation']['user_id']);
+        $input['expected_revision'] = 4;
+        $partner = $this->crossBorderStaff(['cn_batches.read', 'cn_batches.update', 'cn_batches.dispatch'], true);
+        DB::table('partner_user_warehouses')->insert(['user_id' => $partner->id, 'partner_id' => $catalog['partner'], 'cn_warehouse_id' => $catalog['cn']]);
+        $response = $this->actingAs($partner, 'api')->putJson("/api/partner-transport/batches/{$batch->id}/progress", $input);
+        $this->assertSame(200, $response->status(), $response->getContent());
+        $response->assertJsonPath('packing_confirmation.actor_type', 'partner')
+            ->assertJsonPath('packing_confirmation.user_id', (string) $partner->id);
+        $this->assertSame($partner->id, $batch->fresh()->partner_confirmed_by);
+        $this->assertNotNull($batch->fresh()->partner_confirmed_at);
+        $audit = DB::table('audit_logs')->where('entity_id', $batch->id)->where('action', 'cn_batch_dispatch_progress_saved')->latest('id')->first();
+        $this->assertSame('partner', json_decode($audit->after_data, true)['packing_confirmation']['actor_type']);
+        $input['expected_revision'] = 5;
+        $input['complete'] = false;
+        $input['fields']['actual_batch_weight'] = 6;
+        $this->putJson("/api/partner-transport/batches/{$batch->id}/progress", $input)->assertOk()->assertJsonPath('completed_through', 1);
+        $this->assertNull($batch->fresh()->partner_confirmed_at);
+        $this->assertArrayNotHasKey('packing_confirmation', $batch->fresh()->dispatch_progress);
+    }
+
+    public function test_cost_confirmation_requires_financial_permission_and_handover_and_ambiguous_cards_fail(): void
+    {
+        config(['cross_border.enabled' => true, 'cross_border.partner_cost_enabled' => true]);
+        $payload = $this->payload();
+        $catalog = $this->crossBorderCatalog((int) $payload['vn_warehouse_id']);
+        $admin = $this->crossBorderStaff(['all']);
+        $this->actingAs($admin, 'api');
+        $packages = $this->crossBorderPackages($payload, $catalog, 'normal', $admin);
+        $batch = $this->prepareRatedBatch($catalog, 'normal', $packages, 20);
+        $card = $this->partnerCard($catalog, 'normal', [22000, 20000, 18000], 'active');
+        $extra = $this->partnerCard($catalog, 'normal', [22000, 20000, 18000], 'active');
+        try {
+            app(CnBatchResolver::class)->dispatch(null, ['id' => $batch->id, 'input' => ['progress_revision' => 3]]);
+            $this->fail('Ambiguous rate cards accepted');
+        } catch (CnPackageInputException $exception) {
+            $this->assertStringContainsString('đúng một bảng giá vốn', $exception->getMessage());
+        }
+        $this->assertFalse($batch->partnerCost()->exists());
+        $this->assertNull($packages[0]->fresh()->service_locked_at);
+        DB::table('partner_rate_cards')->where('id', $extra)->update(['status' => 'draft']);
+        app(CnBatchResolver::class)->dispatch(null, ['id' => $batch->id, 'input' => ['progress_revision' => 3]]);
+        $this->assertSame($card, $batch->partnerCost()->sole()->rate_card_id);
+        $reader = $this->crossBorderStaff(['cn_batches.read', 'payments.read']);
+        $path = "/api/cn-batches/{$batch->id}/partner-cost";
+        $this->actingAs($reader, 'api')->getJson($path)->assertOk()->assertJsonPath('can_confirm', false);
+        $this->postJson("$path/confirm", ['freight' => '110000', 'surcharge' => '0'])->assertForbidden();
+        $this->actingAs($admin, 'api');
+        config(['business.financial_writes_enabled' => false]);
+        $this->getJson($path)->assertOk()->assertJsonPath('can_confirm', false);
+        config(['business.financial_writes_enabled' => true]);
+        $batch->fresh()->update(['handed_over_at' => null]);
+        $this->getJson($path)->assertOk()->assertJsonPath('can_confirm', false);
+        $this->postJson("$path/confirm", ['freight' => '110000', 'surcharge' => '0'])->assertConflict();
     }
 
     private function legacyRate(): void
