@@ -16,6 +16,10 @@
         return false;
     });
 
+    // Customer requests are extracted and diagnosed by the background worker.
+    // Keep passive currentProduct storage exclusive to the Staff workflow.
+    if (globalThis.VietTrungContentBuild) return;
+
     chrome.storage.local.get(['autoExtract'], (result) => {
         if (result.autoExtract !== false) {
             void scraper.extractProductInfoAsync().then((productData) => {

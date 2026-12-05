@@ -115,6 +115,24 @@ export const VietnamWarehousePage = () => {
   };
 
   useEffect(() => { void loadOverview().catch((error) => message.error(getErrorMessage(error))); }, []);
+  useEffect(() => {
+    let active = true;
+    const params = new URLSearchParams(location.search);
+    const sourcePackage = params.get('package'), sourceBatch = params.get('batch');
+    if (sourcePackage && /^\d+$/.test(sourcePackage)) {
+      void fetchVietnamWarehousePackage(sourcePackage).then(item => {
+        if (!active) return;
+        if (!item.receivedAt && item.errorResolutionStatus !== 'resolved' && ((item.errorType && item.errorType !== 'none') || item.requiresItemInspection || item.exceptionReason)) setErrorDetail(item);
+        else setStoredDetail(item);
+      }).catch(error => { if (active) message.error(getErrorMessage(error)); });
+    } else if (sourceBatch) {
+      void fetchVietnamWarehouseReceipt(sourceBatch).then(payload => {
+        if (!active) return;
+        applyReceipt(payload); setReceiveOpen(true);
+      }).catch(error => { if (active) message.error(getErrorMessage(error)); });
+    }
+    return () => { active = false; };
+  }, []);
 
   const handleTabChange = (key: string) => {
     setActiveTab(key);

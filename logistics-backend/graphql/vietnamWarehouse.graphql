@@ -118,6 +118,12 @@ type VnPackageItem {
   variant_snapshot: String
   expected_quantity: Int!
   received_quantity: Int!
+  damaged_quantity: Int
+  missing_quantity: Int!
+  good_quantity: Int
+  discrepancy_type: String
+  received_sku: String
+  received_variant: String
   condition_status: String!
   note: String
   order_item: OrderItem @belongsTo(relation: "orderItem")
@@ -206,6 +212,10 @@ input VietnamWarehousePackageFilterInput {
 input VietnamPackageItemInspectionInput {
     order_item_id: ID!
     received_quantity: Int!
+    damaged_quantity: Int
+    discrepancy_type: String
+    received_sku: String
+    received_variant: String
     condition_status: String!
     note: String
 }

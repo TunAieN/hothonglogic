@@ -142,30 +142,41 @@ function enrichFromStructuredData(productData) {
     }
 }
 
-function waitForStableProduct(timeoutMs = 8000) {
-    return new Promise((resolve) => {
+function waitForStableProduct(timeoutMs = 16000, options = {}) {
+    return new Promise((resolve, reject) => {
         const started = Date.now();
-        let stableTimer;
-        const ready = () => Boolean(document.querySelector('h1, [class*="mainTitle"], [class*="ItemTitle"], meta[property="og:title"]'));
-        const finish = () => {
-            clearTimeout(stableTimer);
-            clearTimeout(timeoutTimer);
-            observer.disconnect();
-            resolve();
-        };
-        const schedule = () => {
-            clearTimeout(stableTimer);
-            if (ready()) stableTimer = setTimeout(finish, Math.max(900, 1800 - (Date.now() - started)));
-            if (Date.now() - started >= timeoutMs) finish();
-        };
-        const observer = new MutationObserver(schedule);
-        const timeoutTimer = setTimeout(finish, timeoutMs);
-        observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true });
-        schedule();
+        let last = ''; let stableSince = started; let changes = 0;
+        const visibilitySamples = new Set();
+        const timer = setInterval(() => {
+            try {
+                visibilitySamples.add(document.visibilityState);
+                if (options.requireVisible && document.visibilityState !== 'visible') throw new Error('CURRENT_TAB_BECAME_HIDDEN');
+                if (options.expectedUrl) {
+                    const identity = (url) => url.pathname.match(/offer\/(\d+)/)?.[1] || url.searchParams.get('offerId') || url.searchParams.get('id');
+                    const expected = new URL(options.expectedUrl); const current = new URL(window.location.href);
+                    if (expected.hostname !== current.hostname || identity(expected) !== identity(current)) throw new Error('CURRENT_TAB_PRODUCT_CHANGED');
+                    const expectedSku = expected.searchParams.get('eSkuId') || expected.searchParams.get('skuId') || expected.searchParams.get('hotSaleSkuId');
+                    if (expectedSku && expectedSku !== (current.searchParams.get('eSkuId') || current.searchParams.get('skuId') || current.searchParams.get('hotSaleSkuId'))) throw new Error('CURRENT_TAB_SELECTED_SKU_CHANGED');
+                }
+                const data = extractProductInfo({ ...options, lightweight: true });
+                const signature = JSON.stringify([data.title, data.main_image, data.images, data.price_cny, data.skus, data.attribute_groups, data.quantity_price_tiers, data.sku_extraction_complete, ...(data.platform === '1688' ? [data.detail_images] : [])]);
+                if (signature !== last) { last = signature; stableSince = Date.now(); changes++; }
+                const stable = data.extraction_status === 'success' && Date.now() - stableSince >= 1500;
+                if (stable || Date.now() - started >= timeoutMs) {
+                    clearInterval(timer); resolve({ elapsed_ms: Date.now() - started, limit_ms: timeoutMs, settled: stable,
+                        reason: stable ? 'product_data_stable' : 'data_wait_timeout_not_proof_of_absence', fingerprint_changes: changes, visibility_samples: [...visibilitySamples] });
+                }
+            } catch (error) { clearInterval(timer); reject(error); }
+        }, 500);
     });
 }
 // Function to extract product information
-function extractProductInfo() {
+function extractProductInfo(options = {}) {
+    if (/(^|\.)1688\.com$/.test(window.location.hostname)) {
+        const productUrl = options.productUrl || window.location.href;
+        const raw = globalThis.VietTrungSkuExtractor.extract1688(document, productUrl, options.pageStates || [], options);
+        return globalThis.VietTrungProductContract.normalizeProduct(raw, { url: productUrl, source: raw.extraction_source });
+    }
     const productData = {
         url: window.location.href,
         selected_sku_id: new URL(window.location.href).searchParams.get('skuId'),
@@ -427,9 +438,11 @@ function extractProductInfo() {
     return contract ? contract.normalizeProduct(productData, { url: window.location.href, source: 'extension_dom' }) : productData;
 }
 
-async function extractProductInfoAsync() {
-    await waitForStableProduct();
-    return extractProductInfo();
+async function extractProductInfoAsync(options = {}) {
+    const wait = await waitForStableProduct(16000, options);
+    const data = extractProductInfo(options);
+    if (data.diagnostics) data.diagnostics.wait = wait;
+    return data;
 }
 
 globalThis.HothonglogicProductScraper = Object.freeze({ extractProductInfo, extractProductInfoAsync });

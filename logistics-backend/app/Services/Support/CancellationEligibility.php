@@ -3,11 +3,14 @@
 namespace App\Services\Support;
 
 use App\Models\CaseAttachment;
+use App\Models\CaseResolution;
 use App\Models\CustomerBalanceLedger;
 use App\Models\Order;
 use App\Models\RefundRequest;
 use App\Models\SupportCase;
 use App\Services\Payments\CustomerLedgerService;
+use Illuminate\Support\Facades\Schema;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class CancellationEligibility
 {
@@ -25,6 +28,11 @@ class CancellationEligibility
             return ['can_request' => true, 'can_cancel' => false, 'reason' => 'Đã nhận hàng tại kho: cần xác minh phí trả hàng, phí vận chuyển và trách nhiệm trước khi quyết định.'];
         }
         $purchased = $order->taobaoPurchaseOrders()->exists() || ! in_array($status, ['pending', 'awaiting_deposit', 'deposited'], true);
+        if ($purchased && $order->taobaoPurchaseOrders()->exists() && Schema::hasTable('case_resolutions')) {
+            $shopAccepted = CaseResolution::whereHas('supportCase', fn ($q) => $q->where('order_id', $order->id)->where('type', 'cancel')->where('customer_id', $order->customer_id)->whereNotIn('status', ['closed', 'rejected']))
+                ->where('plan', 'cancel')->where('root_cause', 'shop_cancel_accepted')->whereNotNull('approved_by')->exists();
+            $purchased = ! $shopAccepted;
+        }
         $financeCleared = true;
         foreach ($order->paymentVouchers()->with('transactions')->get() as $voucher) {
             // Direct cancellation only settles deposit obligations. Other financial
@@ -49,9 +57,18 @@ class CancellationEligibility
                     $source = SupportCase::find($refund->support_case_id);
                     $basis = CaseAttachment::find($refund->basis_attachment_id);
                     $receipt = CaseAttachment::find($refund->receipt_attachment_id);
+                    $validReceipt = $receipt && $receipt->support_case_id === $source?->id && $receipt->internal;
+                    if ($refund->settlement_method === 'wallet' && $source) {
+                        try {
+                            app(CaseRefundService::class)->verifyCredit($source, $refund);
+                            $validReceipt = ! $refund->reversal_requested_by && ! $refund->reversal_ledger_id;
+                        } catch (HttpException $e) {
+                            $validReceipt = false;
+                        }
+                    }
                     if ($refund->status !== 'reconciled' || ! $source || $source->customer_id !== $order->customer_id
                         || $source->order_id !== $order->id || ! $basis || $basis->support_case_id !== $source->id
-                        || ! $receipt || $receipt->support_case_id !== $source->id || ! $receipt->internal
+                        || ! $validReceipt
                         || ! $refund->reviewed_by || ! $refund->approved_by || ! $refund->executed_by || ! $refund->reconciled_by
                         || $refund->proposed_by === $refund->approved_by || $refund->approved_by === $refund->executed_by
                         || $refund->executed_by === $refund->reconciled_by || ! $refund->executed_at || ! $refund->payment_reference
@@ -63,8 +80,14 @@ class CancellationEligibility
                         $covered += $refund->amount_vnd + $refund->deduction_vnd;
                     }
                 }
-                if (! in_array($transaction->payment_method, ['bank_transfer', 'cash', 'sepay'], true)
-                    || CustomerBalanceLedger::where('transaction_id', $transaction->id)->exists()) {
+                $walletDebit = CustomerBalanceLedger::where('transaction_id', $transaction->id)->where('type', 'debit')->first();
+                $walletSource = $transaction->payment_method === 'customer_balance' && $walletDebit
+                    && (int) $walletDebit->customer_id === (int) $order->customer_id
+                    && (int) $walletDebit->payment_voucher_id === $voucher->id
+                    && (int) $walletDebit->amount === (int) $transaction->amount
+                    && $refunds->every(fn ($r) => $r->source_type === 'wallet' && $r->source_ledger_id === $walletDebit->id);
+                if (! $walletSource && (! in_array($transaction->payment_method, ['bank_transfer', 'cash', 'sepay'], true)
+                    || CustomerBalanceLedger::where('transaction_id', $transaction->id)->exists())) {
                     $financeCleared = false;
                 }
                 if ($covered !== app(CustomerLedgerService::class)->vnd($transaction->amount)) {

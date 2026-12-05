@@ -14,6 +14,24 @@ final class TaobaoPurchaseOrderService
 {
     public function __construct(private readonly TaobaoPurchaseAllocationPolicy $allocationPolicy) {}
 
+    public function cancelForSupport(Order $order, \App\Models\CaseResolution $resolution, \App\Models\User $user): void
+    {
+        BusinessWriteGuard::assertFinancialEnabled(__METHOD__);
+        app(\App\Services\Auth\PermissionService::class)->authorize($user, 'orders.update');
+        abort_unless($resolution->approved_by && $resolution->plan === 'cancel' && $resolution->root_cause === 'shop_cancel_accepted', 422, 'Cần xác nhận shop đồng ý hủy và phương án được duyệt.');
+        abort_if($order->orderTrackings()->exists() || $order->cnPackages()->exists(), 422, 'Đã có vận đơn hoặc nhập kho; cần quy trình trả hàng.');
+        foreach ($order->taobaoPurchaseOrders()->orderBy('id')->lockForUpdate()->get() as $purchase) {
+            abort_if($purchase->trackings()->exists(), 422, 'Đơn mua đã liên kết vận đơn.');
+            if ($purchase->status === 'cancelled') {
+                continue;
+            }
+            abort_unless(in_array($purchase->status, ['draft', 'confirmed'], true), 422, 'Trạng thái đơn mua cần xác minh riêng.');
+            $before = $purchase->toArray();
+            $purchase->update(['status' => 'cancelled', 'updated_by' => $user->id]);
+            $this->audit($user->id, 'taobao_purchase_support_cancelled', $purchase, $before);
+        }
+    }
+
     public function progress(int $orderId): array
     {
         $order = Order::query()->with(['items', 'taobaoPurchaseOrders.items.orderItem', 'taobaoPurchaseOrders.trackings'])->findOrFail($orderId);

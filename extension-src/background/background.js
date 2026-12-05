@@ -90,7 +90,7 @@ chrome.runtime.onMessageExternal.addListener((request, sender, sendResponse) => 
             let response;
             try { response = await chrome.tabs.sendMessage(tab.id, { action: MESSAGE_TYPES.EXTRACT_PRODUCT }); }
             catch {
-                await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["shared/sku-extractor.js", "shared/product-contract.js", "content/scraper.js", "content/content.js"] });
+                await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["shared/1688-rendered-price.js", "shared/sku-extractor.js", "shared/product-contract.js", "content/scraper.js", "content/content.js"] });
                 response = await chrome.tabs.sendMessage(tab.id, { action: MESSAGE_TYPES.EXTRACT_PRODUCT });
             }
             sendResponse(response?.success ? { ok: true, product: response.data } : { ok: false, error: { code: "EXTRACTION_FAILED" }, tab_id: tab.id });

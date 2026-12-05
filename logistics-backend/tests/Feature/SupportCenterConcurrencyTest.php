@@ -39,6 +39,7 @@ class SupportCenterConcurrencyTest extends TestCase
             $app->loadEnvironmentFrom('.env.testing');
             $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
             App\Support\DatabaseSafetyGuard::assertSafeTestDatabase('mysql', config('database.connections.mysql.database'), config('database.test_database_name'), config('database.connections.mysql.host'), config('database.connections.mysql.port'), config('database.test_database_host'), config('database.test_database_port'), config('database.connections.mysql.username'), config('database.test_database_username'));
+            config(['business.writes_enabled' => true, 'business.financial_writes_enabled' => true]);
             file_put_contents($argv[4], 'ready');
             try {
                 app(App\Services\Support\CaseRefundService::class)->propose(App\Models\SupportCase::findOrFail($argv[1]), ['payment_transaction_id' => (int) $argv[2], 'amount_vnd' => 60000, 'reason' => 'QA concurrent refund budget test', 'idempotency_key' => (string) Illuminate\Support\Str::uuid()], App\Models\User::findOrFail($argv[3]));

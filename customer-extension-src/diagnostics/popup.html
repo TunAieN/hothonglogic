@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><title>Chẩn đoán sản phẩm</title><link rel="stylesheet" href="popup.css"></head>
+<body><h1>Chẩn đoán sản phẩm 1688</h1><p id="build"></p>
+<p>Chạy trong phiên Chrome đã đăng nhập 1688. Không tự đăng nhập hay vượt xác minh. Kết quả được lưu cục bộ, không tự gửi đi.</p>
+<p>Mở nguồn và kiểm tra nội dung trước khi chạy: <a href="https://detail.1688.com/offer/1098078728971.html?offerId=1098078728971" target="_blank" rel="noreferrer">Offer B / 1098078728971</a> · <a href="https://detail.1688.com/offer/1047564809125.html?offerId=1047564809125&amp;eSkuId=6073986641828" target="_blank" rel="noreferrer">Offer C / SKU 6073986641828</a> · <a href="https://detail.1688.com/offer/897027558956.html?offerId=897027558956&amp;hotSaleSkuId=5917038854725" target="_blank" rel="noreferrer">Offer A / hotSaleSkuId 5917038854725</a>.</p>
+<p id="active-tab"></p><p id="summary" role="status"></p>
+<button id="run" disabled>Kiểm tra sản phẩm trên tab hiện tại</button>
+<button id="export" disabled>Xuất kết quả cuối JSON</button>
+<button id="export-partial" hidden>Xuất tạm — còn lượt chưa hoàn tất</button>
+<p>“Hoàn tất lượt kiểm tra” không có nghĩa đã lấy đủ sản phẩm. Nếu tab bị hidden hoặc hết thời gian chờ dữ liệu, kết quả ghi rõ giới hạn đó.</p>
+<p id="notice" role="status"></p><div id="records"></div>
+<details><summary>Cách dùng</summary><ol><li>Reload Extension hiện có trong chrome://extensions.</li><li>Tải lại tab localhost:5173 và các tab 1688.</li><li>Mở từng offer kèm eSkuId/hotSaleSkuId nếu có, giữ tab đang hiển thị rồi bấm Kiểm tra sản phẩm trên tab hiện tại. Chờ hoàn tất trước khi chuyển sang offer khác.</li><li>Chờ cả ba lượt kết thúc, bấm Xuất kết quả cuối JSON và gửi file trong chat để tiếp tục sửa theo dữ liệu thực tế.</li></ol></details>
+<script src="popup.js" type="module"></script></body></html>

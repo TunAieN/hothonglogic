@@ -1064,6 +1064,45 @@ class CustomerPurchasePortalTest extends TestCase
         return $package;
     }
 
+    public function test_platform_filter_combines_full_dataset_filters_and_preserves_customer_ownership(): void
+    {
+        $this->assertApprovedMysqlTestConnection();
+        $owner = $this->authenticate('platform-filter');
+        $ids = [];
+        foreach ([['1688'], ['1688'], ['Taobao'], ['Tmall'], ['Tmall', '1688']] as $index => $platforms) {
+            $payload = $this->payload();
+            $template = $payload['items'][0];
+            $payload['items'] = [];
+            foreach ($platforms as $offset => $platform) {
+                $number = 9000 + $index * 10 + $offset;
+                $payload['items'][] = [...$template, 'local_item_id' => 'qa-'.Str::uuid(), 'platform' => $platform,
+                    'title' => 'Needle QA product',
+                    'product_url' => $platform === '1688' ? "https://detail.1688.com/offer/{$number}.html"
+                        : 'https://detail.'.strtolower($platform).".com/item.htm?id={$number}"];
+            }
+            $ids[] = $this->postJson('/customer-portal/purchase-requests', $payload)->assertCreated()->json('order.id');
+        }
+        Order::query()->whereKey($ids[0])->update(['status' => 'purchasing', 'created_at' => '2026-12-01 10:00:00']);
+        $this->getJson('/customer-portal/orders?platform=1688&per_page=1&page=1')->assertOk()
+            ->assertJsonCount(1, 'orders')->assertJsonPath('pagination.total', 3)
+            ->assertJsonPath('statistics.total', 5)->assertJsonPath('platform_counts.1688', 3)
+            ->assertJsonPath('platform_counts.tmall', 2)->assertJsonPath('platform_counts.mixed', 1);
+        $this->getJson('/customer-portal/orders?platform=1688&per_page=1&page=3')->assertOk()->assertJsonCount(1, 'orders');
+        $this->getJson('/customer-portal/orders?platform=mixed')->assertOk()
+            ->assertJsonCount(1, 'orders')->assertJsonPath('orders.0.id', $ids[4])
+            ->assertJsonPath('orders.0.items.0.platform', 'tmall')->assertJsonPath('orders.0.items.1.platform', '1688');
+        $this->getJson('/customer-portal/orders?platform=1688&status=purchasing&search=Needle&created_from=2026-12-01&created_to=2026-12-01')->assertOk()
+            ->assertJsonCount(1, 'orders')->assertJsonPath('orders.0.id', $ids[0])->assertJsonPath('pagination.total', 1);
+        $this->getJson('/customer-portal/orders?platform=1688&search=offer%2F9000.html')->assertOk()->assertJsonPath('pagination.total', 1);
+        $this->getJson('/customer-portal/orders?platform=invalid')->assertUnprocessable();
+        auth('customer')->logout();
+        $other = $this->authenticate('platform-other');
+        $this->assertNotSame($owner->customer_id, $other->customer_id);
+        $this->getJson('/customer-portal/orders?platform=1688')->assertOk()->assertJsonCount(0, 'orders')
+            ->assertJsonPath('platform_counts.1688', 0)->assertJsonPath('platform_counts.mixed', 0);
+        $this->getJson('/customer-portal/orders/'.$ids[4])->assertNotFound();
+    }
+
     private function payload(): array
     {
         $warehouse = VnWarehouse::query()->create(['code' => 'QA-'.Str::upper(Str::random(8)), 'name' => 'Kho nhận QA', 'address' => 'Địa chỉ kiểm thử']);

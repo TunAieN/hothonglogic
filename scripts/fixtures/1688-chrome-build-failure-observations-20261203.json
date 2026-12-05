@@ -1,0 +1,67 @@
+{
+  "provenance": "Minimal real observation subset from the three user-supplied Chrome v2 exports. It contains no reconstructed DOM or inferred prices.",
+  "source_files": [
+    "viettrung-1688-diagnostics-v2-1796289998945.json",
+    "viettrung-1688-diagnostics-v2-1796290041109.json",
+    "viettrung-1688-diagnostics-v2-1796290080189.json"
+  ],
+  "records": [
+    {
+      "request_id": "2c8208fee31c47f183febc31ded62bda",
+      "offer_id": "1098078728971",
+      "requested_sku_id": null,
+      "run_status": "failed",
+      "phase": "isolated_extraction",
+      "outcome": "not_evaluated",
+      "error_code": "CONTENT_BUILD_MISMATCH",
+      "build": {
+        "build_id": "11a86c1e9311ce388a01",
+        "version": "1.0.2"
+      },
+      "content_build": null,
+      "previous_content": {
+        "previous_build_id": null,
+        "ready_state": "complete",
+        "visibility_state": "visible"
+      }
+    },
+    {
+      "request_id": "997f85429b994bedb4883fb115f10af0",
+      "offer_id": "1047564809125",
+      "requested_sku_id": "6073986641828",
+      "run_status": "failed",
+      "phase": "isolated_extraction",
+      "outcome": "not_evaluated",
+      "error_code": "CONTENT_BUILD_MISMATCH",
+      "build": {
+        "build_id": "11a86c1e9311ce388a01",
+        "version": "1.0.2"
+      },
+      "content_build": null,
+      "previous_content": {
+        "previous_build_id": "11a86c1e9311ce388a01",
+        "ready_state": "complete",
+        "visibility_state": "visible"
+      }
+    },
+    {
+      "request_id": "197934a47dee4c0f8b4da64ce4c3d694",
+      "offer_id": "1054092431737",
+      "requested_sku_id": null,
+      "run_status": "running",
+      "phase": "isolated_extraction",
+      "outcome": "not_evaluated",
+      "error_code": null,
+      "build": {
+        "build_id": "11a86c1e9311ce388a01",
+        "version": "1.0.2"
+      },
+      "content_build": null,
+      "previous_content": {
+        "previous_build_id": null,
+        "ready_state": "complete",
+        "visibility_state": "visible"
+      }
+    }
+  ]
+}

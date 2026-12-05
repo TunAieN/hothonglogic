@@ -242,7 +242,7 @@ export const ReceiveBatchModal = ({ open, batch, expectedPackages, receivedPacka
           description="Nhân viên phải nhập số lượng thực nhận và tình trạng cho tất cả item. Hệ thống tự phát hiện thiếu/thừa hoặc hư hỏng." />
         <Form form={itemForm} component={false}>
           <Form.List name="items">{(fields) => <Table className="vn-item-inspection-table" pagination={false} rowKey="key"
-            dataSource={fields} tableLayout="fixed" scroll={{ x: 984 }} size="small" columns={[
+            dataSource={fields} tableLayout="fixed" scroll={{ x: 1320 }} size="small" columns={[
             {
               title: "Sản phẩm", width: 306, render: (_, field) => {
                 const name = inspectionRecord?.items[field.name]?.productName;
@@ -276,6 +276,14 @@ export const ReceiveBatchModal = ({ open, batch, expectedPackages, receivedPacka
               </>,
             },
             { title: "SL thực nhận", width: 126, render: (_, field) => <Form.Item name={[field.name, "receivedQuantity"]} rules={[{ required: true }]}><InputNumber min={0} precision={0} aria-label={`Số lượng thực nhận, dòng ${field.name + 1}`} /></Form.Item> },
+            { title: "SL hỏng", width: 105, render: (_, field) => <Form.Item name={[field.name, "damagedQuantity"]}><InputNumber min={0} precision={0} aria-label={`Số lượng hỏng, dòng ${field.name + 1}`} placeholder="Chưa xác minh" /></Form.Item> },
+            { title: "Loại sai lệch / hàng thực nhận", width: 240, render: (_, field) => <>
+              <Form.Item name={[field.name, "discrepancyType"]}><Select allowClear placeholder="Theo số lượng và tình trạng" aria-label={`Loại sai lệch, dòng ${field.name + 1}`} options={[{ value: 'none', label: 'Theo số lượng / tình trạng' }, { value: 'missing', label: 'Thiếu sản phẩm' }, { value: 'excess', label: 'Thừa sản phẩm' }, { value: 'wrong_color', label: 'Sai màu' }, { value: 'wrong_size', label: 'Sai kích cỡ' }, { value: 'wrong_sku', label: 'Sai SKU' }, { value: 'damaged', label: 'Hỏng sản phẩm' }]} /></Form.Item>
+              <Form.Item noStyle shouldUpdate>{({ getFieldValue }) => {
+                const type = getFieldValue(['items', field.name, 'discrepancyType']);
+                return type === 'wrong_sku' ? <Form.Item name={[field.name, 'receivedSku']} rules={[{ required: true, message: 'Nhập SKU thực nhận' }]}><Input placeholder="SKU thực nhận" aria-label={`SKU thực nhận, dòng ${field.name + 1}`} /></Form.Item> : ['wrong_color', 'wrong_size'].includes(type) ? <Form.Item name={[field.name, 'receivedVariant']} rules={[{ required: true, message: 'Nhập màu / cỡ thực nhận' }]}><Input placeholder="Màu / cỡ thực nhận" aria-label={`Màu hoặc cỡ thực nhận, dòng ${field.name + 1}`} /></Form.Item> : null;
+              }}</Form.Item>
+            </> },
             { title: "Tình trạng", width: 176, render: (_, field) => <Form.Item name={[field.name, "conditionStatus"]} rules={[{ required: true }]}><Select options={conditionOptions} aria-label={`Tình trạng, dòng ${field.name + 1}`} /></Form.Item> },
             { title: "Ghi chú", width: 152, render: (_, field) => <Form.Item name={[field.name, "note"]}><Input aria-label={`Ghi chú, dòng ${field.name + 1}`} /></Form.Item> },
           ]} />}</Form.List>

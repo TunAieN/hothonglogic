@@ -2,6 +2,73 @@
 # Exchange Rates
 # =========================
 
+type ExchangeReference {
+  id: ID!
+  provider: String!
+  rate_type: String!
+  reference_rate: Float!
+  buy_cash: Float
+  buy_transfer: Float
+  sell: Float
+  provider_updated_at: DateTime!
+  fetched_at: DateTime!
+  next_update_at: DateTime
+  eol_at: DateTime
+  validation_status: String!
+  error_reason: String
+  suggested_customer_rate: Float
+  policy_version: Int!
+  approved_at: DateTime
+  approved_by: ID
+  exchange_rate_id: ID
+}
+
+type ExchangeSyncRun {
+  id: ID!
+  provider: String!
+  status: String!
+  error_reason: String
+  created_at: DateTime!
+}
+
+type ExchangeSyncState {
+  ready: Boolean!
+  message: String
+  policy: String!
+  policy_version: Int!
+  policy_approved_at: DateTime
+  policy_approved_by: ID
+  active: ExchangeRate
+  observations: [ExchangeReference!]!
+  runs: [ExchangeSyncRun!]!
+}
+
+extend type Query {
+  exchangeRateSyncState: ExchangeSyncState!
+    @guard(with: ["api"])
+    @permission(requires: "exchange_rates.read")
+    @field(resolver: "App\\GraphQL\\Resolvers\\ExchangeRateResolver@syncState")
+}
+
+extend type Mutation {
+  syncExchangeRateReferences: ExchangeSyncState!
+    @guard(with: ["api"])
+    @permission(requires: "exchange_rates.update")
+    @field(resolver: "App\\GraphQL\\Resolvers\\ExchangeRateResolver@syncReferences")
+  saveExchangeRatePolicy(settings: String!, version: Int!): ExchangeSyncState!
+    @guard(with: ["api"])
+    @permission(requires: "exchange_rates.update")
+    @field(resolver: "App\\GraphQL\\Resolvers\\ExchangeRateResolver@savePolicy")
+  approveExchangeRatePolicy(version: Int!): ExchangeSyncState!
+    @guard(with: ["api"])
+    @permission(requires: "exchange_rates.update")
+    @field(resolver: "App\\GraphQL\\Resolvers\\ExchangeRateResolver@approvePolicy")
+  approveExchangeRateReference(id: ID!, version: Int!): ExchangeSyncState!
+    @guard(with: ["api"])
+    @permission(requires: "exchange_rates.update")
+    @field(resolver: "App\\GraphQL\\Resolvers\\ExchangeRateResolver@approveReference")
+}
+
 type ExchangeRate {
   id: ID!
   from_currency: String!

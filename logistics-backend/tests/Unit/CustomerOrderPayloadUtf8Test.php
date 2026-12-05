@@ -13,6 +13,17 @@ use Tests\TestCase;
 
 class CustomerOrderPayloadUtf8Test extends TestCase
 {
+    public function test_order_mapper_keeps_null_and_legitimate_zero_vnd_distinct(): void
+    {
+        $controller = $this->app->make(CustomerPurchaseController::class);
+        $mapper = new ReflectionMethod($controller, 'orderPayload');
+        foreach ([null, 0, 123456] as $amount) {
+            $order = new Order(['product_total_vnd' => $amount]);
+            $order->setRelation('items', collect());
+            $this->assertSame($amount, $mapper->invoke($controller, $order, false)['product_total_vnd']);
+        }
+    }
+
     public function test_order_mapper_preserves_chinese_lines_containing_byte_85(): void
     {
         $pricing = Mockery::mock(OrderPricingService::class);

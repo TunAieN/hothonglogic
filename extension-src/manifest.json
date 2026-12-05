@@ -25,6 +25,7 @@
         "*://*.1688.com/*"
       ],
       "js": [
+        "shared/1688-rendered-price.js",
         "shared/sku-extractor.js",
         "shared/product-contract.js",
         "content/scraper.js",
@@ -51,7 +52,10 @@
     "http://127.0.0.1:5173/*"
   ],
   "externally_connectable": {
-    "matches": ["http://localhost/*", "http://127.0.0.1/*"]
+    "matches": [
+      "http://localhost/*",
+      "http://127.0.0.1/*"
+    ]
   },
   "icons": {
     "16": "icons/icon16.png",

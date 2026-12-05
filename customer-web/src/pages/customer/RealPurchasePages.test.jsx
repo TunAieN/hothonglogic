@@ -6,6 +6,8 @@ import { addItem } from '../../services/customerLocalCart.js'
 import * as portalApi from '../../api/customerPortal.js'
 import * as metadataApi from '../../services/productMetadata.js'
 import * as extensionApi from '../../services/customerExtension.js'
+import actual1688 from '../../../../scripts/fixtures/1688-chrome-product-observations-v104-20261203.json'
+vi.mock('../../api/publicPricing.js', () => ({ getPublicPricing: vi.fn().mockResolvedValue({}) }))
 
 vi.mock('../../api/customerPortal.js', async () => {
   const actual = await vi.importActual('../../api/customerPortal.js')
@@ -79,6 +81,95 @@ describe('real customer purchase pages', () => {
     portalApi.getPurchaseCheckoutOptions.mockResolvedValue({ ready: true, cod_available: false, pickup_collection_available: true, warehouses: [{ id: 6, name: 'Kho Hà Nội', address: '12 Đường A, Hà Nội' }] })
   })
 
+  it('labels a source-tier estimate as provisional and preserves a manual quote on quantity changes', async () => {
+    const record = actual1688.records.find((entry) => entry.offer_id === '1047564809125')
+    const productUrl = `https://detail.1688.com/offer/${record.offer_id}.html?eSkuId=${record.requested_sku_id}`
+    extensionApi.extractProductWithExtension.mockResolvedValue({ status: 'partial', product: {
+      ...record.product, platform: '1688', normalized_url: productUrl, extraction_status: 'partial',
+      has_variants: false, sku_extraction_complete: false, diagnostics: { requested_sku_id: record.requested_sku_id },
+    } })
+    metadataApi.getProductMetadata.mockResolvedValue({ status: 'unavailable' })
+    render(<RealCreateOrderPage routes={routes} customerId={12} />)
+    fireEvent.change(screen.getByLabelText('Link sản phẩm'), { target: { value: productUrl } })
+    fireEvent.click(screen.getByRole('button', { name: 'Lấy thông tin sản phẩm' }))
+    await screen.findByRole('heading', { name: record.product.title })
+    expect(screen.getByTestId('ali1688-purchase-panel')).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Số lượng unresolved'), { target: { value: '100' } })
+    expect(screen.getAllByText('Giá tham khảo').length).toBeGreaterThan(0)
+    fireEvent.click(screen.getByRole('button', { name: 'Bổ sung giá thủ công unresolved' }))
+    expect(screen.getByLabelText('Giá nhập tay unresolved')).toHaveValue(null)
+    fireEvent.change(screen.getByLabelText('Giá nhập tay unresolved'), { target: { value: '31' } })
+    fireEvent.change(screen.getByLabelText('Số lượng unresolved'), { target: { value: '101' } })
+    expect(screen.getByLabelText('Giá nhập tay unresolved')).toHaveValue(31)
+  })
+
+  it('enforces verified 1688 MOQ and stores the matching wholesale price in the local cart', async () => {
+    extensionApi.extractProductWithExtension.mockResolvedValue({ status: 'success', product: {
+      extraction_status: 'success', platform: '1688', normalized_url: 'https://detail.1688.com/offer/123.html',
+      title: 'Wholesale fixture', main_image: 'https://img.test/a.jpg', images: ['https://img.test/a.jpg'],
+      has_variants: false, sku_extraction_complete: true, minimum_quantity: 3, price_cny: null,
+      quantity_price_policy: { verification_status: 'verified', quantity_basis: 'offer', mixed_sku_allowed: true, source: 'synthetic explicit policy test' },
+      quantity_price_tiers: [{ minimum_quantity: 3, price_cny: 15 }, { minimum_quantity: 10, price_cny: 12 }],
+    } })
+    render(<RealCreateOrderPage routes={routes} customerId={12} />)
+    fireEvent.change(screen.getByLabelText('Link sản phẩm'), { target: { value: 'https://detail.1688.com/offer/123.html' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Lấy thông tin sản phẩm' }))
+    await screen.findByRole('heading', { name: 'Wholesale fixture' })
+    fireEvent.change(screen.getByLabelText('Số lượng unresolved'), { target: { value: '1' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Thêm vào giỏ hàng' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Số lượng đặt tối thiểu: 3.')
+    expect(localStorage.getItem('viettrung:customer-cart:v1:12')).toBeNull()
+    fireEvent.change(screen.getByLabelText('Số lượng unresolved'), { target: { value: '10' } })
+    expect(screen.getAllByText('12 CNY').length).toBeGreaterThan(0)
+    fireEvent.click(screen.getByRole('button', { name: 'Thêm vào giỏ hàng' }))
+    const stored = JSON.parse(localStorage.getItem('viettrung:customer-cart:v1:12'))
+    expect(stored.items[0]).toMatchObject({ quantity: 10, reference_price_cny: 12 })
+  })
+
+  it('adds multiple 1688 SKU rows through the existing local cart without submitting a purchase request', async () => {
+    extensionApi.extractProductWithExtension.mockResolvedValue({ status: 'success', product: {
+      platform: '1688', extraction_status: 'success', normalized_url: 'https://detail.1688.com/offer/123.html', title: 'Synthetic multi SKU integration',
+      has_variants: true, sku_extraction_complete: true,
+      attribute_groups: [{ group_id: 'color', name: '颜色', values: [{ value_id: 'r', label: '红' }, { value_id: 'b', label: '黑' }] }],
+      skus: [{ sku_id: 'fixture-red', label: '红', price_cny: 12.99, stock: 8, attributes: [{ group_id: 'color', value_id: 'r', name: '颜色', value: '红' }] },
+        { sku_id: 'fixture-black', label: '黑', price_cny: 13.99, attributes: [{ group_id: 'color', value_id: 'b', name: '颜色', value: '黑' }] }],
+    } })
+    render(<RealCreateOrderPage routes={routes} customerId={12} />)
+    fireEvent.change(screen.getByLabelText('Link sản phẩm'), { target: { value: 'https://detail.1688.com/offer/123.html' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Lấy thông tin sản phẩm' }))
+    await screen.findByRole('heading', { name: 'Synthetic multi SKU integration' })
+    fireEvent.change(screen.getByLabelText('Số lượng fixture-red'), { target: { value: '2' } })
+    fireEvent.change(screen.getByLabelText('Số lượng fixture-black'), { target: { value: '3' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Thêm vào giỏ hàng' }))
+    const stored = JSON.parse(localStorage.getItem('viettrung:customer-cart:v1:12'))
+    expect(stored.items).toHaveLength(2)
+    expect(stored.items.map((item) => [item.sku_id, item.quantity, item.reference_price_cny])).toEqual([['fixture-red', 2, 12.99], ['fixture-black', 3, 13.99]])
+    expect(stored.items[0].selected_attributes).toEqual({ 颜色: '红' })
+    expect(portalApi.submitCustomerPurchaseRequest).not.toHaveBeenCalled()
+  })
+
+  it('supplements a partial extension response while retaining manual input and verified data', async () => {
+    let resolveFallback
+    metadataApi.getProductMetadata.mockImplementation(() => new Promise((resolve) => { resolveFallback = resolve }))
+    extensionApi.extractProductWithExtension.mockResolvedValue({ status: 'partial', product: {
+      extraction_status: 'partial', platform: '1688', normalized_url: 'https://detail.1688.com/offer/123.html',
+      title: 'Verified title', price_cny: 20, has_variants: true, sku_extraction_complete: false,
+      missing_fields: ['skus', 'images'], skus: [], attribute_groups: [],
+    } })
+    render(<RealCreateOrderPage routes={routes} customerId={12} />)
+    fireEvent.change(screen.getByLabelText('Link sản phẩm'), { target: { value: 'https://detail.1688.com/offer/123.html' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Lấy thông tin sản phẩm' }))
+    await screen.findByRole('heading', { name: 'Verified title' })
+    fireEvent.click(screen.getByRole('button', { name: 'Sửa tên sản phẩm' }))
+    fireEvent.change(screen.getByLabelText('Tên sản phẩm *'), { target: { value: 'Customer title' } })
+    resolveFallback({ status: 'success', normalized_url: 'https://detail.1688.com/offer/123.html', title: 'Weak title', price_cny: 1, images: ['https://img.test/new.jpg'] })
+    await waitFor(() => expect(metadataApi.getProductMetadata).toHaveBeenCalled())
+    expect(screen.getByLabelText('Tên sản phẩm *')).toHaveValue('Customer title')
+    expect(screen.queryByText('Sản phẩm không có biến thể')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Bổ sung giá thủ công unresolved' }))
+    expect(screen.getByLabelText('Giá nhập tay unresolved')).toHaveValue(null)
+  })
+
   it('shows the exact supported Customer Web origin when running on the wrong local port', async () => {
     extensionApi.detectCustomerExtension.mockResolvedValue({
       connected: false,
@@ -111,6 +202,7 @@ describe('real customer purchase pages', () => {
 
     expect(await screen.findByText('Không kết nối được Customer Extension')).toBeInTheDocument()
     expect(await screen.findByDisplayValue('Metadata công khai')).toBeInTheDocument()
+    expect(screen.queryByTestId('ali1688-purchase-panel')).not.toBeInTheDocument()
     expect(screen.getAllByText(/Metadata dự phòng — chưa đầy đủ/).length).toBeGreaterThan(0)
   })
 
@@ -148,6 +240,7 @@ describe('real customer purchase pages', () => {
     await user.type(screen.getByLabelText('Link sản phẩm'), 'https://detail.tmall.com/item.htm?id=456')
     await user.click(screen.getByRole('button', { name: 'Lấy thông tin sản phẩm' }))
     await screen.findByRole('group', { name: '颜色分类' })
+    expect(screen.queryByTestId('ali1688-purchase-panel')).not.toBeInTheDocument()
     const redOption = screen.getByRole('button', { name: '红色' })
     await user.click(redOption)
     await waitFor(() => expect(redOption).toHaveAttribute('aria-pressed', 'true'))
@@ -616,7 +709,7 @@ describe('real customer purchase pages', () => {
     const user = userEvent.setup()
     render(<RealOrdersPage routes={routes} />)
 
-    expect((await screen.findAllByText('REQ-1234567890ABCDEFGHIJ')).length).toBeGreaterThan(0)
+    expect((await screen.findAllByRole('link', { name: 'REQ-1234567890ABCDEFGHIJ' })).length).toBeGreaterThan(0)
     expect(screen.getAllByText('23,88 CNY').length).toBeGreaterThan(0)
     const shippingStatLabel = screen.getAllByText('Đang vận chuyển').find((node) => node.tagName === 'SMALL')
     expect(shippingStatLabel.closest('article')).toHaveTextContent('4')

@@ -2,10 +2,39 @@
 
 namespace App\GraphQL\Resolvers;
 
+use App\Services\ExchangeRates\ExchangeRateSyncService;
 use App\Services\Orders\OrderPricingService;
 
 class ExchangeRateResolver
 {
+    public function syncState()
+    {
+        return app(ExchangeRateSyncService::class)->state();
+    }
+
+    public function syncReferences()
+    {
+        return app(ExchangeRateSyncService::class)->sync();
+    }
+
+    public function savePolicy($_, array $args)
+    {
+        $settings = json_decode($args['settings'], true, 32, JSON_THROW_ON_ERROR);
+        abort_unless(is_array($settings), 422, 'Chính sách không hợp lệ.');
+
+        return app(ExchangeRateSyncService::class)->savePolicy($settings, $args['version']);
+    }
+
+    public function approvePolicy($_, array $args)
+    {
+        return app(ExchangeRateSyncService::class)->approvePolicy($args['version']);
+    }
+
+    public function approveReference($_, array $args)
+    {
+        return app(ExchangeRateSyncService::class)->apply((int) $args['id'], false, $args['version']);
+    }
+
     public function __construct(private readonly OrderPricingService $service) {}
 
     public function list($_, array $args)

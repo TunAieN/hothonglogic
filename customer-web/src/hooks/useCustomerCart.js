@@ -29,7 +29,7 @@ export default function useCustomerCart(customerId) {
     requestNote: document.request_note || "",
     totals: useMemo(() => cart.getTotals(document.items), [document.items]),
     storageError,
-    addItem: run(cart.addItem), updateItem: run(cart.updateItem), removeItem: run(cart.removeItem), clearCart: run(cart.clearCart),
+    addItem: run(cart.addItem), addManyItems: run(cart.addManyItems), updateItem: run(cart.updateItem), removeItem: run(cart.removeItem), clearCart: run(cart.clearCart),
     updateRequestNote: run(cart.updateRequestNote),
     saveDraft: run(cart.saveDraft), deleteDraft: run(cart.deleteDraft), restoreDraftToCart: run(cart.restoreDraftToCart),
     getOrCreateSubmission: (...args) => cart.getOrCreateSubmission(customerId, ...args),

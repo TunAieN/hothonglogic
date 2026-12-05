@@ -2,14 +2,18 @@
 
 namespace App\Services\Orders;
 
+use App\Models\AuditLog;
 use App\Models\ExchangeRate;
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Models\User;
 use App\Services\Auth\PermissionService;
+use App\Services\ExchangeRates\ExchangeRateSyncService;
 use App\Support\BusinessWriteGuard;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class OrderPricingService
@@ -44,20 +48,27 @@ class OrderPricingService
             ->orderByDesc('id');
     }
 
-    public function createExchangeRate(array $input): ExchangeRate
+    public function createExchangeRate(array $input, ?User $approvedActor = null): ExchangeRate
     {
         BusinessWriteGuard::assertEnabled(__METHOD__);
 
-        $this->ensurePermission('exchange_rates.update');
+        app(PermissionService::class)->authorize($approvedActor ?? Auth::user(), 'exchange_rates.update');
         $rate = $this->normalizeRate($input['rate'] ?? null);
-        if ($rate <= 0) {
+        if (! is_finite($rate) || $rate <= 0 || $rate >= 1000000) {
             throw new HttpException(422, 'Tỷ giá phải lớn hơn 0.');
         }
 
-        return DB::transaction(function () use ($input, $rate) {
+        return DB::transaction(function () use ($input, $rate, $approvedActor) {
+            // The policy singleton serializes all legacy and API activation paths.
+            if (Schema::hasTable('exchange_rate_policies')) {
+                DB::table('exchange_rate_policies')->where('id', 1)->lockForUpdate()->first();
+            }
             $from = strtoupper($input['from_currency'] ?? 'CNY');
             $to = strtoupper($input['to_currency'] ?? 'VND');
             $isActive = array_key_exists('is_active', $input) ? (bool) $input['is_active'] : true;
+            abort_if($isActive && isset($input['effective_from']) && Carbon::parse($input['effective_from'])->isFuture(), 422, 'Không ngừng tỷ giá hiện tại để kích hoạt một tỷ giá tương lai.');
+            abort_if(isset($input['effective_to']) && Carbon::parse($input['effective_to'])->lessThanOrEqualTo(Carbon::parse($input['effective_from'] ?? now())), 422, 'Thời gian kết thúc phải sau thời gian hiệu lực.');
+            $before = $this->getActiveExchangeRate($from, $to)?->toArray();
 
             if ($isActive) {
                 ExchangeRate::query()
@@ -67,15 +78,18 @@ class OrderPricingService
                     ->update(['is_active' => false, 'effective_to' => now()]);
             }
 
-            return ExchangeRate::query()->create([
+            $created = ExchangeRate::query()->create([
                 'from_currency' => $from,
                 'to_currency' => $to,
                 'rate' => number_format($rate, 4, '.', ''),
                 'effective_from' => $input['effective_from'] ?? now(),
                 'effective_to' => $input['effective_to'] ?? null,
                 'is_active' => $isActive,
-                'created_by' => Auth::id(),
+                'created_by' => $approvedActor?->id ?? Auth::id(),
             ])->fresh('creator');
+            $this->auditRate('exchange_rate_created', $created, $before, $approvedActor?->id ?? Auth::id());
+
+            return $created;
         });
     }
 
@@ -86,16 +100,17 @@ class OrderPricingService
         $this->ensurePermission('exchange_rates.update');
 
         return DB::transaction(function () use ($id) {
+            if (Schema::hasTable('exchange_rate_policies')) {
+                DB::table('exchange_rate_policies')->where('id', 1)->lockForUpdate()->first();
+            }
             $rate = ExchangeRate::query()->lockForUpdate()->findOrFail($id);
-            ExchangeRate::query()
-                ->where('from_currency', $rate->from_currency)
-                ->where('to_currency', $rate->to_currency)
-                ->where('id', '!=', $rate->id)
-                ->where('is_active', true)
-                ->update(['is_active' => false, 'effective_to' => now()]);
-            $rate->update(['is_active' => true, 'effective_from' => $rate->effective_from ?? now(), 'effective_to' => null]);
+            if ($rate->is_active && $this->getActiveExchangeRate($rate->from_currency, $rate->to_currency)?->id === $rate->id) {
+                return $rate->fresh('creator');
+            }
 
-            return $rate->fresh('creator');
+            // Reusing a historical value creates a new effective period, preserving the old record.
+            return $this->createExchangeRate(['from_currency' => $rate->from_currency, 'to_currency' => $rate->to_currency,
+                'rate' => $rate->rate, 'is_active' => true, 'effective_from' => now()]);
         });
     }
 
@@ -104,10 +119,18 @@ class OrderPricingService
         BusinessWriteGuard::assertEnabled(__METHOD__);
 
         $this->ensurePermission('exchange_rates.update');
-        $rate = ExchangeRate::query()->findOrFail($id);
-        $rate->update(['is_active' => false, 'effective_to' => $rate->effective_to ?? now()]);
 
-        return $rate->fresh('creator');
+        return DB::transaction(function () use ($id) {
+            if (Schema::hasTable('exchange_rate_policies')) {
+                DB::table('exchange_rate_policies')->where('id', 1)->lockForUpdate()->first();
+            }
+            $rate = ExchangeRate::query()->lockForUpdate()->findOrFail($id);
+            $before = $rate->toArray();
+            $rate->update(['is_active' => false, 'effective_to' => $rate->effective_to ?? now()]);
+            $this->auditRate('exchange_rate_deactivated', $rate, $before, Auth::id());
+
+            return $rate->fresh('creator');
+        });
     }
 
     public function lockExchangeRateForOrder(Order $order): Order
@@ -119,6 +142,8 @@ class OrderPricingService
             if ($lockedOrder->exchange_rate_locked_at) {
                 return $lockedOrder->fresh('items');
             }
+
+            app(ExchangeRateSyncService::class)->assertCanLock();
 
             if ($lockedOrder->items->isEmpty()) {
                 throw new HttpException(422, 'Không thể chốt tỷ giá cho đơn hàng chưa có sản phẩm.');
@@ -288,5 +313,12 @@ class OrderPricingService
     private function ensurePermission(string $permission): void
     {
         app(PermissionService::class)->authorize(Auth::user(), $permission);
+    }
+
+    private function auditRate(string $action, ExchangeRate $rate, ?array $before, ?int $actor): void
+    {
+        AuditLog::create(['user_id' => $actor, 'action' => $action, 'entity_type' => 'ExchangeRate',
+            'entity_id' => (string) $rate->id, 'before_data' => $before, 'after_data' => $rate->toArray(),
+            'ip' => request()?->ip(), 'user_agent' => request()?->userAgent(), 'created_at' => now()]);
     }
 }

@@ -4,6 +4,7 @@ namespace App\Services\Support;
 
 use App\Models\AuditLog;
 use App\Models\CaseAction;
+use App\Models\CaseResolution;
 use App\Models\Customer;
 use App\Models\CustomerAccount;
 use App\Models\CustomerNotification;
@@ -12,6 +13,7 @@ use App\Models\RefundRequest;
 use App\Models\SupportCase;
 use App\Models\User;
 use App\Services\Auth\PermissionService;
+use App\Services\Orders\TaobaoPurchaseOrderService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -28,6 +30,9 @@ class SupportCaseService
 
     public function authorize(User $user, SupportCase $case, string $action = 'update'): void
     {
+        if ($action === 'read' && app(SupportWorkAccess::class)->canRead($user, $case)) {
+            return;
+        }
         $this->permissions->authorize($user, 'support_cases.'.$case->type.'.read');
         $this->permissions->authorize($user, 'support_cases.'.$action);
     }
@@ -60,7 +65,8 @@ class SupportCaseService
                 return $existing;
             }
             $record = $data;
-            unset($record['evidence_hashes']);
+            $requestContext = app(SupportRequestContext::class)->validate($data, $customerId);
+            unset($record['evidence_hashes'], $record['request_context']);
             $case = SupportCase::create([
                 ...$record, 'code' => 'YC-'.strtoupper((string) Str::ulid()),
                 'request_hash' => $hash, 'customer_id' => $customerId,
@@ -69,7 +75,11 @@ class SupportCaseService
                     'cn_warehouse' => 'china_warehouse', 'vn_warehouse' => 'vietnam_warehouse', 'refund' => 'accounting', default => 'customer_service'
                 },
             ]);
-            $this->record($case, 'created', $order ? ['order_snapshot' => $order->only(['id', 'order_code', 'status']) + ['captured_at' => now()->toISOString()]] : [], $user?->id, $accountId);
+            $createdData = ['request_context' => $requestContext];
+            if ($order) {
+                $createdData['order_snapshot'] = $order->only(['id', 'order_code', 'status']) + ['captured_at' => now()->toISOString()];
+            }
+            $this->record($case, 'created', $createdData, $user?->id, $accountId, str_starts_with($case->source_key ?? '', 'incident:'));
 
             return $case;
         });
@@ -78,6 +88,7 @@ class SupportCaseService
     public function update(SupportCase $case, array $data, User $user): SupportCase
     {
         $this->authorize($user, $case);
+        abort_unless(app(CaseProcedureService::class)->canAct($user, CaseModuleService::incident($case) ? $case->department : 'customer_service'), 403, 'Người quản lý đúng bộ phận cập nhật hồ sơ; nhân viên chuyên môn cập nhật công việc được giao.');
 
         return DB::transaction(function () use ($case, $data, $user) {
             $case = SupportCase::lockForUpdate()->findOrFail($case->id);
@@ -85,9 +96,18 @@ class SupportCaseService
             abort_if(in_array($case->status, CaseWorkflow::TERMINAL, true), 422, 'Hồ sơ đã kết thúc.');
             if (array_key_exists('assigned_to', $data) || array_key_exists('department', $data)) {
                 $this->permissions->authorize($user, 'support_cases.assign');
+                if (CaseModuleService::incident($case) && isset($data['department'])) {
+                    $allowedDepartments = match ($case->type) {
+                        'cn_warehouse' => ['china_warehouse'], 'vn_warehouse' => ['vietnam_warehouse'], default => ['sales', 'operations'],
+                    };
+                    abort_unless(in_array($data['department'], $allowedDepartments, true), 422, 'Giữ bộ phận nghiệp vụ của sự cố; CSKH quản lý yêu cầu liên quan.');
+                }
                 if (! empty($data['assigned_to'])) {
                     $assignee = User::findOrFail($data['assigned_to']);
                     abort_unless($this->permissions->allows($assignee, 'support_cases.'.$case->type.'.read') && $this->permissions->allows($assignee, 'support_cases.update'), 422, 'Nhân viên không có quyền xử lý nhóm hồ sơ này.');
+                    if (CaseModuleService::incident($case)) {
+                        abort_unless(in_array('all', $assignee->role?->permissions ?? [], true) || $assignee->department === ($data['department'] ?? $case->department), 422, 'Người phụ trách sự cố phải thuộc bộ phận được giao.');
+                    }
                 }
             }
             $next = $data['status'] ?? $case->status;
@@ -100,6 +120,11 @@ class SupportCaseService
                     abort_unless($data['assigned_to'] ?? $case->assigned_to, 422, 'Cần chọn người phụ trách.');
                 }
                 if (in_array($next, ['resolved', 'closed', 'rejected'], true)) {
+                    $reopened = $case->actions()->where('action', 'reopened')->latest('id')->first();
+                    if ($reopened && ($data['result'] ?? $case->result) === $case->result) {
+                        abort_unless($case->actions()->where('action', 'message_added')->where('id', '>', $reopened->id)->whereNotNull('user_id')->where('internal', false)->exists(), 422, 'Hồ sơ mở lại cần kết quả hoặc phản hồi mới trước khi kết thúc.');
+                    }
+                    app(CaseHandlingService::class)->assertCompletable($case, $next, $user);
                     abort_unless(trim($data['result'] ?? $case->result ?? '') !== '', 422, 'Cần ghi kết quả hoặc lý do.');
                     abort_if($case->refunds()->whereNotIn('status', ['reconciled', 'rejected'])->exists(), 422, 'Đề xuất hoàn tiền chưa hoàn tất đối soát.');
                     if ($case->type === 'refund') {
@@ -126,6 +151,8 @@ class SupportCaseService
 
     public function record(SupportCase $case, string $action, array $data = [], ?int $userId = null, ?int $accountId = null, bool $internal = false): CaseAction
     {
+        $operational = str_starts_with($case->source_key ?? '', 'incident:');
+        $internal = $internal || ($operational && $action !== 'refund_execute');
         $case->touch();
         $entry = $case->actions()->create(['action' => $action, 'data' => $data, 'user_id' => $userId, 'customer_account_id' => $accountId, 'internal' => $internal]);
         if (Schema::hasTable('case_staff_notifications')) {
@@ -145,8 +172,10 @@ class SupportCaseService
             CustomerNotification::create([
                 'customer_id' => $case->customer_id, 'order_id' => $case->order_id, 'sent_by' => $userId,
                 'type' => 'support_case_updated', 'channel' => 'in_app', 'status' => 'sent',
-                'title' => 'Cập nhật hồ sơ '.$case->code, 'body' => 'Hồ sơ của bạn có cập nhật mới. Mở hồ sơ để xem chi tiết.',
-                'action_url' => '/tai-khoan/ho-tro?case='.$case->id,
+                'title' => 'Cập nhật hồ sơ '.$case->code, 'body' => $action === 'refund_execute' && ($data['settlement_method'] ?? '') === 'wallet'
+                    ? 'VietTrung đã hoàn '.number_format($data['amount_vnd'], 0, ',', '.').'đ vào số dư tài khoản. Mã giao dịch: '.$data['reference'].'. Bạn có thể dùng số dư để thanh toán dịch vụ VietTrung Order.'
+                    : 'Hồ sơ của bạn có cập nhật mới. Mở hồ sơ để xem chi tiết.',
+                'action_url' => $operational ? '/tai-khoan/vi' : '/tai-khoan/ho-tro?case='.$case->id,
                 'idempotency_key' => 'support-action:'.$entry->id, 'sent_at' => now(),
             ]);
         }
@@ -162,6 +191,7 @@ class SupportCaseService
         DB::transaction(function () use ($case, $user, $version, $result) {
             $case = $this->lockFinancialContext($case);
             abort_unless($case->version === $version && $case->type === 'cancel' && $case->status === 'pending_approval', 409, 'Cần hồ sơ hủy đang chờ phê duyệt và phiên bản mới nhất.');
+            app(CaseHandlingService::class)->assertCompletable($case, 'resolved', $user);
             $order = Order::lockForUpdate()->findOrFail($case->order_id);
             $vouchers = $order->paymentVouchers()->orderBy('id')->lockForUpdate()->get();
             foreach ($vouchers as $voucher) {
@@ -169,6 +199,10 @@ class SupportCaseService
             }
             $eligibility = $this->cancellation->inspect($order);
             abort_unless($eligibility['can_cancel'], 422, $eligibility['reason']);
+            if ($order->taobaoPurchaseOrders()->exists()) {
+                $resolution = CaseResolution::where('support_case_id', $case->id)->lockForUpdate()->firstOrFail();
+                app(TaobaoPurchaseOrderService::class)->cancelForSupport($order, $resolution, $user);
+            }
             $settled = [];
             foreach ($vouchers as $voucher) {
                 if ($voucher->cancelled_at) {

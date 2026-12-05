@@ -91,7 +91,7 @@ describe("real customer logistics pages", () => {
     render(<RealTrackingPage routes={routes} />);
 
     expect(await screen.findByText("CNB-001")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Tra cứu hành trình" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Tra cứu hành trình đơn hàng" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Hành trình chi tiết" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Thông tin lô hàng" })).toBeInTheDocument();
     expect(screen.getByText("Xuất kho TQ")).toBeInTheDocument();
@@ -102,14 +102,14 @@ describe("real customer logistics pages", () => {
     expect(portalApi.searchCustomerTracking).toHaveBeenCalledWith("REQ-00091", expect.objectContaining({ signal: expect.anything() }));
   });
 
-  it("automatically searches a pasted code after 600ms and renders no search button", async () => {
+  it("automatically searches a pasted code after 600ms while retaining explicit search", async () => {
     vi.useFakeTimers();
     window.history.replaceState(null, "", "/tai-khoan/tra-cuu");
     render(<RealTrackingPage routes={routes} />);
     const input = screen.getByRole("textbox", { name: "Mã cần tra cứu" });
 
     fireEvent.change(input, { target: { value: "  TA6327563  " } });
-    expect(screen.queryByRole("button", { name: /^Tra cứu$/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Tra cứu$/ })).toBeInTheDocument();
     expect(portalApi.searchCustomerTracking).not.toHaveBeenCalled();
     await act(async () => { vi.advanceTimersByTime(599); await Promise.resolve(); });
     expect(portalApi.searchCustomerTracking).not.toHaveBeenCalled();
@@ -223,5 +223,47 @@ describe("real customer logistics pages", () => {
     render(<OrderShipmentPanel orderId={91} routes={routes} />);
     expect(await screen.findByText("Vận đơn & kiện hàng")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Theo dõi vận chuyển/ })).toHaveAttribute("href", "/tai-khoan/tra-cuu?code=REQ-00091");
+  });
+
+  it('uses a compact selector only for multiple tracking results and resets package selection', async () => {
+    window.history.replaceState(null, '', '/tai-khoan/tra-cuu?code=REQ-00091');
+    portalApi.searchCustomerTracking.mockResolvedValue({ results: [...trackingResponse.results, { ...trackingResponse.results[0], key: 'second', tracking: { number: 'SECOND-TRACK' }, packages: [] }] });
+    const user = userEvent.setup(); render(<RealTrackingPage routes={routes} />);
+    const picker = await screen.findByRole('navigation', { name: 'Chọn vận đơn' });
+    await user.click(within(picker).getByRole('button', { name: /SECOND-TRACK/ }));
+    expect(screen.getByRole('heading', { name: /SECOND-TRACK/ })).toBeInTheDocument();
+    expect(screen.getByText('Chưa hình thành kiện')).toBeInTheDocument();
+    expect(screen.queryByText('CNB-001')).not.toBeInTheDocument();
+    await user.click(within(picker).getByRole('button', { name: /YT123456/ }));
+    expect(screen.getByText('CNB-001')).toBeInTheDocument();
+  });
+
+  it('keeps a single result direct, copies the actual tracking and expands the saved product list', async () => {
+    window.history.replaceState(null, '', '/tai-khoan/tra-cuu?code=YT123456');
+    const products = Array.from({ length: 5 }, (_, index) => ({ ...packageDetail.products[0], id: index + 1, name: `商品 ${index + 1}` }));
+    portalApi.searchCustomerTracking.mockResolvedValue({ results: [{ ...trackingResponse.results[0], packages: [{ ...packageDetail, products }] }] });
+    const user = userEvent.setup(); const clipboard = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    render(<RealTrackingPage routes={routes} />);
+    await screen.findByText('CNB-001');
+    expect(screen.queryByRole('navigation', { name: 'Chọn vận đơn' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Kết quả tra cứu (1)')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Sao chép mã vận đơn' }));
+    expect(clipboard).toHaveBeenCalledWith('YT123456');
+    expect(screen.queryByText('商品 5')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Xem thêm 2 sản phẩm' }));
+    expect(screen.getByText('商品 5')).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: 'Xem trong đơn mua hộ' })).toHaveLength(5);
+    await user.click(screen.getByRole('button', { name: 'Thu gọn' }));
+    expect(screen.queryByText('商品 5')).not.toBeInTheDocument();
+  });
+
+  it('allows explicit submission immediately without waiting for the automatic debounce', async () => {
+    window.history.replaceState(null, '', '/tai-khoan/tra-cuu');
+    const user = userEvent.setup(); render(<RealTrackingPage routes={routes} />);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Mã cần tra cứu' }), { target: { value: '  YT123456  ' } });
+    await user.click(screen.getByRole('button', { name: 'Tra cứu' }));
+    await screen.findByText('CNB-001');
+    expect(portalApi.searchCustomerTracking).toHaveBeenCalledWith('YT123456', expect.objectContaining({ signal: expect.anything() }));
+    expect(portalApi.searchCustomerTracking).toHaveBeenCalledTimes(1);
   });
 });

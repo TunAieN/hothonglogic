@@ -10,7 +10,7 @@ export function WarehouseCaseLink({ type, packageId }: { type: 'cn_warehouse' | 
   const open = async () => {
     if (busy) return;
     setBusy(true); setError('');
-    try { const result = await caseRequest<{ id: number }>('/warehouse', { type, package_id: Number(packageId) }); navigate(`/support-center?case=${result.id}`); }
+    try { const result = await caseRequest<{ id: number }>('/warehouse', { type, package_id: Number(packageId) }); navigate(`/incident-management?case=${result.id}`); }
     catch (reason) { setError(reason instanceof Error ? reason.message : 'Không thể liên kết hồ sơ.'); }
     finally { setBusy(false); }
   };

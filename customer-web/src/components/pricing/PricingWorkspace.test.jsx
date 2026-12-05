@@ -23,3 +23,14 @@ it("trang công khai tiếp tục hiển thị cùng bảng giá và một calcu
   expect(screen.getByText("35.000 đ")).toBeInTheDocument();
   expect(document.querySelectorAll("form")).toHaveLength(1);
 });
+it("hiển thị cảnh báo tham chiếu cũ và tải lại tỷ giá backend khi quay lại trang", async () => {
+  getPublicPricing.mockResolvedValueOnce({...catalogue,exchange_rate:{rate:3600,reference_stale:true}})
+    .mockResolvedValueOnce({...catalogue,exchange_rate:{rate:4011,reference_stale:false,rate_attribution_url:"https://www.exchangerate-api.com"}});
+  render(<PricingWorkspace account/>);
+  expect(await screen.findByText("1 CNY = 3.600 đ")).toBeInTheDocument();
+  expect(screen.getByText(/Nguồn tham chiếu chưa cập nhật/)).toBeInTheDocument();
+  fireEvent.focus(window);
+  expect(await screen.findByText("1 CNY = 4.011 đ")).toBeInTheDocument();
+  expect(screen.queryByText(/Nguồn tham chiếu chưa cập nhật/)).not.toBeInTheDocument();
+  expect(screen.getByRole("link",{name:"Rates By Exchange Rate API"})).toHaveAttribute("href","https://www.exchangerate-api.com");
+});

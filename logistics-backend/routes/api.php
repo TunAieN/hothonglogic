@@ -1,19 +1,49 @@
 <?php
 
+use App\Http\Controllers\AssignedSupportWorkController;
 use App\Http\Controllers\ChinaPurchaseEvidenceController;
 use App\Http\Controllers\CrossBorderOrderController;
 use App\Http\Controllers\GhnStagingWebhookController;
 use App\Http\Controllers\PartnerBatchCostController;
 use App\Http\Controllers\PartnerTransportController;
 use App\Http\Controllers\SepayWebhookController;
+use App\Http\Controllers\ShippingRateWorkspaceController;
+use App\Http\Controllers\SupportCaseController;
+use App\Http\Controllers\SupportModuleController;
 use App\Http\Controllers\VnPackageEvidenceController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware(['auth:api', 'throttle:60,1'])->group(function () {
-    Route::prefix('support-cases')->controller(\App\Http\Controllers\SupportCaseController::class)->group(function () {
+    foreach (['customer-support', 'incident-management'] as $module) {
+        Route::prefix($module)->controller(SupportCaseController::class)->group(function () use ($module) {
+            Route::get('/', 'index');
+            Route::get('options', 'options');
+            Route::get('request-options', 'requestOptions');
+            Route::get('{case}', 'show')->whereNumber('case');
+            Route::middleware('business.writes')->group(function () use ($module) {
+                if ($module === 'incident-management') {
+                    Route::post('/', [SupportModuleController::class, 'store']);
+                } else {
+                    Route::post('/', 'store');
+                }
+                Route::post('{case}/links', [SupportModuleController::class, 'link'])->whereNumber('case');
+                Route::post('{case}/update', 'update')->whereNumber('case');
+                Route::post('{case}/messages', 'message')->whereNumber('case');
+                Route::post('{case}/attachments', 'upload')->whereNumber('case');
+                Route::post('{case}/work-items', 'work')->whereNumber('case');
+                Route::post('{case}/work-items/{work}', 'work')->whereNumber(['case', 'work']);
+                Route::post('{case}/resolution', 'resolution')->whereNumber('case');
+            });
+        });
+    }
+    Route::prefix('support-cases')->controller(SupportCaseController::class)->group(function () {
         Route::get('/', 'index');
         Route::get('options', 'options');
+        Route::get('request-options', 'requestOptions');
+        Route::get('my-work', [AssignedSupportWorkController::class, 'index']);
+        Route::get('my-work/{work}', [AssignedSupportWorkController::class, 'show'])->whereNumber('work');
+        Route::get('my-work/{work}/evidence', [AssignedSupportWorkController::class, 'evidence'])->whereNumber('work');
         Route::get('{case}', 'show')->whereNumber('case');
         Route::get('{case}/attachments/{attachment}', 'download')->whereNumber(['case', 'attachment']);
         Route::middleware('business.writes')->group(function () {
@@ -24,12 +54,25 @@ Route::middleware(['auth:api', 'throttle:60,1'])->group(function () {
             Route::post('{case}/update', 'update')->whereNumber('case');
             Route::post('{case}/messages', 'message')->whereNumber('case');
             Route::post('{case}/attachments', 'upload')->whereNumber('case');
+            Route::post('{case}/warehouse-evidence', 'linkEvidence')->whereNumber('case');
+            Route::post('{case}/linked-evidence', 'linkedEvidence')->whereNumber('case');
             Route::post('{case}/cancel-order', 'cancel')->whereNumber('case');
             Route::post('{case}/refunds', 'refund')->whereNumber('case');
             Route::post('{case}/refunds/{refund}', 'refundAction')->whereNumber(['case', 'refund']);
+            Route::post('{case}/work-items', 'work')->whereNumber('case');
+            Route::post('{case}/work-items/{work}', 'work')->whereNumber(['case', 'work']);
+            Route::post('{case}/resolution', 'resolution')->whereNumber('case');
+            Route::post('{case}/publish-plan', 'publishPlan')->whereNumber('case');
+            Route::post('{case}/link-context', 'linkContext')->whereNumber('case');
+            Route::post('{case}/request-info', 'requestInfo')->whereNumber('case');
+            Route::post('{case}/reopen', 'reopen')->whereNumber('case');
+            Route::post('my-work/{work}/claim', [AssignedSupportWorkController::class, 'claim'])->whereNumber('work');
+            Route::post('my-work/{work}/update', [AssignedSupportWorkController::class, 'update'])->whereNumber('work');
+            Route::post('my-work/{work}/attachments', 'assignedUpload')->whereNumber('work');
+            Route::post('{case}/links', [SupportModuleController::class, 'link'])->whereNumber('case');
         });
     });
-    Route::prefix('shipping-rate-workspace')->controller(\App\Http\Controllers\ShippingRateWorkspaceController::class)->group(function () {
+    Route::prefix('shipping-rate-workspace')->controller(ShippingRateWorkspaceController::class)->group(function () {
         Route::get('/', 'index');
         Route::post('quote', 'quote');
         Route::get('commercial-readiness', 'commercialReadiness');

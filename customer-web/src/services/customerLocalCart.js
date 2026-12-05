@@ -48,6 +48,16 @@ const normalizeItem = (input, existing = null, touch = true) => ({
   ...(normalizeShopSource(input.shop_source) ? {shop_source: normalizeShopSource(input.shop_source)} : {}),
   ...(text(input.seller_url, 4000) ? { seller_url: text(input.seller_url, 4000) } : {}),
   sku_required: input.sku_required === true,
+  ...(input.platform === '1688' ? { offer_id: text(input.offer_id || input.product_url?.match(/\/offer\/(\d+)/)?.[1], 50) || null,
+    price_status: ['verified', 'estimated', 'manual', 'unverified'].includes(input.price_status) ? input.price_status : 'unverified',
+    sales_unit: text(input.sales_unit, 50) || null,
+    ...(input.price_context && typeof input.price_context === 'object' ? { price_context: {
+      source: text(input.price_context.source, 255), observed_at: text(input.price_context.observed_at, 80) || null,
+      quantity_basis: text(input.price_context.quantity_basis, 50), minimum_quantity: nullablePrice(input.price_context.minimum_quantity),
+      verification_status: text(input.price_status || input.price_context.verification_status, 50), conditions: input.price_status === 'unverified' ? 'Số lượng/ngữ cảnh đã đổi; cần xác nhận lại giá.' : text(input.price_context.conditions, 1000),
+      quantity: nullablePrice(input.quantity), unit_price_cny: input.price_status === 'unverified' ? null : nullablePrice(input.reference_price_cny),
+    } } : {}),
+    quantity_price_basis: ['offer', 'sku'].includes(input.quantity_price_basis) ? input.quantity_price_basis : 'unknown' } : {}),
   created_at: existing?.created_at || input.created_at || now(),
   updated_at: touch ? now() : (input.updated_at || existing?.updated_at || now()),
   revision: touch ? id() : (input.revision || null),
@@ -86,7 +96,7 @@ const write = (customerId, document) => {
   return next;
 };
 
-const identity = (item) => JSON.stringify([item.product_url, item.sku_id || "", attributes(item.selected_attributes), item.product_note || ""]);
+const identity = (item) => JSON.stringify([item.product_url, item.sku_id || (item.platform === '1688' ? item.variant_label || '' : ''), attributes(item.selected_attributes), item.product_note || ""]);
 
 export const getCart = (customerId) => read(customerId);
 
@@ -110,9 +120,47 @@ export const updateItem = (customerId, localItemId, patch) => {
   const items = document.items.map((item) => {
     if (item.local_item_id !== localItemId) return item;
     found = true;
-    return normalizeItem({ ...item, ...patch }, item);
+    const needsQuote = item.platform === '1688' && patch.quantity != null && Number(patch.quantity) !== item.quantity && (item.price_status === 'estimated' || (item.price_status === 'verified' && item.quantity_price_basis !== 'unknown'));
+    return normalizeItem({ ...item, ...patch, ...(needsQuote ? { reference_price_cny: null, price_status: 'unverified', product_note: `${item.product_note || ''}\nCần xác nhận lại giá sau khi đổi số lượng.` } : {}) }, item);
   });
   if (!found) throw new CustomerCartStorageError("ITEM_NOT_FOUND", "Sản phẩm không còn trong giỏ hàng.");
+  return write(customerId, { ...document, items });
+};
+
+// One storage write: invalid rows/quota failures never leave a partial SKU batch.
+export const addManyItems = (customerId, inputs) => {
+  if (!Array.isArray(inputs) || !inputs.length) throw new CustomerCartStorageError('INVALID_ITEM', 'Chưa chọn SKU.');
+  if (inputs.some((input) => !Number.isSafeInteger(Number(input.quantity)) || Number(input.quantity) < 1 || Number(input.quantity) > 100000)) throw new CustomerCartStorageError('INVALID_QUANTITY', 'Số lượng SKU không hợp lệ.');
+  const document = read(customerId);
+  const incoming = inputs.map((input) => normalizeItem(input));
+  const seen = new Set();
+  const batchIdentity = (item) => JSON.stringify([item.offer_id, item.sku_id || item.variant_label, attributes(item.selected_attributes)]);
+  for (const item of incoming) {
+    if (item.platform !== '1688' || !item.title || !item.product_url || !item.offer_id || (item.sku_required && !item.sku_id)) throw new CustomerCartStorageError('INVALID_ITEM', 'Dòng 1688 thiếu thông tin hợp lệ.');
+    const key = batchIdentity(item);
+    if (seen.has(key)) throw new CustomerCartStorageError('DUPLICATE_SKU', 'Có dòng SKU trùng trong lần thêm này.');
+    seen.add(key);
+  }
+  const items = [...document.items];
+  for (const item of incoming) {
+    const index = items.findIndex((existing) => existing.platform === '1688' && batchIdentity(existing) === batchIdentity(item));
+    if (index < 0) items.push(item);
+    else {
+      const existing = items[index];
+      const quantity = existing.quantity + item.quantity;
+      if (quantity > 100000) throw new CustomerCartStorageError('QUANTITY_LIMIT', 'Tổng số lượng SKU vượt 100.000.');
+      const needsQuote = item.price_status !== 'manual' && (item.price_status === 'estimated' || item.quantity_price_basis !== 'unknown' || existing.reference_price_cny !== item.reference_price_cny);
+      const note = [...new Set([existing.product_note, item.product_note].filter(Boolean))].join('\n');
+      items[index] = normalizeItem({ ...item, quantity, product_note: note, ...(needsQuote ? { reference_price_cny: null, price_status: 'unverified', product_note: `${note}\nCần xác nhận lại giá sau khi gộp số lượng SKU.` } : {}) }, existing);
+    }
+  }
+  // A newly combined offer quantity invalidates earlier aggregate quotes too.
+  const changedOffers = new Set(incoming.filter((item) => item.quantity_price_basis === 'offer' && document.items.some((existing) => existing.platform === '1688' && existing.offer_id === item.offer_id)).map((item) => item.offer_id));
+  for (let index = 0; index < items.length; index++) {
+    const item = items[index];
+    if (item.platform === '1688' && changedOffers.has(item.offer_id) && item.price_status === 'verified') items[index] = normalizeItem({ ...item, reference_price_cny: null, price_status: 'unverified', product_note: `${item.product_note || ''}\nCần xác nhận giá bậc sau khi thay đổi tổng số lượng offer.` }, item);
+  }
+  if (items.length > MAX_ITEMS) throw new CustomerCartStorageError('CART_LIMIT', `Giỏ hàng chỉ hỗ trợ tối đa ${MAX_ITEMS} dòng sản phẩm.`);
   return write(customerId, { ...document, items });
 };
 
@@ -185,7 +233,9 @@ export const deleteDraft = (customerId, draftId) => writeDrafts(customerId, getD
 export const restoreDraftToCart = (customerId, draftId) => {
   const draft = getDrafts(customerId).find((entry) => entry.draft_id === draftId);
   if (!draft) throw new CustomerCartStorageError("DRAFT_NOT_FOUND", "Bản nháp không còn tồn tại.");
-  draft.items.forEach((item) => addItem(customerId, item));
+  const wholesale = draft.items.filter((item) => item.platform === '1688');
+  if (wholesale.length) addManyItems(customerId, wholesale);
+  draft.items.filter((item) => item.platform !== '1688').forEach((item) => addItem(customerId, item));
   if (draft.request_note && !getCart(customerId).request_note) updateRequestNote(customerId, draft.request_note);
   return getCart(customerId);
 };

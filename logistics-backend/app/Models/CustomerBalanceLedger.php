@@ -6,6 +6,11 @@ use Illuminate\Database\Eloquent\Model;
 
 class CustomerBalanceLedger extends Model
 {
+    public function voucher()
+    {
+        return $this->belongsTo(PaymentVoucher::class, 'payment_voucher_id');
+    }
+
     protected $fillable = [
         'customer_id',
         'payment_voucher_id',

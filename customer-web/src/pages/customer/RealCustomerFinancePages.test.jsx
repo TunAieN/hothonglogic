@@ -373,7 +373,7 @@ describe("RealWalletPage intent creation", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("chưa thể làm mới đầy đủ số dư và lịch sử");
     expect(screen.getByRole("button", { name: /Thử lại/ })).toBeInTheDocument();
     expect(createCustomerTopupIntent).not.toHaveBeenCalled();
-    expect(getCustomerLedger).not.toHaveBeenCalled();
+    expect(getCustomerLedger).toHaveBeenCalledWith({ page: 1, per_page: 20 });
   });
 
   it("does not show a success toast for an expired transaction", async () => {
@@ -398,7 +398,7 @@ describe("RealWalletPage intent creation", () => {
     await waitFor(() => expect(getCustomerPaymentIntents).toHaveBeenLastCalledWith(expect.objectContaining({ status: "expired", search: "VT123", page: 1, per_page: 10 })));
   });
 
-  it("paginates with the existing list endpoint and never requests ledger data", async () => {
+  it("paginates payment intents independently of the wallet ledger", async () => {
     const rows = Array.from({ length: 25 }, (_, index) => intent({
       reference: `VT${String(25 - index).padStart(22, "0")}`,
       amount_vnd: (index + 1) * 10000,
@@ -415,7 +415,7 @@ describe("RealWalletPage intent creation", () => {
 
     render(<RealWalletPage />);
     expect(await screen.findByText("Hiển thị 1–10 trong tổng số 25 giao dịch")).toBeInTheDocument();
-    expect(getCustomerLedger).not.toHaveBeenCalled();
+    expect(getCustomerLedger).toHaveBeenCalledWith({ page: 1, per_page: 20 });
     expect(screen.queryByText("Biến động số dư")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Trang 3" }));

@@ -33,6 +33,7 @@ final class CustomerPricingQuote
             'rate' => (string) $rate->rate, 'effective_from' => $rate->effective_from?->toIso8601String(),
             'updated_at' => $rate->updated_at?->toIso8601String(),
             'checked_at' => now()->toIso8601String(),
+            ...app(\App\Services\ExchangeRates\ExchangeRateSyncService::class)->referenceHealth(),
             'notice' => 'Tỷ giá đang được áp dụng trong hệ thống. Ngày cập nhật dữ liệu có thể khác ngày tra cứu; tỷ giá đơn hàng được xác nhận khi xử lý.',
         ] : null;
     }

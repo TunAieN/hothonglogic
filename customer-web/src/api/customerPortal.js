@@ -86,13 +86,23 @@ export const updateVoucherCollection = (id, action, method, deliveryMethod) => {
 };
 export const getCustomerPricing = () => request("pricing");
 export const estimateCustomerPricing = (input) => request("pricing/estimate", json("POST", input));
-export const getSupportCases = (params = {}) => request(`support-cases?${new URLSearchParams(Object.entries(params).filter(([, value]) => value !== '' && value != null))}`);
+export const getSupportCases = (params = {}) => {
+  const query = new URLSearchParams();
+  Object.entries(params).forEach(([key, value]) => {
+    if (value === '' || value == null) return;
+    if (Array.isArray(value)) value.forEach(item => query.append(`${key}[]`, item));
+    else query.set(key, String(value));
+  });
+  return request(`support-cases?${query}`);
+};
 export const getSupportCase = (id) => request(`support-cases/${encodeURIComponent(id)}`);
+export const getSupportRequestOptions = (orderId) => request(`support-cases/request-options${orderId ? `?order_id=${encodeURIComponent(orderId)}` : ''}`);
+export const decideSupportPlan = (id, input) => request(`support-cases/${encodeURIComponent(id)}/plan-decision`, json('POST', input));
 export const getSupportOptions = (q) => request(`support-cases/options?${new URLSearchParams({ kind: 'order', q })}`);
 export const createSupportCase = (input, files = []) => {
   if (!files.length) return request('support-cases', json('POST', input));
   const body = new FormData();
-  Object.entries(input).forEach(([key, value]) => { if (value != null) body.append(key, String(value)); });
+    Object.entries(input).forEach(([key, value]) => { if (value != null) body.append(key, typeof value === 'object' ? JSON.stringify(value) : String(value)); });
   files.forEach(file => body.append('files[]', file));
   return request('support-cases', { method: 'POST', body });
 };

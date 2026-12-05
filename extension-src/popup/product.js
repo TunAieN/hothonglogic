@@ -81,7 +81,7 @@ export async function loadCurrentProduct() {
       if (!error.message.includes("Receiving end does not exist")) throw error;
       await chrome.scripting.executeScript({
         target: { tabId: tab.id },
-        files: ["content/scraper.js", "content/content.js"],
+        files: ["shared/1688-rendered-price.js", "shared/sku-extractor.js", "shared/product-contract.js", "content/scraper.js", "content/content.js"],
       });
       response = await sendExtractMessage(tab.id);
     }

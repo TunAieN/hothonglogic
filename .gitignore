@@ -62,3 +62,41 @@ Thumbs.db
 # Editors
 .idea/
 .vscode/
+
+# Local acceptance captures, database snapshots and one-off handover reports.
+# Product regression fixtures under scripts/fixtures remain versioned.
+/docs/customer-support-complete-20261205/
+/docs/support-center-20261204/
+/docs/support-center-20261205/
+/docs/support-center-workflows-20261205/
+/docs/support-modules-20261205/
+/docs/order-modal-balanced-20261204/
+/docs/orders-modal-sizing-20261204/
+/docs/orders-modal-unified-20261204/
+/docs/orders-ui-final-20261204/
+/docs/tracking-redesign-20261204/
+/docs/reference/1688-evidence-20261203/
+/docs/*-HANDOVER-2026120*.txt
+/docs/SUPPORT-CENTER-ADMIN-MODAL-20261203.txt
+/docs/1688-*-20261203.json
+/docs/order-modal-*-20261204.json
+/docs/orders-modal-*-20261204.json
+/docs/orders-ui-*-20261203.json
+/docs/orders-ui-*-20261204.json
+/docs/1688-redesign-localhost-check.json
+/docs/1688-redesign-preserved-source-baseline.json
+/docs/1688-redesign-preserved-source-check.json
+/docs/1688-v107-calculation-checks.json
+/docs/1688-v107-taobao-tmall-source-comparison.json
+/docs/SUPPORT-CENTER-UI-REDESIGN-20261203.txt
+/docs/reference/orders-ui-20261203/
+
+# Private exports must not enter a feature commit. SQL migration sources remain allowed.
+*.dump
+*.backup.sql
+*backup*.sql
+/logistics_system*.sql
+/logistics-backend/logistics_system*.sql
+*.private.key
+id_rsa
+id_ed25519

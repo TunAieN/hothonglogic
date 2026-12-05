@@ -93,6 +93,12 @@ export type PackageItemDetail = {
   variant?: string;
   expectedQuantity: number;
   receivedQuantity?: number;
+  damagedQuantity?: number | null;
+  missingQuantity?: number;
+  goodQuantity?: number | null;
+  discrepancyType?: string | null;
+  receivedSku?: string | null;
+  receivedVariant?: string | null;
   conditionStatus?: string;
   note?: string;
 };

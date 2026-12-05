@@ -1,6 +1,6 @@
-﻿import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Alert, Button, DatePicker, Form, InputNumber, Modal, Popconfirm, Space, Table, Tag, Typography, message } from "antd";
-import { CheckCircleOutlined, CloseCircleOutlined, PlusOutlined, ReloadOutlined } from "@ant-design/icons";
+import { CheckCircleOutlined, CloseCircleOutlined } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import dayjs from "dayjs";
 import type { ColumnsType } from "antd/es/table";
@@ -9,12 +9,14 @@ import {
   createExchangeRate,
   deactivateExchangeRate,
   fetchExchangeRates,
+  rateDate,
   type ExchangeRate,
 } from "./api";
 import { formatExchangeRate } from "../../shared/utils/currency";
 import { Can } from "../../shared/auth/Can";
+import { SyncPanel } from "./SyncPanel";
 
-const { Title, Text } = Typography;
+const { Text } = Typography;
 
 type FormValues = {
   rate: number;
@@ -40,6 +42,7 @@ export const ExchangeRatesPage = () => {
       setOpen(false);
       form.resetFields();
       await queryClient.invalidateQueries({ queryKey: ["exchange-rates"] });
+      await queryClient.invalidateQueries({ queryKey: ["exchange-sync"] });
     },
     onError: (error) => messageApi.error(error instanceof Error ? error.message : "Không tạo được tỷ giá"),
   });
@@ -49,6 +52,7 @@ export const ExchangeRatesPage = () => {
     onSuccess: async () => {
       messageApi.success("Đã kích hoạt tỷ giá");
       await queryClient.invalidateQueries({ queryKey: ["exchange-rates"] });
+      await queryClient.invalidateQueries({ queryKey: ["exchange-sync"] });
     },
     onError: (error) => messageApi.error(error instanceof Error ? error.message : "Không kích hoạt được tỷ giá"),
   });
@@ -58,11 +62,11 @@ export const ExchangeRatesPage = () => {
     onSuccess: async () => {
       messageApi.success("Đã ngừng tỷ giá");
       await queryClient.invalidateQueries({ queryKey: ["exchange-rates"] });
+      await queryClient.invalidateQueries({ queryKey: ["exchange-sync"] });
     },
     onError: (error) => messageApi.error(error instanceof Error ? error.message : "Không ngừng được tỷ giá"),
   });
 
-  const activeRate = useMemo(() => data.find((item) => item.is_active), [data]);
 
   const columns: ColumnsType<ExchangeRate> = [
     { title: "Từ tiền tệ", dataIndex: "from_currency", width: 120 },
@@ -71,12 +75,12 @@ export const ExchangeRatesPage = () => {
     {
       title: "Hiệu lực từ",
       dataIndex: "effective_from",
-      render: (value) => (value ? dayjs(value).format("DD/MM/YYYY HH:mm") : "-"),
+      render: (value) => (value ? rateDate(value).format("DD/MM/YYYY HH:mm") : "-"),
     },
     {
       title: "Hiệu lực đến",
       dataIndex: "effective_to",
-      render: (value) => (value ? dayjs(value).format("DD/MM/YYYY HH:mm") : "-"),
+      render: (value) => (value ? rateDate(value).format("DD/MM/YYYY HH:mm") : "-"),
     },
     {
       title: "Trạng thái",
@@ -99,7 +103,7 @@ export const ExchangeRatesPage = () => {
               cancelText="Hủy"
               onConfirm={() => activateMutation.mutate(record.id)}
             >
-              <Button icon={<CheckCircleOutlined />}>Kích hoạt</Button>
+              <Button loading={activateMutation.isPending} disabled={activateMutation.isPending || deactivateMutation.isPending} icon={<CheckCircleOutlined />}>Kích hoạt</Button>
             </Popconfirm>
             </Can>
           )}
@@ -112,7 +116,7 @@ export const ExchangeRatesPage = () => {
               cancelText="Hủy"
               onConfirm={() => deactivateMutation.mutate(record.id)}
             >
-              <Button icon={<CloseCircleOutlined />}>Ngừng</Button>
+              <Button loading={deactivateMutation.isPending} disabled={activateMutation.isPending || deactivateMutation.isPending} icon={<CloseCircleOutlined />}>Ngừng</Button>
             </Popconfirm>
             </Can>
           )}
@@ -123,6 +127,7 @@ export const ExchangeRatesPage = () => {
 
   const handleSubmit = async () => {
     const values = await form.validateFields();
+    if (createMutation.isPending) return;
     createMutation.mutate({
       from_currency: "CNY",
       to_currency: "VND",
@@ -134,41 +139,15 @@ export const ExchangeRatesPage = () => {
   };
 
   return (
-    <div style={{ padding: 24 }}>
+    <div className="fx-page">
       {contextHolder}
-      <Space direction="vertical" size={20} style={{ width: "100%" }}>
-        <Space align="center" style={{ justifyContent: "space-between", width: "100%" }}>
-          <div>
-            <Title level={3} style={{ margin: 0 }}>Quản lý tỷ giá</Title>
-            <Text type="secondary">Tỷ giá CNY/VND được chốt vào đơn khi đơn chuyển sang đặt hàng.</Text>
-          </div>
-          <Space>
-            <Button icon={<ReloadOutlined />} onClick={() => refetch()}>Tải lại</Button>
-            <Can permission="exchange_rates.update">
-              <Button type="primary" icon={<PlusOutlined />} onClick={() => setOpen(true)}>Tạo tỷ giá mới</Button>
-            </Can>
-          </Space>
-        </Space>
-
-        <Alert
-          type="warning"
-          showIcon
-          message="Thay đổi tỷ giá active chỉ áp dụng cho các đơn chưa chốt tỷ giá. Đơn đã chốt không tự đổi theo tỷ giá mới."
-        />
-
-        <div style={{ border: "1px solid #f0f0f0", borderRadius: 8, padding: 16, background: "#fff" }}>
-          <Text type="secondary">Tỷ giá đang áp dụng</Text>
-          <Title level={4} style={{ margin: "4px 0 0" }}>
-            {activeRate ? formatExchangeRate(activeRate.rate) : "Chưa có tỷ giá active"}
-          </Title>
-        </div>
-
-        <Table rowKey="id" loading={isLoading} columns={columns} dataSource={data} pagination={{ pageSize: 10 }} />
-      </Space>
+      <SyncPanel onCreateManual={() => setOpen(true)} onRefresh={() => refetch()} appliedHistory={
+        <Table rowKey="id" size="small" loading={isLoading} columns={columns} dataSource={data} scroll={{ x: 850 }} pagination={{ pageSize: 5, showSizeChanger: false }} />
+      } />
 
       <Modal title="Tạo tỷ giá mới" open={open} onCancel={() => setOpen(false)} onOk={handleSubmit} confirmLoading={createMutation.isPending} okText="Tạo và kích hoạt" cancelText="Hủy">
-        <Form form={form} layout="vertical" initialValues={{ rate: 3600, effective_from: dayjs() }}>
-          <Alert type="info" showIcon message="Tạo tỷ giá active mới sẽ ngừng tỷ giá active hiện tại. Lịch sử tỷ giá cũ vẫn được giữ." style={{ marginBottom: 16 }} />
+        <Form form={form} layout="vertical" initialValues={{ effective_from: dayjs() }}>
+          <Alert type="info" showIcon title="Tạo tỷ giá active mới sẽ ngừng tỷ giá active hiện tại. Lịch sử tỷ giá cũ vẫn được giữ." style={{ marginBottom: 16 }} />
           <Form.Item label="1 CNY bằng bao nhiêu VND" name="rate" rules={[{ required: true, message: "Nhập tỷ giá" }, { type: "number", min: 0.0001, message: "Tỷ giá phải lớn hơn 0" }]}>
             <InputNumber style={{ width: "100%" }} min={0} precision={4} controls={false} />
           </Form.Item>

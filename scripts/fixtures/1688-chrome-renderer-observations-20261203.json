@@ -1,0 +1,1110 @@
+{
+  "provenance": "Actual user-supplied Chrome 1.0.3 diagnostic snapshots; currency symbols were masked in these originals and must remain unknown.",
+  "records": [
+    {
+      "offer_id": "1098078728971",
+      "requested_sku_id": null,
+      "run_status": "completed",
+      "outcome": "unavailable",
+      "price_regions": [
+        {
+          "children": [
+            {
+              "children": [
+                {
+                  "children": [
+                    {
+                      "classes": [
+                        "price-integer"
+                      ],
+                      "computed_strike_through": false,
+                      "count_or_review_hint": false,
+                      "currencies": [],
+                      "recommendation_context": false,
+                      "rendered_text_shape": "753.631",
+                      "sku_context": false,
+                      "struck_through": false,
+                      "tag": "span",
+                      "visible": true
+                    },
+                    {
+                      "classes": [
+                        "od-price-literal"
+                      ],
+                      "computed_strike_through": false,
+                      "count_or_review_hint": false,
+                      "currencies": [],
+                      "recommendation_context": false,
+                      "rendered_text_shape": " ",
+                      "sku_context": false,
+                      "struck_through": false,
+                      "tag": "span",
+                      "visible": true
+                    },
+                    {
+                      "classes": [
+                        "price-symbol"
+                      ],
+                      "computed_strike_through": false,
+                      "count_or_review_hint": false,
+                      "currencies": [],
+                      "recommendation_context": false,
+                      "rendered_text_shape": "□",
+                      "sku_context": false,
+                      "struck_through": false,
+                      "tag": "span",
+                      "visible": true
+                    }
+                  ],
+                  "classes": [
+                    "price-info"
+                  ],
+                  "computed_strike_through": false,
+                  "count_or_review_hint": false,
+                  "currencies": [],
+                  "recommendation_context": false,
+                  "rendered_text_shape": "753.631\n \n□",
+                  "sku_context": false,
+                  "struck_through": false,
+                  "tag": "div",
+                  "visible": true
+                }
+              ],
+              "classes": [
+                "price-comp"
+              ],
+              "computed_strike_through": false,
+              "count_or_review_hint": false,
+              "currencies": [],
+              "recommendation_context": false,
+              "rendered_text_shape": "753.631\n \n□",
+              "sku_context": false,
+              "struck_through": false,
+              "tag": "div",
+              "visible": true
+            },
+            {
+              "children": [],
+              "classes": [],
+              "computed_strike_through": false,
+              "count_or_review_hint": false,
+              "currencies": [],
+              "recommendation_context": false,
+              "rendered_text_shape": "□□□ □□□ □□□ □□□ □□ 1 □□□",
+              "sku_context": false,
+              "struck_through": false,
+              "tag": "p",
+              "visible": true
+            }
+          ],
+          "classes": [
+            "price-component"
+          ],
+          "computed_strike_through": false,
+          "count_or_review_hint": false,
+          "currencies": [],
+          "excluded_by_product_scope": false,
+          "matched_region_selectors": [
+            "[class*=\"price-component\"]"
+          ],
+          "parents": [
+            {
+              "classes": [
+                "od-price-container",
+                "od-price-container-step"
+              ],
+              "tag": "div",
+              "visible": true
+            },
+            {
+              "classes": [
+                "module-od-main-price",
+                "cart-gap"
+              ],
+              "tag": "div",
+              "visible": true
+            },
+            {
+              "classes": [],
+              "tag": "div",
+              "visible": true
+            },
+            {
+              "classes": [
+                "ms-container",
+                "cart-sider-scrollbar"
+              ],
+              "tag": "div",
+              "visible": true
+            }
+          ],
+          "recommendation_context": false,
+          "rendered_text_shape": "753.631\n \n□\n\n□□□ □□□ □□□ □□□ □□ 1 □□□",
+          "sku_context": false,
+          "struck_through": false,
+          "tag": "div",
+          "visible": true
+        },
+        {
+          "children": [
+            {
+              "children": [
+                {
+                  "children": [
+                    {
+                      "classes": [
+                        "price-integer"
+                      ],
+                      "computed_strike_through": false,
+                      "count_or_review_hint": false,
+                      "currencies": [],
+                      "recommendation_context": false,
+                      "rendered_text_shape": "692.525",
+                      "sku_context": false,
+                      "struck_through": false,
+                      "tag": "span",
+                      "visible": true
+                    },
+                    {
+                      "classes": [
+                        "od-price-literal"
+                      ],
+                      "computed_strike_through": false,
+                      "count_or_review_hint": false,
+                      "currencies": [],
+                      "recommendation_context": false,
+                      "rendered_text_shape": " ",
+                      "sku_context": false,
+                      "struck_through": false,
+                      "tag": "span",
+                      "visible": true
+                    },
+                    {
+                      "classes": [
+                        "price-symbol"
+                      ],
+                      "computed_strike_through": false,
+                      "count_or_review_hint": false,
+                      "currencies": [],
+                      "recommendation_context": false,
+                      "rendered_text_shape": "□",
+                      "sku_context": false,
+                      "struck_through": false,
+                      "tag": "span",
+                      "visible": true
+                    }
+                  ],
+                  "classes": [
+                    "price-info"
+                  ],
+                  "computed_strike_through": false,
+                  "count_or_review_hint": false,
+                  "currencies": [],
+                  "recommendation_context": false,
+                  "rendered_text_shape": "692.525\n \n□",
+                  "sku_context": false,
+                  "struck_through": false,
+                  "tag": "div",
+                  "visible": true
+                }
+              ],
+              "classes": [
+                "price-comp"
+              ],
+              "computed_strike_through": false,
+              "count_or_review_hint": false,
+              "currencies": [],
+              "recommendation_context": false,
+              "rendered_text_shape": "692.525\n \n□",
+              "sku_context": false,
+              "struck_through": false,
+              "tag": "div",
+              "visible": true
+            },
+            {
+              "children": [],
+              "classes": [],
+              "computed_strike_through": false,
+              "count_or_review_hint": false,
+              "currencies": [],
+              "recommendation_context": false,
+              "rendered_text_shape": "300-499 □□□",
+              "sku_context": false,
+              "struck_through": false,
+              "tag": "p",
+              "visible": true
+            }
+          ],
+          "classes": [
+            "price-component"
+          ],
+          "computed_strike_through": false,
+          "count_or_review_hint": false,
+          "currencies": [],
+          "excluded_by_product_scope": false,
+          "matched_region_selectors": [
+            "[class*=\"price-component\"]"
+          ],
+          "parents": [
+            {
+              "classes": [
+                "od-price-container",
+                "od-price-container-step"
+              ],
+              "tag": "div",
+              "visible": true
+            },
+            {
+              "classes": [
+                "module-od-main-price",
+                "cart-gap"
+              ],
+              "tag": "div",
+              "visible": true
+            },
+            {
+              "classes": [],
+              "tag": "div",
+              "visible": true
+            },
+            {
+              "classes": [
+                "ms-container",
+                "cart-sider-scrollbar"
+              ],
+              "tag": "div",
+              "visible": true
+            }
+          ],
+          "recommendation_context": false,
+          "rendered_text_shape": "692.525\n \n□\n\n300-499 □□□",
+          "sku_context": false,
+          "struck_through": false,
+          "tag": "div",
+          "visible": true
+        },
+        {
+          "children": [
+            {
+              "children": [
+                {
+                  "children": [
+                    {
+                      "classes": [
+                        "price-integer"
+                      ],
+                      "computed_strike_through": false,
+                      "count_or_review_hint": false,
+                      "currencies": [],
+                      "recommendation_context": false,
+                      "rendered_text_shape": "631.420",
+                      "sku_context": false,
+                      "struck_through": false,
+                      "tag": "span",
+                      "visible": true
+                    },
+                    {
+                      "classes": [
+                        "od-price-literal"
+                      ],
+                      "computed_strike_through": false,
+                      "count_or_review_hint": false,
+                      "currencies": [],
+                      "recommendation_context": false,
+                      "rendered_text_shape": " ",
+                      "sku_context": false,
+                      "struck_through": false,
+                      "tag": "span",
+                      "visible": true
+                    },
+                    {
+                      "classes": [
+                        "price-symbol"
+                      ],
+                      "computed_strike_through": false,
+                      "count_or_review_hint": false,
+                      "currencies": [],
+                      "recommendation_context": false,
+                      "rendered_text_shape": "□",
+                      "sku_context": false,
+                      "struck_through": false,
+                      "tag": "span",
+                      "visible": true
+                    }
+                  ],
+                  "classes": [
+                    "price-info"
+                  ],
+                  "computed_strike_through": false,
+                  "count_or_review_hint": false,
+                  "currencies": [],
+                  "recommendation_context": false,
+                  "rendered_text_shape": "631.420\n \n□",
+                  "sku_context": false,
+                  "struck_through": false,
+                  "tag": "div",
+                  "visible": true
+                }
+              ],
+              "classes": [
+                "price-comp"
+              ],
+              "computed_strike_through": false,
+              "count_or_review_hint": false,
+              "currencies": [],
+              "recommendation_context": false,
+              "rendered_text_shape": "631.420\n \n□",
+              "sku_context": false,
+              "struck_through": false,
+              "tag": "div",
+              "visible": true
+            },
+            {
+              "children": [],
+              "classes": [],
+              "computed_strike_through": false,
+              "count_or_review_hint": false,
+              "currencies": [],
+              "recommendation_context": false,
+              "rendered_text_shape": "□500 □□□",
+              "sku_context": false,
+              "struck_through": false,
+              "tag": "p",
+              "visible": true
+            }
+          ],
+          "classes": [
+            "price-component"
+          ],
+          "computed_strike_through": false,
+          "count_or_review_hint": false,
+          "currencies": [],
+          "excluded_by_product_scope": false,
+          "matched_region_selectors": [
+            "[class*=\"price-component\"]"
+          ],
+          "parents": [
+            {
+              "classes": [
+                "od-price-container",
+                "od-price-container-step"
+              ],
+              "tag": "div",
+              "visible": true
+            },
+            {
+              "classes": [
+                "module-od-main-price",
+                "cart-gap"
+              ],
+              "tag": "div",
+              "visible": true
+            },
+            {
+              "classes": [],
+              "tag": "div",
+              "visible": true
+            },
+            {
+              "classes": [
+                "ms-container",
+                "cart-sider-scrollbar"
+              ],
+              "tag": "div",
+              "visible": true
+            }
+          ],
+          "recommendation_context": false,
+          "rendered_text_shape": "631.420\n \n□\n\n□500 □□□",
+          "sku_context": false,
+          "struck_through": false,
+          "tag": "div",
+          "visible": true
+        }
+      ],
+      "frame_observations": [
+        {
+          "classification": "no_product_regions_observed_purpose_unconfirmed",
+          "frame_id": 197,
+          "frame_kind": "1688_subframe",
+          "image_count": 0,
+          "matches_offer": false,
+          "offer_id": null,
+          "open_shadow_root_count": 0,
+          "product_data_merged": false,
+          "product_price_regions": 0,
+          "product_title_regions": 0,
+          "ready_state": "complete",
+          "sku_regions": 0,
+          "traversal_truncated": false,
+          "url": "https://air.1688.com/kapp/1688-pc-materials/flow-assets/flow-connect.html",
+          "verification_region_found": false,
+          "visibility_state": "visible"
+        },
+        {
+          "classification": "matching_product_content_candidate",
+          "frame_id": 196,
+          "frame_kind": "1688_subframe",
+          "image_count": 5,
+          "matches_offer": true,
+          "offer_id": "1098078728971",
+          "open_shadow_root_count": 0,
+          "product_data_merged": false,
+          "product_price_regions": 2,
+          "product_title_regions": 0,
+          "ready_state": "complete",
+          "sku_regions": 0,
+          "traversal_truncated": false,
+          "url": "https://air.1688.com/app/upkg-solution/od-panel/sku-panel.html",
+          "verification_region_found": false,
+          "visibility_state": "visible"
+        }
+      ],
+      "main_runtime_roots": [
+        {
+          "accessor_skipped": false,
+          "field_names": [],
+          "matched_product_nodes": 0,
+          "name": "__INIT_DATA",
+          "present": false,
+          "type": "undefined"
+        },
+        {
+          "accessor_skipped": false,
+          "field_names": [],
+          "matched_product_nodes": 0,
+          "name": "__INIT_DATA__",
+          "present": false,
+          "type": "undefined"
+        },
+        {
+          "accessor_skipped": false,
+          "field_names": [],
+          "matched_product_nodes": 0,
+          "name": "__GLOBAL_DATA",
+          "present": false,
+          "type": "undefined"
+        },
+        {
+          "accessor_skipped": false,
+          "field_names": [],
+          "matched_product_nodes": 0,
+          "name": "__GLOBAL_DATA__",
+          "present": false,
+          "type": "undefined"
+        },
+        {
+          "accessor_skipped": false,
+          "field_names": [],
+          "matched_product_nodes": 0,
+          "name": "__ICE_APP_CONTEXT__",
+          "present": false,
+          "type": "undefined"
+        },
+        {
+          "accessor_skipped": false,
+          "field_names": [],
+          "matched_product_nodes": 0,
+          "name": "__INITIAL_STATE__",
+          "present": false,
+          "type": "undefined"
+        },
+        {
+          "accessor_skipped": false,
+          "field_names": [],
+          "matched_product_nodes": 0,
+          "name": "__NEXT_DATA__",
+          "present": false,
+          "type": "undefined"
+        },
+        {
+          "accessor_skipped": false,
+          "field_names": [
+            "content"
+          ],
+          "matched_product_nodes": 0,
+          "name": "offer_details",
+          "present": true,
+          "type": "object"
+        }
+      ]
+    },
+    {
+      "offer_id": "1047564809125",
+      "requested_sku_id": "6073986641828",
+      "run_status": "completed",
+      "outcome": "unavailable",
+      "price_regions": [
+        {
+          "children": [
+            {
+              "children": [
+                {
+                  "children": [
+                    {
+                      "classes": [
+                        "price-integer"
+                      ],
+                      "computed_strike_through": false,
+                      "count_or_review_hint": false,
+                      "currencies": [],
+                      "recommendation_context": false,
+                      "rendered_text_shape": "126.244",
+                      "sku_context": false,
+                      "struck_through": false,
+                      "tag": "span",
+                      "visible": true
+                    },
+                    {
+                      "classes": [
+                        "od-price-literal"
+                      ],
+                      "computed_strike_through": false,
+                      "count_or_review_hint": false,
+                      "currencies": [],
+                      "recommendation_context": false,
+                      "rendered_text_shape": " ",
+                      "sku_context": false,
+                      "struck_through": false,
+                      "tag": "span",
+                      "visible": true
+                    },
+                    {
+                      "classes": [
+                        "price-symbol"
+                      ],
+                      "computed_strike_through": false,
+                      "count_or_review_hint": false,
+                      "currencies": [],
+                      "recommendation_context": false,
+                      "rendered_text_shape": "□",
+                      "sku_context": false,
+                      "struck_through": false,
+                      "tag": "span",
+                      "visible": true
+                    }
+                  ],
+                  "classes": [
+                    "price-info"
+                  ],
+                  "computed_strike_through": false,
+                  "count_or_review_hint": false,
+                  "currencies": [],
+                  "recommendation_context": false,
+                  "rendered_text_shape": "126.244\n \n□",
+                  "sku_context": false,
+                  "struck_through": false,
+                  "tag": "div",
+                  "visible": true
+                }
+              ],
+              "classes": [
+                "price-comp"
+              ],
+              "computed_strike_through": false,
+              "count_or_review_hint": false,
+              "currencies": [],
+              "recommendation_context": false,
+              "rendered_text_shape": "126.244\n \n□",
+              "sku_context": false,
+              "struck_through": false,
+              "tag": "div",
+              "visible": true
+            },
+            {
+              "children": [
+                {
+                  "children": [
+                    {
+                      "classes": [
+                        "old-customer-tag"
+                      ],
+                      "computed_strike_through": false,
+                      "count_or_review_hint": false,
+                      "currencies": [],
+                      "recommendation_context": false,
+                      "rendered_text_shape": "□□ □ □□ 60 □□□",
+                      "sku_context": false,
+                      "struck_through": false,
+                      "tag": "span",
+                      "visible": true
+                    },
+                    {
+                      "classes": [
+                        "v-arrow-down",
+                        "v-arrow-brand"
+                      ],
+                      "computed_strike_through": false,
+                      "count_or_review_hint": false,
+                      "currencies": [],
+                      "recommendation_context": false,
+                      "rendered_text_shape": "",
+                      "sku_context": false,
+                      "struck_through": false,
+                      "tag": "span",
+                      "visible": true
+                    }
+                  ],
+                  "classes": [
+                    "old-customer-tag-tooltip"
+                  ],
+                  "computed_strike_through": false,
+                  "count_or_review_hint": false,
+                  "currencies": [],
+                  "recommendation_context": false,
+                  "rendered_text_shape": "□□ □ □□ 60 □□□",
+                  "sku_context": false,
+                  "struck_through": false,
+                  "tag": "span",
+                  "visible": true
+                }
+              ],
+              "classes": [],
+              "computed_strike_through": false,
+              "count_or_review_hint": false,
+              "currencies": [],
+              "recommendation_context": false,
+              "rendered_text_shape": "□□ □□□□ □□□ □□□ □□□ □□□: 1 □□□.\n□□ □ □□ 60 □□□",
+              "sku_context": false,
+              "struck_through": false,
+              "tag": "p",
+              "visible": true
+            }
+          ],
+          "classes": [
+            "price-component"
+          ],
+          "computed_strike_through": false,
+          "count_or_review_hint": false,
+          "currencies": [],
+          "excluded_by_product_scope": false,
+          "matched_region_selectors": [
+            "[class*=\"price-component\"]"
+          ],
+          "parents": [
+            {
+              "classes": [
+                "od-price-container",
+                "od-price-container-step",
+                "od-price-container-step-compact"
+              ],
+              "tag": "div",
+              "visible": true
+            },
+            {
+              "classes": [
+                "module-od-main-price",
+                "cart-gap"
+              ],
+              "tag": "div",
+              "visible": true
+            },
+            {
+              "classes": [],
+              "tag": "div",
+              "visible": true
+            },
+            {
+              "classes": [
+                "ms-container",
+                "cart-sider-scrollbar"
+              ],
+              "tag": "div",
+              "visible": true
+            }
+          ],
+          "recommendation_context": false,
+          "rendered_text_shape": "126.244\n \n□\n\n□□ □□□□ □□□ □□□ □□□ □□□: 1 □□□.\n□□ □ □□ 60 □□□",
+          "sku_context": false,
+          "struck_through": false,
+          "tag": "div",
+          "visible": true
+        },
+        {
+          "children": [
+            {
+              "children": [
+                {
+                  "children": [
+                    {
+                      "classes": [
+                        "price-integer"
+                      ],
+                      "computed_strike_through": false,
+                      "count_or_review_hint": false,
+                      "currencies": [],
+                      "recommendation_context": false,
+                      "rendered_text_shape": "122.170",
+                      "sku_context": false,
+                      "struck_through": false,
+                      "tag": "span",
+                      "visible": true
+                    },
+                    {
+                      "classes": [
+                        "od-price-literal"
+                      ],
+                      "computed_strike_through": false,
+                      "count_or_review_hint": false,
+                      "currencies": [],
+                      "recommendation_context": false,
+                      "rendered_text_shape": " ",
+                      "sku_context": false,
+                      "struck_through": false,
+                      "tag": "span",
+                      "visible": true
+                    },
+                    {
+                      "classes": [
+                        "price-symbol"
+                      ],
+                      "computed_strike_through": false,
+                      "count_or_review_hint": false,
+                      "currencies": [],
+                      "recommendation_context": false,
+                      "rendered_text_shape": "□",
+                      "sku_context": false,
+                      "struck_through": false,
+                      "tag": "span",
+                      "visible": true
+                    }
+                  ],
+                  "classes": [
+                    "price-info"
+                  ],
+                  "computed_strike_through": false,
+                  "count_or_review_hint": false,
+                  "currencies": [],
+                  "recommendation_context": false,
+                  "rendered_text_shape": "122.170\n \n□",
+                  "sku_context": false,
+                  "struck_through": false,
+                  "tag": "div",
+                  "visible": true
+                }
+              ],
+              "classes": [
+                "price-comp"
+              ],
+              "computed_strike_through": false,
+              "count_or_review_hint": false,
+              "currencies": [],
+              "recommendation_context": false,
+              "rendered_text_shape": "122.170\n \n□",
+              "sku_context": false,
+              "struck_through": false,
+              "tag": "div",
+              "visible": true
+            },
+            {
+              "children": [],
+              "classes": [],
+              "computed_strike_through": false,
+              "count_or_review_hint": false,
+              "currencies": [],
+              "recommendation_context": false,
+              "rendered_text_shape": "50-99",
+              "sku_context": false,
+              "struck_through": false,
+              "tag": "p",
+              "visible": true
+            }
+          ],
+          "classes": [
+            "price-component"
+          ],
+          "computed_strike_through": false,
+          "count_or_review_hint": false,
+          "currencies": [],
+          "excluded_by_product_scope": false,
+          "matched_region_selectors": [
+            "[class*=\"price-component\"]"
+          ],
+          "parents": [
+            {
+              "classes": [
+                "od-price-container",
+                "od-price-container-step",
+                "od-price-container-step-compact"
+              ],
+              "tag": "div",
+              "visible": true
+            },
+            {
+              "classes": [
+                "module-od-main-price",
+                "cart-gap"
+              ],
+              "tag": "div",
+              "visible": true
+            },
+            {
+              "classes": [],
+              "tag": "div",
+              "visible": true
+            },
+            {
+              "classes": [
+                "ms-container",
+                "cart-sider-scrollbar"
+              ],
+              "tag": "div",
+              "visible": true
+            }
+          ],
+          "recommendation_context": false,
+          "rendered_text_shape": "122.170\n \n□\n\n50-99",
+          "sku_context": false,
+          "struck_through": false,
+          "tag": "div",
+          "visible": true
+        },
+        {
+          "children": [
+            {
+              "children": [
+                {
+                  "children": [
+                    {
+                      "classes": [
+                        "price-integer"
+                      ],
+                      "computed_strike_through": false,
+                      "count_or_review_hint": false,
+                      "currencies": [],
+                      "recommendation_context": false,
+                      "rendered_text_shape": "118.096",
+                      "sku_context": false,
+                      "struck_through": false,
+                      "tag": "span",
+                      "visible": true
+                    },
+                    {
+                      "classes": [
+                        "od-price-literal"
+                      ],
+                      "computed_strike_through": false,
+                      "count_or_review_hint": false,
+                      "currencies": [],
+                      "recommendation_context": false,
+                      "rendered_text_shape": " ",
+                      "sku_context": false,
+                      "struck_through": false,
+                      "tag": "span",
+                      "visible": true
+                    },
+                    {
+                      "classes": [
+                        "price-symbol"
+                      ],
+                      "computed_strike_through": false,
+                      "count_or_review_hint": false,
+                      "currencies": [],
+                      "recommendation_context": false,
+                      "rendered_text_shape": "□",
+                      "sku_context": false,
+                      "struck_through": false,
+                      "tag": "span",
+                      "visible": true
+                    }
+                  ],
+                  "classes": [
+                    "price-info"
+                  ],
+                  "computed_strike_through": false,
+                  "count_or_review_hint": false,
+                  "currencies": [],
+                  "recommendation_context": false,
+                  "rendered_text_shape": "118.096\n \n□",
+                  "sku_context": false,
+                  "struck_through": false,
+                  "tag": "div",
+                  "visible": true
+                }
+              ],
+              "classes": [
+                "price-comp"
+              ],
+              "computed_strike_through": false,
+              "count_or_review_hint": false,
+              "currencies": [],
+              "recommendation_context": false,
+              "rendered_text_shape": "118.096\n \n□",
+              "sku_context": false,
+              "struck_through": false,
+              "tag": "div",
+              "visible": true
+            },
+            {
+              "children": [],
+              "classes": [],
+              "computed_strike_through": false,
+              "count_or_review_hint": false,
+              "currencies": [],
+              "recommendation_context": false,
+              "rendered_text_shape": "□100 □□□",
+              "sku_context": false,
+              "struck_through": false,
+              "tag": "p",
+              "visible": true
+            }
+          ],
+          "classes": [
+            "price-component"
+          ],
+          "computed_strike_through": false,
+          "count_or_review_hint": false,
+          "currencies": [],
+          "excluded_by_product_scope": false,
+          "matched_region_selectors": [
+            "[class*=\"price-component\"]"
+          ],
+          "parents": [
+            {
+              "classes": [
+                "od-price-container",
+                "od-price-container-step",
+                "od-price-container-step-compact"
+              ],
+              "tag": "div",
+              "visible": true
+            },
+            {
+              "classes": [
+                "module-od-main-price",
+                "cart-gap"
+              ],
+              "tag": "div",
+              "visible": true
+            },
+            {
+              "classes": [],
+              "tag": "div",
+              "visible": true
+            },
+            {
+              "classes": [
+                "ms-container",
+                "cart-sider-scrollbar"
+              ],
+              "tag": "div",
+              "visible": true
+            }
+          ],
+          "recommendation_context": false,
+          "rendered_text_shape": "118.096\n \n□\n\n□100 □□□",
+          "sku_context": false,
+          "struck_through": false,
+          "tag": "div",
+          "visible": true
+        }
+      ],
+      "frame_observations": [
+        {
+          "classification": "no_product_regions_observed_purpose_unconfirmed",
+          "frame_id": 204,
+          "frame_kind": "1688_subframe",
+          "image_count": 0,
+          "matches_offer": false,
+          "offer_id": null,
+          "open_shadow_root_count": 0,
+          "product_data_merged": false,
+          "product_price_regions": 0,
+          "product_title_regions": 0,
+          "ready_state": "complete",
+          "sku_regions": 0,
+          "traversal_truncated": false,
+          "url": "https://air.1688.com/kapp/1688-pc-materials/flow-assets/flow-connect.html",
+          "verification_region_found": false,
+          "visibility_state": "visible"
+        },
+        {
+          "classification": "matching_product_content_candidate",
+          "frame_id": 203,
+          "frame_kind": "1688_subframe",
+          "image_count": 9,
+          "matches_offer": true,
+          "offer_id": "1047564809125",
+          "open_shadow_root_count": 0,
+          "product_data_merged": false,
+          "product_price_regions": 2,
+          "product_title_regions": 0,
+          "ready_state": "complete",
+          "sku_regions": 0,
+          "traversal_truncated": false,
+          "url": "https://air.1688.com/app/upkg-solution/od-panel/sku-panel.html",
+          "verification_region_found": false,
+          "visibility_state": "visible"
+        }
+      ],
+      "main_runtime_roots": [
+        {
+          "accessor_skipped": false,
+          "field_names": [],
+          "matched_product_nodes": 0,
+          "name": "__INIT_DATA",
+          "present": false,
+          "type": "undefined"
+        },
+        {
+          "accessor_skipped": false,
+          "field_names": [],
+          "matched_product_nodes": 0,
+          "name": "__INIT_DATA__",
+          "present": false,
+          "type": "undefined"
+        },
+        {
+          "accessor_skipped": false,
+          "field_names": [],
+          "matched_product_nodes": 0,
+          "name": "__GLOBAL_DATA",
+          "present": false,
+          "type": "undefined"
+        },
+        {
+          "accessor_skipped": false,
+          "field_names": [],
+          "matched_product_nodes": 0,
+          "name": "__GLOBAL_DATA__",
+          "present": false,
+          "type": "undefined"
+        },
+        {
+          "accessor_skipped": false,
+          "field_names": [],
+          "matched_product_nodes": 0,
+          "name": "__ICE_APP_CONTEXT__",
+          "present": false,
+          "type": "undefined"
+        },
+        {
+          "accessor_skipped": false,
+          "field_names": [],
+          "matched_product_nodes": 0,
+          "name": "__INITIAL_STATE__",
+          "present": false,
+          "type": "undefined"
+        },
+        {
+          "accessor_skipped": false,
+          "field_names": [],
+          "matched_product_nodes": 0,
+          "name": "__NEXT_DATA__",
+          "present": false,
+          "type": "undefined"
+        },
+        {
+          "accessor_skipped": false,
+          "field_names": [
+            "content"
+          ],
+          "matched_product_nodes": 0,
+          "name": "offer_details",
+          "present": true,
+          "type": "object"
+        }
+      ]
+    }
+  ]
+}

@@ -139,6 +139,12 @@ type RawVnPackage = {
     variant_snapshot?: string | null;
     expected_quantity: number;
     received_quantity: number;
+    damaged_quantity?: number | null;
+    missing_quantity?: number;
+    good_quantity?: number | null;
+    discrepancy_type?: string | null;
+    received_sku?: string | null;
+    received_variant?: string | null;
     condition_status: string;
     note?: string | null;
   }>;
@@ -299,7 +305,7 @@ const RECEIPT_PAYLOAD_FIELDS = `
     }
     inspected_items {
       order_item_id product_name_snapshot variant_snapshot expected_quantity
-      received_quantity condition_status note
+      received_quantity damaged_quantity missing_quantity good_quantity discrepancy_type received_sku received_variant condition_status note
     }
     evidences {
       id evidence_type url thumbnail_url original_name mime_type file_size created_at
@@ -373,7 +379,7 @@ const VN_PACKAGE_LIST_FIELDS = `
   }
   inspected_items {
     order_item_id product_name_snapshot variant_snapshot expected_quantity
-    received_quantity condition_status note
+    received_quantity damaged_quantity missing_quantity good_quantity discrepancy_type received_sku received_variant condition_status note
   }
   evidences {
     id evidence_type url thumbnail_url original_name mime_type file_size created_at
@@ -474,7 +480,7 @@ const OVERVIEW_BATCH_FIELDS = `
       }
       inspected_items {
         order_item_id product_name_snapshot variant_snapshot expected_quantity
-        received_quantity condition_status note
+        received_quantity damaged_quantity missing_quantity good_quantity discrepancy_type received_sku received_variant condition_status note
       }
     }
   }
@@ -628,6 +634,7 @@ const mapReceivedPackage = (item: RawVnPackage): ReceivedPackageDraft => ({
         variant: inspected.variant_snapshot ?? undefined,
         expectedQuantity: inspected.expected_quantity,
         receivedQuantity: inspected.received_quantity,
+        damagedQuantity: inspected.damaged_quantity, missingQuantity: inspected.missing_quantity, goodQuantity: inspected.good_quantity, discrepancyType: inspected.discrepancy_type, receivedSku: inspected.received_sku, receivedVariant: inspected.received_variant,
         conditionStatus: inspected.condition_status,
         note: inspected.note ?? undefined,
       }))
@@ -660,6 +667,7 @@ const buildPackageItems = (item: RawVnPackage): PackageItemDetail[] => item.insp
       variant: inspected.variant_snapshot ?? undefined,
       expectedQuantity: inspected.expected_quantity,
       receivedQuantity: inspected.received_quantity,
+        damagedQuantity: inspected.damaged_quantity, missingQuantity: inspected.missing_quantity, goodQuantity: inspected.good_quantity, discrepancyType: inspected.discrepancy_type, receivedSku: inspected.received_sku, receivedVariant: inspected.received_variant,
       conditionStatus: inspected.condition_status,
       note: inspected.note ?? undefined,
     }))
@@ -1051,6 +1059,7 @@ export const inspectVietnamPackageItems = async (
     items: items.map((item) => ({
       order_item_id: item.orderItemId,
       received_quantity: item.receivedQuantity ?? 0,
+      damaged_quantity: item.damagedQuantity ?? null, discrepancy_type: item.discrepancyType || null, received_sku: item.receivedSku || null, received_variant: item.receivedVariant || null,
       condition_status: item.conditionStatus ?? "normal",
       note: item.note,
     })),

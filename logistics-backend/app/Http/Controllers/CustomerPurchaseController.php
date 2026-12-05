@@ -11,6 +11,7 @@ use App\Services\Orders\ChinaPurchaseShipping;
 use App\Services\Orders\CrossBorderShipping;
 use App\Services\Orders\CustomerPurchaseRequestService;
 use App\Services\Orders\OrderPricingService;
+use App\Services\Orders\OrderPlatformFilter;
 use App\Services\Orders\PurchaseCheckout;
 use App\Support\Utf8ValueNormalizer;
 use Carbon\CarbonImmutable;
@@ -237,12 +238,18 @@ class CustomerPurchaseController extends Controller
             'search' => ['nullable', 'string', 'max:100'], 'status' => ['nullable', 'string', 'max:30'],
             'created_from' => ['nullable', 'date_format:Y-m-d'], 'created_to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:created_from'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:50'],
+            'platform' => ['nullable', 'in:1688,taobao,tmall,mixed'],
         ]);
         $baseQuery = $this->ordersQuery($request);
         $statusCounts = (clone $baseQuery)->selectRaw('status, COUNT(*) as aggregate')->groupBy('status')->pluck('aggregate', 'status');
+        $platformCounts = [];
+        foreach ([...OrderPlatformFilter::PLATFORMS, 'mixed'] as $platform) {
+            $platformCounts[$platform] = OrderPlatformFilter::apply(clone $baseQuery, $platform)->count();
+        }
         $query = $baseQuery->latest('created_at')->latest('id');
+        OrderPlatformFilter::apply($query, $filters['platform'] ?? '');
         if ($search = trim((string) ($filters['search'] ?? ''))) {
-            $query->where(fn ($q) => $q->where('order_code', 'like', '%'.$search.'%')->orWhereHas('items', fn ($i) => $i->where('product_name', 'like', '%'.$search.'%')));
+            $query->where(fn ($q) => $q->where('order_code', 'like', '%'.$search.'%')->orWhereHas('items', fn ($i) => $i->where(fn ($fields) => $fields->where('product_name', 'like', '%'.$search.'%')->orWhere('product_link', 'like', '%'.$search.'%'))));
         }
         if ($status = trim((string) ($filters['status'] ?? ''))) {
             $query->where('status', $status);
@@ -259,6 +266,7 @@ class CustomerPurchaseController extends Controller
             'orders' => collect($orders->items())->map(fn ($order) => $this->orderPayload($order)),
             'pagination' => ['current_page' => $orders->currentPage(), 'last_page' => $orders->lastPage(), 'total' => $orders->total()],
             'statistics' => ['total' => (int) $statusCounts->sum(), 'by_status' => $statusCounts->map(fn ($count) => (int) $count)],
+            'platform_counts' => $platformCounts,
         ]);
     }
 
@@ -606,7 +614,7 @@ class CustomerPurchaseController extends Controller
             'creation_source' => Utf8ValueNormalizer::string($order->creation_source, 'orders', (int) $order->id, 'creation_source'),
             'submitted_at' => $order->submitted_at?->toISOString(),
             'note' => $this->purchaseRequests->publicNote(Utf8ValueNormalizer::string($order->note, 'orders', (int) $order->id, 'note')),
-            'product_total_cny' => $order->product_total_cny, 'product_total_vnd' => (int) $order->product_total_vnd,
+            'product_total_cny' => $order->product_total_cny, 'product_total_vnd' => $order->product_total_vnd === null ? null : (int) $order->product_total_vnd,
             'exchange_rate' => $order->exchange_rate, 'currency' => Utf8ValueNormalizer::string($order->currency, 'orders', (int) $order->id, 'currency'), 'created_at' => $order->created_at?->toISOString(), 'updated_at' => $order->updated_at?->toISOString(),
             'item_count' => $order->items->count(), 'quantity' => $order->items->sum('quantity'),
             'items' => $order->items->map(function ($item) {
@@ -616,6 +624,7 @@ class CustomerPurchaseController extends Controller
                     : null;
 
                 return ['id' => $item->id,
+                    'platform' => OrderPlatformFilter::fromUrl($item->product_link),
                     'product_name' => Utf8ValueNormalizer::string($item->product_name, 'order_items', (int) $item->id, 'product_name'),
                     'product_link' => Utf8ValueNormalizer::string($item->product_link, 'order_items', (int) $item->id, 'product_link'),
                     'price_cny' => $metadata['reference_price_known'] ? $item->price_cny : null,

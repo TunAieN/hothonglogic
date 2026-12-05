@@ -295,7 +295,7 @@ class VietnamWarehouseReceiptService
             throw new HttpException(422, 'Ma van don nay chua co chi tiet item tu kho Trung Quoc.');
         }
 
-        if ($submittedItems->count() !== $expectedItems->count()
+        if (count($items) !== $submittedItems->count() || $submittedItems->count() !== $expectedItems->count()
             || $expectedItems->contains(fn ($item) => ! $submittedItems->has((string) $item->order_item_id))) {
             throw new HttpException(422, 'Can kiem tra day du tat ca item trong ma van don.');
         }
@@ -305,12 +305,31 @@ class VietnamWarehouseReceiptService
 
         foreach ($expectedItems as $expectedItem) {
             $input = $submittedItems->get((string) $expectedItem->order_item_id);
-            $receivedQuantity = max(0, (int) ($input['received_quantity'] ?? 0));
+            $receivedQuantity = (int) ($input['received_quantity'] ?? 0);
+            abort_if($receivedQuantity < 0, 422, 'Số lượng thực nhận không được âm.');
             $condition = $this->normalizeCondition($input['condition_status'] ?? 'normal');
             $orderItem = $expectedItem->orderItem;
+            $damaged = isset($input['damaged_quantity']) ? (int) $input['damaged_quantity'] : null;
+            abort_if($damaged !== null && ($damaged < 0 || $damaged > $receivedQuantity), 422, 'Số lượng hỏng phải nằm trong số thực nhận.');
+            $discrepancy = $input['discrepancy_type'] ?? 'none';
+            if ($discrepancy === 'none') {
+                $discrepancy = match (true) {
+                    $damaged > 0 || $condition !== 'normal' => 'damaged', $receivedQuantity < $expectedItem->quantity => 'missing', $receivedQuantity > $expectedItem->quantity => 'excess', default => 'none',
+                };
+            }
+            abort_unless(in_array($discrepancy, ['none', 'missing', 'excess', 'wrong_color', 'wrong_size', 'wrong_sku', 'damaged'], true), 422, 'Loại sai lệch sản phẩm không hợp lệ.');
+            $receivedSku = $this->normalizeOptionalString($input['received_sku'] ?? null);
+            $receivedVariant = $this->normalizeOptionalString($input['received_variant'] ?? null);
+            abort_if(mb_strlen($receivedSku ?? '') > 255 || mb_strlen($receivedVariant ?? '') > 255, 422, 'SKU hoặc màu/cỡ thực nhận quá dài.');
+            abort_if($discrepancy === 'wrong_sku' && ! $receivedSku, 422, 'Cần ghi SKU thực nhận.');
+            abort_if(in_array($discrepancy, ['wrong_color', 'wrong_size'], true) && ! $receivedVariant, 422, 'Cần ghi màu/cỡ thực nhận.');
+            abort_if($discrepancy === 'missing' && $receivedQuantity >= $expectedItem->quantity, 422, 'Loại thiếu sản phẩm không khớp số thực nhận.');
+            abort_if($discrepancy === 'excess' && $receivedQuantity <= $expectedItem->quantity, 422, 'Loại thừa sản phẩm không khớp số thực nhận.');
+            $extended = \Illuminate\Support\Facades\Schema::hasColumn('vn_package_items', 'damaged_quantity');
+            abort_if(! $extended && array_intersect(array_keys($input), ['damaged_quantity', 'discrepancy_type', 'received_sku', 'received_variant']), 503, 'Kiểm hàng chi tiết đang được cập nhật schema.');
 
-            $hasQuantityMismatch = $hasQuantityMismatch || $receivedQuantity !== (int) $expectedItem->quantity;
-            $hasDamagedItem = $hasDamagedItem || $condition !== 'normal';
+            $hasQuantityMismatch = $hasQuantityMismatch || $receivedQuantity !== (int) $expectedItem->quantity || in_array($discrepancy, ['wrong_color', 'wrong_size', 'wrong_sku'], true);
+            $hasDamagedItem = $hasDamagedItem || $condition !== 'normal' || $damaged > 0 || $discrepancy === 'damaged';
 
             $package->inspectedItems()->updateOrCreate(
                 ['order_item_id' => $expectedItem->order_item_id],
@@ -319,6 +338,7 @@ class VietnamWarehouseReceiptService
                     'variant_snapshot' => collect([$orderItem?->size, $orderItem?->color])->filter()->implode(' / ') ?: null,
                     'expected_quantity' => (int) $expectedItem->quantity,
                     'received_quantity' => $receivedQuantity,
+                    ...($extended ? ['damaged_quantity' => $damaged, 'discrepancy_type' => $discrepancy, 'received_sku' => $receivedSku, 'received_variant' => $receivedVariant] : []),
                     'condition_status' => $condition,
                     'note' => $this->normalizeOptionalString($input['note'] ?? null),
                 ],

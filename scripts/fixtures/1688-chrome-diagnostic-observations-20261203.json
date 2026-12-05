@@ -1,0 +1,48 @@
+{
+  "provenance": "Minimal observation subset of the real Chrome JSON supplied by the user; no fabricated DOM or product values.",
+  "exported_at": "2026-12-03T08:52:45.310Z",
+  "records": [
+    {
+      "request_id": "4a2aa621b6f646c48a92de115e9292c3",
+      "offer_id": "1047564809125",
+      "requested_sku_id": null,
+      "phase": "completed",
+      "outcome": "unavailable",
+      "started_at": "2026-12-03T08:48:44.322Z",
+      "completed_at": "2026-12-03T08:49:00.672Z",
+      "elapsed_ms": 16350,
+      "extraction": {
+        "visibility_state": "hidden",
+        "ready_state": "complete",
+        "price_region_count": 1,
+        "price_value_type": "undefined",
+        "open_shadow_root_count": 29,
+        "shadow_product_region_count": 0,
+        "image_list_count": 0,
+        "missing_reasons": {
+          "images": "PRODUCT_IMAGES_NOT_FOUND_IN_DOCUMENT_OR_MATCHED_STATE",
+          "price_cny": "PRICE_REGION_PRESENT_BUT_VALUE_UNRECOGNIZED",
+          "skus": "SKU_STATE_AND_GROUPS_NOT_FOUND_VARIANTS_UNKNOWN",
+          "title": "PRODUCT_TITLE_NOT_FOUND"
+        }
+      },
+      "runtime_candidate_names": [
+        "offer_details"
+      ]
+    },
+    {
+      "request_id": "6dedc8dc652f452d825e6d5f56daddc8",
+      "offer_id": "1047564809125",
+      "requested_sku_id": "6073986641828",
+      "phase": "isolated_extraction",
+      "started_at": "2026-12-03T08:52:31.284Z"
+    },
+    {
+      "request_id": "ad00b25cf1c34dd3a583014fe46e0dd5",
+      "offer_id": "1098078728971",
+      "requested_sku_id": null,
+      "phase": "isolated_extraction",
+      "started_at": "2026-12-03T08:52:31.281Z"
+    }
+  ]
+}

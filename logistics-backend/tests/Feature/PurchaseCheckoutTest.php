@@ -38,7 +38,7 @@ final class PurchaseCheckoutTest extends TestCase
                 product_total_cny NUMERIC, product_total_vnd NUMERIC, currency TEXT, created_by INTEGER, account_manager_id INTEGER,
                 created_at TEXT, updated_at TEXT);
             CREATE TABLE order_items (id INTEGER PRIMARY KEY, order_id INTEGER, product_name TEXT, product_link TEXT, price_cny NUMERIC,
-                quantity INTEGER, note TEXT, product_image TEXT, seller TEXT, shop_name TEXT, size TEXT, color TEXT,
+                quantity INTEGER, note TEXT, product_image TEXT, seller TEXT, shop_id TEXT, shop_name TEXT, size TEXT, color TEXT,
                 subtotal_cny NUMERIC, subtotal_vnd NUMERIC, unit_price_vnd NUMERIC, created_at TEXT, updated_at TEXT);
             CREATE TABLE vn_warehouses (id INTEGER PRIMARY KEY, name TEXT, address TEXT, status TEXT);
             CREATE TABLE payment_voucher_packages (id INTEGER PRIMARY KEY, order_id INTEGER, payment_voucher_id INTEGER);

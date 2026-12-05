@@ -8,6 +8,7 @@ use App\Models\CustomerPaymentIntent;
 use App\Models\GhnStagingDispatch;
 use App\Models\PaymentVoucher;
 use App\Models\PaymentVoucherItem;
+use App\Models\RefundRequest;
 use App\Services\Orders\ChinaPurchaseShipping;
 use App\Services\Orders\OrderPricingService;
 use App\Services\Payments\CustomerFinanceService;
@@ -17,6 +18,7 @@ use App\Services\Payments\SepayAccountRegistry;
 use App\Services\Shipping\ShippingRateService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
@@ -110,12 +112,16 @@ class CustomerFinanceController extends Controller
         $data = Validator::make($request->query(), ['page' => ['nullable', 'integer', 'min:1'], 'per_page' => ['nullable', 'integer', 'min:1', 'max:100']])->validate();
         $rows = CustomerBalanceLedger::query()->where('customer_id', $this->customerId($request))
             ->latest('id')->paginate($data['per_page'] ?? 20);
+        $refunds = Schema::hasColumn('refund_requests', 'credited_ledger_id') ? RefundRequest::query()->whereIn('credited_ledger_id', collect($rows->items())->pluck('id'))
+            ->whereHas('supportCase', fn ($q) => $q->where('customer_id', $this->customerId($request)))->get()->keyBy('credited_ledger_id') : collect();
 
         return response()->json([
             'data' => collect($rows->items())->map(fn ($row) => [
                 'id' => $row->id, 'type' => $row->type, 'amount_vnd' => $this->ledgerService->vnd($row->amount),
                 'balance_after_vnd' => $this->ledgerService->vnd($row->balance_after), 'description' => $row->description,
                 'payment_voucher_id' => $row->payment_voucher_id, 'created_at' => $row->created_at?->toIso8601String(),
+                'refund_reference' => $refunds->get($row->id)?->payment_reference,
+                'support_case_id' => $refunds->get($row->id)?->support_case_id,
             ])->values(),
             'meta' => ['current_page' => $rows->currentPage(), 'last_page' => $rows->lastPage(), 'total' => $rows->total()],
         ]);

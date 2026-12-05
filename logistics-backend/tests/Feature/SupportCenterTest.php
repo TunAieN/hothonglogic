@@ -77,7 +77,7 @@ class SupportCenterTest extends TestCase
 
     private function proposal(SupportCase $case, PaymentTransaction $transaction, User $staff, int $amount = 60000): int
     {
-        $this->actingAs($staff, 'api')->postJson('/api/support-cases/'.$case->id.'/refunds', ['payment_transaction_id' => $transaction->id, 'amount_vnd' => $amount, 'reason' => 'Đã xác minh khoản thu và căn cứ hoàn tiền trong hồ sơ.', 'idempotency_key' => (string) Str::uuid()])->assertCreated();
+        $this->actingAs($staff, 'api')->postJson('/api/support-cases/'.$case->id.'/refunds', ['settlement_method' => 'manual', 'payment_transaction_id' => $transaction->id, 'amount_vnd' => $amount, 'reason' => 'Đã xác minh khoản thu và căn cứ hoàn tiền trong hồ sơ.', 'idempotency_key' => (string) Str::uuid()])->assertCreated();
 
         return $case->refunds()->latest('id')->value('id');
     }
@@ -215,13 +215,18 @@ class SupportCenterTest extends TestCase
         $this->assertSame($first->id, $second->id);
         $admin = $this->staff();
         $first->update(['status' => 'verifying']);
-        app(SupportCaseService::class)->update($first, ['version' => $first->version, 'status' => 'resolved', 'result' => 'Đã ghi hướng xử lý và bàn giao xác minh tại kho.'], $admin);
+        try {
+            app(SupportCaseService::class)->update($first, ['version' => $first->version, 'status' => 'resolved', 'result' => 'Đã ghi hướng xử lý và bàn giao xác minh tại kho.'], $admin);
+            $this->fail('Unmatched parcel must not be resolved by a note alone.');
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+            $this->assertSame(422, $e->getStatusCode());
+        }
         $this->assertSame($package->tracking_number, $package->fresh()->tracking_number);
         $this->assertSame('unmatched', $package->fresh()->status);
         $package->withoutEvents(fn () => $package->update(['order_id' => $this->order->id, 'status' => 'matched']));
         $source->sync('cn_warehouse', $package->id);
         $this->assertSame($this->account->customer_id, $first->fresh()->customer_id);
-        $this->assertSame('resolved', $first->fresh()->status);
+        $this->assertSame('verifying', $first->fresh()->status);
     }
 
     public function test_refund_reserves_receipt_capacity_across_cases_and_rejects_overspending(): void
@@ -302,7 +307,12 @@ class SupportCenterTest extends TestCase
             $case = app(WarehouseCaseService::class)->sync('vn_warehouse', $package->id);
             $this->assertSame($case->id, app(WarehouseCaseService::class)->sync('vn_warehouse', $package->id)->id);
             $case->update(['status' => 'verifying']);
-            app(SupportCaseService::class)->update($case, ['version' => $case->version, 'status' => 'resolved', 'result' => 'Đã ghi nhận phương án; lỗi kiện phải xử lý riêng tại kho.'], $this->staff());
+            try {
+                app(SupportCaseService::class)->update($case, ['version' => $case->version, 'status' => 'resolved', 'result' => 'Đã ghi nhận phương án; lỗi kiện phải xử lý riêng tại kho.'], $this->staff());
+                $this->fail('Unresolved warehouse obligations must prevent completion.');
+            } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+                $this->assertSame(422, $e->getStatusCode());
+            }
             $this->assertSame($status, $package->fresh()->inspection_status);
             $this->assertSame('pending', $package->fresh()->error_resolution_status);
             $this->assertSame('waiting_inspection', $package->fresh()->delivery_status);

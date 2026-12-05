@@ -1,25 +1,102 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import RealSupportRequestsPage, { OrderSupportActions } from './RealSupportRequestsPage.jsx';
-import { createSupportCase, getSupportCase, getSupportCases, getCancellationEligibility, replySupportCase, uploadSupportEvidence } from '../../api/customerPortal.js';
+import { createSupportCase, getSupportCase, getSupportCases, getCancellationEligibility, getCustomerOrder, getSupportOptions, getSupportRequestOptions, decideSupportPlan, replySupportCase, uploadSupportEvidence } from '../../api/customerPortal.js';
 
-vi.mock('../../api/customerPortal.js', () => ({ createSupportCase: vi.fn(), getSupportCase: vi.fn(), getSupportCases: vi.fn(), getSupportOptions: vi.fn(), getCustomerOrder: vi.fn(), getCancellationEligibility: vi.fn(), replySupportCase: vi.fn(), uploadSupportEvidence: vi.fn(), supportEvidenceUrl: (id, file) => `/customer-portal/support-cases/${id}/attachments/${file}` }));
+vi.mock('../../api/customerPortal.js', () => ({ createSupportCase: vi.fn(), getSupportCase: vi.fn(), getSupportCases: vi.fn(), getSupportOptions: vi.fn(), getSupportRequestOptions: vi.fn(), decideSupportPlan: vi.fn(), getCustomerOrder: vi.fn(), getCancellationEligibility: vi.fn(), replySupportCase: vi.fn(), uploadSupportEvidence: vi.fn(), supportEvidenceUrl: (id, file) => `/customer-portal/support-cases/${id}/attachments/${file}` }));
 const row = { id: 51, code: 'YC-QA-51', title: 'Kiểm tra kiện hàng', type: 'support', status: 'waiting_customer', description: 'Vui lòng kiểm tra tình trạng kiện.', updated_at: '2026-12-02T04:00:00Z', order: { id: 7, order_code: 'QA-ORDER-7' } };
 const detail = { ...row, messages: [{ id: 1, author: 'Nhân viên hỗ trợ', body: 'Vui lòng gửi ảnh nhãn kiện.', created_at: row.updated_at }], attachments: [], actions: [{ id: 1, action: 'created', created_at: row.updated_at }], refunds: [] };
 beforeEach(() => {
   vi.clearAllMocks(); window.history.replaceState({}, '', '/tai-khoan/ho-tro');
-  getSupportCases.mockResolvedValue({ data: [row], meta: { total: 1, last_page: 1 }, orders: [row.order] });
-  getSupportCase.mockResolvedValue({ case: detail }); createSupportCase.mockResolvedValue({ id: 52 });
-  replySupportCase.mockResolvedValue({ ok: true }); uploadSupportEvidence.mockResolvedValue({ ok: true });
+  getSupportCases.mockResolvedValue({ data: [row], meta: { total: 1, last_page: 1 }, orders: [row.order], stats: { total: 1, processing: 0, waiting_customer: 1, resolved: 0 } });
+  getSupportCase.mockResolvedValue({ case: detail }); createSupportCase.mockResolvedValue({ id: 52, code: 'YC-QA-52' });
+  getSupportOptions.mockResolvedValue({ data: [row.order] }); getCustomerOrder.mockResolvedValue({ order: row.order }); getCancellationEligibility.mockResolvedValue({ can_request: true });
+  getSupportRequestOptions.mockResolvedValue({ items: [{ id: 3, product_name: 'SKU nguồn', color: 'Đỏ', size: 'L', quantity: 5 }], trackings: [], vouchers: [], addresses: [] }); decideSupportPlan.mockResolvedValue({ ok: true }); replySupportCase.mockResolvedValue({ ok: true }); uploadSupportEvidence.mockResolvedValue({ ok: true });
 });
 
 describe('Customer support backed by customer API', () => {
+  it('keeps the list full width and preserves draft when closing the existing modal', async () => {
+    render(<RealSupportRequestsPage />); await screen.findByText('YC-QA-51');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    const trigger = screen.getByRole('button', { name: 'Tạo yêu cầu hỗ trợ' }); trigger.focus(); fireEvent.click(trigger);
+    fireEvent.change(screen.getByLabelText('Tiêu đề vấn đề'), { target: { value: 'Bản nháp không bị mất' } });
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument(); expect(trigger).toHaveFocus();
+    fireEvent.click(trigger); expect(screen.getByLabelText('Tiêu đề vấn đề')).toHaveValue('Bản nháp không bị mất');
+    expect(createSupportCase).not.toHaveBeenCalled();
+  });
+
+  it('validates evidence before submission and permits removing rejected files', async () => {
+    render(<RealSupportRequestsPage />); await screen.findByText('YC-QA-51');
+    fireEvent.click(screen.getByRole('button', { name: 'Tạo yêu cầu hỗ trợ' }));
+    fireEvent.change(screen.getByLabelText('Bằng chứng yêu cầu'), { target: { files: [new File(['x'], 'clip.mp4', { type: 'video/mp4' })] } });
+    expect(screen.getByText('Chỉ chấp nhận ảnh JPG, PNG, WebP hoặc tài liệu PDF.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu' }));
+    expect(screen.getByLabelText('Tiêu đề vấn đề')).toHaveAttribute('aria-invalid', 'true'); expect(createSupportCase).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Xóa tệp clip.mp4' }));
+    expect(screen.queryByText('clip.mp4')).not.toBeInTheDocument(); expect(screen.queryByText('Chỉ chấp nhận ảnh JPG, PNG, WebP hoặc tài liệu PDF.')).not.toBeInTheDocument();
+  });
+
+  it('locks duplicate submissions and unsafe closure until the server confirms success', async () => {
+    let resolve; createSupportCase.mockReturnValue(new Promise(done => { resolve = done; }));
+    render(<RealSupportRequestsPage />); await screen.findByText('YC-QA-51');
+    fireEvent.click(screen.getByRole('button', { name: 'Tạo yêu cầu hỗ trợ' }));
+    fireEvent.change(screen.getByLabelText('Tiêu đề vấn đề'), { target: { value: 'Hỗ trợ chung không liên kết đơn' } });
+    fireEvent.change(screen.getByLabelText('Mô tả chi tiết'), { target: { value: 'Vui lòng kiểm tra thông tin cho tài khoản của tôi.' } });
+    const submit = screen.getByRole('button', { name: 'Gửi yêu cầu' }); fireEvent.click(submit); fireEvent.click(submit);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.getByRole('dialog')).toBeInTheDocument(); expect(screen.getByRole('button', { name: 'Đang gửi...' })).toBeDisabled();
+    expect(createSupportCase).toHaveBeenCalledTimes(1); expect(createSupportCase.mock.calls[0][0].order_id).toBeNull();
+    resolve({ id: 52, code: 'YC-QA-52' }); await screen.findByText(/Đã gửi yêu cầu thành công/);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument(); fireEvent.click(screen.getByRole('button', { name: 'Xem yêu cầu' }));
+    await waitFor(() => expect(getSupportCase).toHaveBeenCalledWith(52));
+  });
+
+  it('opens and verifies prefilled ownership without creating a ticket', async () => {
+    window.history.replaceState({}, '', '/tai-khoan/ho-tro?order=7&create=1&type=cancel');
+    render(<RealSupportRequestsPage />); await screen.findByRole('dialog');
+    await waitFor(() => expect(screen.getByRole('combobox', { name: /Đơn hàng liên quan/ })).toHaveValue('QA-ORDER-7'));
+    expect(getCustomerOrder).toHaveBeenCalledWith('7'); expect(screen.getByLabelText('Loại yêu cầu')).toHaveValue('cancel');
+    expect(createSupportCase).not.toHaveBeenCalled();
+  });
+
+  it('rejects unavailable prefilled orders and never selects an unverified identifier', async () => {
+    getCustomerOrder.mockRejectedValueOnce(new Error('Not found'));
+    window.history.replaceState({}, '', '/tai-khoan/ho-tro?order=999&create=1&type=cancel');
+    render(<RealSupportRequestsPage />);
+    await screen.findByText('Không thể chọn đơn hàng này. Vui lòng tìm một đơn thuộc tài khoản của bạn.');
+    expect(screen.getByRole('combobox', { name: /Đơn hàng liên quan/ })).toHaveValue('');
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu' })); expect(createSupportCase).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [() => Array.from({ length: 6 }, (_, i) => new File(['x'], `file-${i}.pdf`, { type: 'application/pdf' })), 'Bạn chỉ được đính kèm tối đa 5 tệp.'],
+    [() => [new File([new Uint8Array(5 * 1024 * 1024 + 1)], 'large.pdf', { type: 'application/pdf' })], 'Mỗi tệp phải có dung lượng không quá 5 MB.'],
+  ])('enforces upload count/size limits before calling the API', async (makeFiles, error) => {
+    render(<RealSupportRequestsPage />); await screen.findByText('YC-QA-51');
+    fireEvent.click(screen.getByRole('button', { name: 'Tạo yêu cầu hỗ trợ' }));
+    fireEvent.change(screen.getByLabelText('Bằng chứng yêu cầu'), { target: { files: makeFiles() } });
+    expect(screen.getByText(error)).toBeInTheDocument(); fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu' }));
+    expect(createSupportCase).not.toHaveBeenCalled();
+  });
+
+  it('debounces search and delegates grouped statuses and pagination to the API', async () => {
+    getSupportCases.mockResolvedValue({ data: [row], meta: { total: 25, last_page: 2 }, orders: [row.order], stats: { total: 30, processing: 25, waiting_customer: 1, resolved: 4 } });
+    render(<RealSupportRequestsPage />); await screen.findByText('25 yêu cầu');
+    fireEvent.change(screen.getByLabelText('Lọc trạng thái yêu cầu'), { target: { value: 'processing' } });
+    fireEvent.change(screen.getByLabelText('Tìm yêu cầu hỗ trợ'), { target: { value: 'QA-ORDER-7' } });
+    await waitFor(() => expect(getSupportCases).toHaveBeenLastCalledWith({ statuses: ['assigned', 'verifying', 'pending_approval', 'in_progress'], q: 'QA-ORDER-7', page: 1 }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sau' }));
+    await waitFor(() => expect(getSupportCases).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2, q: 'QA-ORDER-7' })));
+    expect(screen.getByText('30', { selector: 'strong' })).toBeInTheDocument();
+  });
+
   it('loads real requests, filters via API and opens customer-visible discussion', async () => {
     render(<RealSupportRequestsPage />);
-    expect(await screen.findByText('YC-QA-51 · Hỗ trợ đơn hàng')).toBeInTheDocument();
+    expect(await screen.findByText('YC-QA-51')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Lọc trạng thái yêu cầu'), { target: { value: 'waiting_customer' } });
-    await waitFor(() => expect(getSupportCases).toHaveBeenLastCalledWith({ status: 'waiting_customer', page: 1 }));
-    fireEvent.click(screen.getByText('Xem chi tiết ›'));
+    await waitFor(() => expect(getSupportCases).toHaveBeenLastCalledWith({ statuses: ['waiting_customer'], q: '', page: 1 }));
+    fireEvent.click(screen.getByText('Xem chi tiết'));
     expect(await screen.findByText('Vui lòng gửi ảnh nhãn kiện.')).toBeInTheDocument();
     expect(screen.queryByText('Ghi chú nội bộ')).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Nội dung trả lời'), { target: { value: 'Tôi đã kiểm tra nhãn kiện.' } });
@@ -29,30 +106,32 @@ describe('Customer support backed by customer API', () => {
 
   it('submits an actual case and never claims success after API rejection', async () => {
     createSupportCase.mockRejectedValueOnce(new Error('Chức năng ghi nghiệp vụ đang khóa.'));
-    render(<RealSupportRequestsPage />); await screen.findByText('YC-QA-51 · Hỗ trợ đơn hàng');
-    fireEvent.change(screen.getByLabelText('Tiêu đề vấn đề *'), { target: { value: 'Kiểm tra phí vận chuyển' } });
-    fireEvent.change(screen.getByLabelText('Mô tả chi tiết *'), { target: { value: 'Vui lòng đối soát lại phí vận chuyển của đơn.' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu hỗ trợ' }));
+    render(<RealSupportRequestsPage />); await screen.findByText('YC-QA-51');
+    fireEvent.click(screen.getByRole('button', { name: 'Tạo yêu cầu hỗ trợ' }));
+    fireEvent.change(screen.getByLabelText('Tiêu đề vấn đề'), { target: { value: 'Kiểm tra phí vận chuyển' } });
+    fireEvent.change(screen.getByLabelText('Mô tả chi tiết'), { target: { value: 'Vui lòng đối soát lại phí vận chuyển của đơn.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu' }));
     expect(await screen.findByText('Chức năng ghi nghiệp vụ đang khóa.')).toBeInTheDocument();
-    expect(screen.queryByText('Đã gửi yêu cầu đến nhân viên hỗ trợ.')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Đã gửi yêu cầu thành công/)).not.toBeInTheDocument();
     const firstKey = createSupportCase.mock.calls[0][0].idempotency_key;
-    fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu hỗ trợ' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu' }));
     await waitFor(() => expect(createSupportCase).toHaveBeenCalledTimes(2));
     expect(createSupportCase.mock.calls[1][0].idempotency_key).toBe(firstKey);
-    expect(await screen.findByText('Đã gửi yêu cầu đến nhân viên hỗ trợ.')).toBeInTheDocument();
+    expect(await screen.findByText(/Đã gửi yêu cầu thành công/)).toBeInTheDocument();
   });
 
   it('submits evidence atomically and retries the same key without claiming a partial case', async () => {
     createSupportCase.mockRejectedValueOnce(new Error('Không thể tải tệp.'));
-    render(<RealSupportRequestsPage />); await screen.findByText('YC-QA-51 · Hỗ trợ đơn hàng');
-    fireEvent.change(screen.getByLabelText('Tiêu đề vấn đề *'), { target: { value: 'Kiểm tra kiện thiếu hàng' } });
-    fireEvent.change(screen.getByLabelText('Mô tả chi tiết *'), { target: { value: 'Kiện hàng đang thiếu hai sản phẩm đã đặt mua.' } });
+    render(<RealSupportRequestsPage />); await screen.findByText('YC-QA-51');
+    fireEvent.click(screen.getByRole('button', { name: 'Tạo yêu cầu hỗ trợ' }));
+    fireEvent.change(screen.getByLabelText('Tiêu đề vấn đề'), { target: { value: 'Kiểm tra kiện thiếu hàng' } });
+    fireEvent.change(screen.getByLabelText('Mô tả chi tiết'), { target: { value: 'Kiện hàng đang thiếu hai sản phẩm đã đặt mua.' } });
     fireEvent.change(screen.getByLabelText('Bằng chứng yêu cầu'), { target: { files: [new File(['image'], 'label.png', { type: 'image/png' })] } });
-    fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu hỗ trợ' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu' }));
     expect(await screen.findByText('Không thể tải tệp.')).toBeInTheDocument();
     expect(screen.queryByText(/đã được tạo/)).not.toBeInTheDocument();
     const key = createSupportCase.mock.calls[0][0].idempotency_key;
-    fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu hỗ trợ' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu' }));
     await waitFor(() => expect(createSupportCase).toHaveBeenCalledTimes(2));
     expect(createSupportCase.mock.calls[1][0].idempotency_key).toBe(key);
     expect(createSupportCase.mock.calls[1][1][0].name).toBe('label.png');
@@ -80,11 +159,13 @@ describe('Customer support backed by customer API', () => {
 
   it('warns for international shipping without disabling a valid request', async () => {
     getCancellationEligibility.mockResolvedValue({ can_request: false, can_cancel: false, international_shipping: true });
-    render(<RealSupportRequestsPage />); await screen.findByText('YC-QA-51 · Hỗ trợ đơn hàng');
-    fireEvent.change(screen.getByLabelText('Loại yêu cầu *'), { target: { value: 'cancel' } });
-    fireEvent.change(screen.getByLabelText('Đơn hàng liên quan *'), { target: { value: '7' } });
-    expect(await screen.findByText('Đơn hàng đã vận chuyển quốc tế. Yêu cầu của bạn sẽ được nhân viên xem xét và phản hồi. Việc gửi yêu cầu không đồng nghĩa đơn được hủy ngay.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Gửi yêu cầu hỗ trợ' })).toBeEnabled();
+    render(<RealSupportRequestsPage />); await screen.findByText('YC-QA-51');
+    fireEvent.click(screen.getByRole('button', { name: 'Tạo yêu cầu hỗ trợ' }));
+    fireEvent.change(screen.getByLabelText('Loại yêu cầu'), { target: { value: 'cancel' } });
+    fireEvent.focus(screen.getByRole('combobox', { name: /Đơn hàng liên quan/ }));
+    fireEvent.click(screen.getByRole('option', { name: /QA-ORDER-7/ }));
+    expect(await screen.findByText('Đơn hàng đã vận chuyển. Nhân viên sẽ xem xét yêu cầu và phản hồi phương án xử lý. Việc gửi yêu cầu không đồng nghĩa đơn được hủy ngay.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Gửi yêu cầu' })).toBeEnabled();
   });
 
   it('does not retain a numeric total or empty state when a refreshed list fails', async () => {
@@ -97,5 +178,33 @@ describe('Customer support backed by customer API', () => {
     expect(screen.queryByText('Chưa có yêu cầu phù hợp')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }));
     expect(await screen.findByText('1 yêu cầu')).toBeInTheDocument();
+  });
+});
+
+
+describe('Twelve support groups and public decisions', () => {
+  it('uses twelve customer request groups and switches contextual fields', async () => {
+    render(<RealSupportRequestsPage />); await screen.findByText('YC-QA-51');
+    fireEvent.click(screen.getByRole('button', { name: 'Tạo yêu cầu hỗ trợ' }));
+    const group = screen.getByLabelText('Loại yêu cầu');
+    expect(group.querySelectorAll('option')).toHaveLength(12);
+    fireEvent.change(group, { target: { value: 'item_claim' } });
+    expect(screen.getByLabelText(/Sản phẩm \/ SKU liên quan/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Số lượng bị ảnh hưởng/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Phiếu thanh toán liên quan')).not.toBeInTheDocument();
+    fireEvent.change(group, { target: { value: 'payment_issue' } });
+    await screen.findByLabelText('Phiếu thanh toán liên quan');
+    expect(screen.queryByLabelText(/Số lượng bị ảnh hưởng/)).not.toBeInTheDocument();
+    await waitFor(() => expect(getSupportRequestOptions).toHaveBeenCalledWith(null));
+  });
+  it('sends the exact current plan ID and shows a failed decision without a success message', async () => {
+    getSupportCase.mockResolvedValue({ case: { ...detail, public_plan: { id: 83, summary: 'Phương án chỉ công khai nội dung đã duyệt.', state: 'waiting', requires_acceptance: true, approved_refund_vnd: 400000, deduction_vnd: 100000 } } });
+    decideSupportPlan.mockRejectedValue(new Error('Phương án đã thay đổi, hãy tải lại.'));
+    render(<RealSupportRequestsPage />); await screen.findByText('YC-QA-51');
+    fireEvent.click(screen.getByRole('button', { name: 'Xem chi tiết' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Tôi đồng ý phương án' }));
+    await screen.findByText('Phương án đã thay đổi, hãy tải lại.');
+    expect(decideSupportPlan).toHaveBeenCalledWith(51, { plan_id: 83, decision: 'accept', idempotency_key: expect.any(String) });
+    expect(screen.queryByText('Bạn đã đồng ý')).not.toBeInTheDocument();
   });
 });

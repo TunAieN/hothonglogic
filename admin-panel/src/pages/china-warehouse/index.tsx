@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ManagementFilterPanel } from "../../shared/components/ManagementFilterPanel";
 import { countAppliedFilters } from "../../shared/components/filter-count";
 import type { Key } from "react";
-import { useDelete, useGetIdentity, useInvalidate, useList, useUpdate } from "@refinedev/core";
+import { useDelete, useGetIdentity, useInvalidate, useList, useOne, useUpdate } from "@refinedev/core";
 import {
   Alert,
   App as AntdApp,
@@ -162,6 +162,9 @@ const packageMatchesFilters = (
 };
 
 export const ChinaWarehousePage = () => {
+  const [sourcePackageId, setSourcePackageId] = useState(() => new URLSearchParams(location.search).get('package'));
+  const { query: sourcePackageQuery } = useOne<ChinaWarehouseApiRecord>({ resource: 'cnPackages', id: sourcePackageId || '', queryOptions: { enabled: !!sourcePackageId } });
+  const sourcePackage = sourcePackageQuery.data?.data ? mapApiRecordToPackage(sourcePackageQuery.data.data) : null;
   const { message: receivingMessage } = AntdApp.useApp();
   const { data: identity } = useGetIdentity<User>();
   const canReceive = hasPermission(identity, "cn_packages.create");
@@ -1018,6 +1021,9 @@ export const ChinaWarehousePage = () => {
         </Space>
       </Modal>}
 
+      <Drawer title={`Kiện nguồn #${sourcePackageId || ''}`} open={!!sourcePackageId} onClose={() => setSourcePackageId(null)} width={520}>
+        {sourcePackageQuery.isLoading ? <LoadingOverlay spinning><div style={{ minHeight: 100 }} /></LoadingOverlay> : sourcePackage ? <Space direction="vertical" style={{ width: '100%' }}><strong>{sourcePackage.trackingCode}</strong><p>Kho: {sourcePackage.warehouseName} · {sourcePackage.status}</p><p>Người nhận: {sourcePackage.receiverName} · Ngày nhận: {sourcePackage.receivedAt || sourcePackage.receivedDate}</p><p>Lô: {sourcePackage.batchCode || 'Chưa ghép lô'} · Đơn #{sourcePackage.orderId || 'Chưa khớp'}</p><p>{sourcePackage.note}</p>{canReconcile && <Button onClick={() => { setReconciling(sourcePackage); setSourcePackageId(null); }}>Mở đối khớp kiện tại kho</Button>}</Space> : <Alert type="error" title="Không đọc được kiện nguồn hoặc bạn chưa có quyền truy cập." />}
+      </Drawer>
       <Drawer
         title={editingRecord ? "Sửa thông tin kiện hàng" : "Nhập hàng / Thêm kiện hàng"}
         placement="right"

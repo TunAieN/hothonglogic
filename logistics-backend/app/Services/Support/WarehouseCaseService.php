@@ -59,6 +59,7 @@ class WarehouseCaseService
             $package = ($type === 'cn_warehouse' ? CnPackage::query() : VnPackage::query())->lockForUpdate()->findOrFail($id);
             $source = $type.':'.$id;
             $case = SupportCase::where('source_key', $source)->lockForUpdate()->first();
+            $case ??= SupportCase::where('type', $type)->where($type === 'cn_warehouse' ? 'cn_package_id' : 'vn_package_id', $id)->where('category', $type === 'cn_warehouse' ? 'tracking_mismatch' : ($package->inspection_status ?: 'inspection'))->oldest('id')->lockForUpdate()->first();
             $problem = $type === 'cn_warehouse' ? $package->status === 'unmatched' : ($package->error_resolution_status !== 'resolved' && ($package->error_detected_at || in_array($package->inspection_status, ['missing', 'extra', 'mismatched', 'damaged'], true) || $package->requires_item_inspection || $package->exception_reason));
             if (! $case && ! $problem) {
                 return null;
@@ -80,6 +81,9 @@ class WarehouseCaseService
             $snapshot = $type === 'cn_warehouse'
                 ? $package->only(['status', 'tracking_number', 'order_id'])
                 : $package->only(['inspection_status', 'item_inspection_status', 'error_resolution_status', 'resolution_result', 'cn_batch_id']);
+            if ($type === 'vn_warehouse') {
+                $snapshot['item_discrepancies'] = $package->inspectedItems()->orderBy('order_item_id')->get()->map(fn ($item) => $item->only(['order_item_id', 'expected_quantity', 'received_quantity', 'damaged_quantity', 'discrepancy_type', 'received_sku', 'received_variant', 'condition_status']))->all();
+            }
             $last = $case->actions()->where('action', 'warehouse_updated')->latest('id')->first();
             if (($last?->data ?? []) !== $snapshot) {
                 $this->cases->record($case, 'warehouse_updated', $snapshot, null, null, true);

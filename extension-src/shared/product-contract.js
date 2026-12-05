@@ -36,13 +36,15 @@
   const productId = (value) => {
     try {
       const url = new URL(value);
-      return url.searchParams.get("id") || url.pathname.match(/(?:offer|item)\/(\d+)/i)?.[1] || null;
+      return url.searchParams.get("id") || url.pathname.match(/(?:offer|item)\/(\d+)/i)?.[1] || url.searchParams.get("offerId") || null;
     } catch { return null; }
   };
-  const images = (values, baseUrl) => [...new Set((values || []).map((value) => absoluteImage(value, baseUrl)).filter(Boolean))].slice(0, 30);
+  const images = (values, baseUrl, limit = 30) => [...new Set((values || []).map((value) => absoluteImage(value, baseUrl)).filter(Boolean))].slice(0, limit);
   const quantityTiers = (values) => (values || []).map((tier) => ({
     minimum_quantity: number(tier?.minimum_quantity),
+    ...(tier?.maximum_quantity != null ? { maximum_quantity: number(tier.maximum_quantity) } : {}),
     price_cny: number(tier?.price_cny ?? tier?.price),
+    ...(tier?.eligibility ? { eligibility: ['public', 'conditional_unverified', 'account', 'promotion'].includes(tier.eligibility) ? tier.eligibility : 'unspecified' } : {}),
   })).filter((tier) => tier.minimum_quantity !== null && tier.price_cny !== null).sort((a, b) => a.minimum_quantity - b.minimum_quantity);
   const attributes = (values) => (values || []).map((attribute) => ({
     group_id: text(attribute?.group_id) || null,
@@ -50,12 +52,18 @@
     name: text(attribute?.name),
     value: text(attribute?.value),
   })).filter((attribute) => attribute.name && attribute.value);
-  const sku = (value, baseUrl, index) => {
+  const sku = (value, baseUrl, index, observedAt) => {
     const normalizedAttributes = attributes(value?.attributes);
+    const is1688 = platformForUrl(baseUrl) === '1688';
+    const sourceLabel = text(value?.label);
+    const readableLabel = is1688 && (/^\d+$/.test(sourceLabel) || sourceLabel === 'Chưa lấy được tên phân loại') ? '' : sourceLabel;
+    const displayLabel = readableLabel || normalizedAttributes.map((attribute) => attribute.value).join(' / ') || [value?.color, value?.size].filter(Boolean).join(' / ');
     return ({
+    ...(value?.stock != null ? { stock: number(value.stock) } : {}),
     sku_id: text(value?.sku_id || value?.id) || null,
     combination_id: text(value?.combination_id) || null,
-    label: text(value?.label || normalizedAttributes.map((attribute) => attribute.value).join(" / ") || [value?.color, value?.size].filter(Boolean).join(" / ")) || `Phân loại ${index + 1}`,
+    label: is1688 ? displayLabel || 'Chưa lấy được tên phân loại' : text(value?.label || normalizedAttributes.map((attribute) => attribute.value).join(' / ') || [value?.color, value?.size].filter(Boolean).join(' / ')) || `Phân loại ${index + 1}`,
+    ...(is1688 ? { label_verified: Boolean(displayLabel), specifications: (value?.specifications || []).map((attribute) => ({ name: text(attribute.name), value: text(attribute.value) })).filter((attribute) => attribute.name && attribute.value), price_source: { ...(value?.price_source || {}), source: value?.price_source?.source || '1688_source_sku', observed_at: value?.price_source?.observed_at || observedAt || null } } : {}),
     attributes: normalizedAttributes,
     color: text(value?.color) || null,
     size: text(value?.size) || null,
@@ -81,20 +89,24 @@
     const normalizedUrl = normalizeUrl(raw?.normalized_url || raw?.source_url || raw?.url || context.url);
     const platform = platformForUrl(normalizedUrl);
     const normalizedImages = images([raw?.main_image, raw?.image, raw?.img, ...(raw?.images || [])], normalizedUrl);
-    const skus = (raw?.skus || []).map((entry, index) => typeof entry === "string" ? sku({ label: entry }, normalizedUrl, index) : sku(entry, normalizedUrl, index));
+    const skus = (raw?.skus || []).map((entry, index) => typeof entry === "string" ? sku({ label: entry }, normalizedUrl, index, raw?.extracted_at || new Date().toISOString()) : sku(entry, normalizedUrl, index, raw?.extracted_at || new Date().toISOString()));
     const groups = attributeGroups(raw?.attribute_groups, normalizedUrl);
     const inferredVariants = groups.length > 0 || skus.some((entry) => entry.attributes.length > 0);
     const hasVariants = typeof raw?.has_variants === "boolean" ? raw.has_variants : inferredVariants;
     const skuComplete = typeof raw?.sku_extraction_complete === "boolean"
       ? raw.sku_extraction_complete
-      : (hasVariants ? skus.length > 0 && skus.every((entry) => entry.sku_id && (!groups.length || entry.attributes.length === groups.length)) : true);
-    const price = number(raw?.price_cny ?? raw?.price);
+      : (platform === "1688" ? false : hasVariants ? skus.length > 0 && skus.every((entry) => entry.sku_id && (!groups.length || entry.attributes.length === groups.length)) : true);
+    const rawPrice = raw?.price_cny ?? raw?.price;
+    const range = String(rawPrice ?? "").match(/(\d+(?:\.\d+)?)\s*[-~～–]\s*(\d+(?:\.\d+)?)/);
+    const price = range ? null : number(rawPrice);
     const title = text(raw?.title || raw?.name) || null;
     const missing = [];
     if (!title) missing.push("title");
     if (!normalizedImages.length) missing.push("images");
-    if (price === null && !skus.some((entry) => entry.price_cny !== null)) missing.push("price_cny");
-    if (hasVariants && !skuComplete) missing.push("skus");
+    if (platform === '1688' && Array.isArray(raw?.gallery_images) && !raw.gallery_images.length) missing.push('gallery_images');
+    if (price === null && !skus.some((entry) => entry.price_cny !== null || entry.quantity_price_tiers.length) && !quantityTiers(raw?.quantity_price_tiers).length && raw?.min_price_cny == null && !range) missing.push("price_cny");
+    if (!skuComplete) missing.push("skus");
+    if (raw?.diagnostics?.requested_sku_id && !raw?.selected_sku_id) missing.push("selected_sku_id");
     return {
       protocol_version: PROTOCOL_VERSION,
       request_id: context.requestId || raw?.request_id || null,
@@ -110,11 +122,25 @@
       seller_url: text(raw?.seller_url || raw?.sellerUrl) || null,
       main_image: normalizedImages[0] || null,
       images: normalizedImages,
+      ...(platform === '1688' ? { gallery_images: images(raw?.gallery_images ?? raw?.images ?? [], normalizedUrl, 100), detail_images: images(raw?.detail_images || [], normalizedUrl, 200), gallery_source: text(raw?.gallery_source) || 'legacy_unspecified' } : {}),
+      minimum_quantity: number(raw?.minimum_quantity),
+      sales_unit: text(raw?.sales_unit) || null,
+      field_sources: raw?.field_sources || null,
+      observed_prices: Array.isArray(raw?.observed_prices) ? raw.observed_prices : [],
+      ...(platform === '1688' ? {
+        quantity_price_policy: raw?.quantity_price_policy?.verification_status === 'verified' && ['offer', 'sku'].includes(raw.quantity_price_policy.quantity_basis) && text(raw.quantity_price_policy.source)
+          ? { verification_status: 'verified', quantity_basis: raw.quantity_price_policy.quantity_basis, mixed_sku_allowed: raw.quantity_price_policy.mixed_sku_allowed === true, applies_to_all_skus: raw.quantity_price_policy.applies_to_all_skus === true, source: text(raw.quantity_price_policy.source) }
+          : { verification_status: 'unverified', quantity_basis: 'unknown' },
+        moq_scope: ['offer', 'sku'].includes(raw?.moq_scope) ? raw.moq_scope : 'unknown',
+        product_attributes: (Array.isArray(raw?.product_attributes) ? raw.product_attributes : []).slice(0, 100).map((attribute) => ({ name: text(attribute.name || attribute.label), value: text(attribute.value) })).filter((attribute) => attribute.name && attribute.value),
+        service_options: (Array.isArray(raw?.service_options) ? raw.service_options : []).slice(0, 50).map((option) => ({ name: text(option.name || option.label), values: (Array.isArray(option.values) ? option.values : []).slice(0, 50).map((value) => text(value?.name || value?.label || value)).filter(Boolean) })).filter((option) => option.name),
+      } : {}),
+      diagnostics: raw?.diagnostics || null,
       currency: "CNY",
       price_cny: price,
       original_price_cny: number(raw?.original_price_cny ?? raw?.originalPrice),
-      min_price_cny: number(raw?.min_price_cny),
-      max_price_cny: number(raw?.max_price_cny),
+      min_price_cny: number(raw?.min_price_cny ?? range?.[1]),
+      max_price_cny: number(raw?.max_price_cny ?? range?.[2]),
       selected_sku_id: text(raw?.selected_sku_id) || null,
       selected_color: text(raw?.selected_color || raw?.color) || null,
       selected_size: text(raw?.selected_size || raw?.size) || null,
@@ -159,5 +185,35 @@
       verification_status: shop_id && product_id ? "identified" : "unavailable" };
   }
 
-  globalThis.VietTrungProductContract = Object.freeze({ PROTOCOL_VERSION, platformForUrl, normalizeUrl, normalizeProduct, normalizeShopSource });
+  function mergeSameOffer(primary, incoming, context) {
+    const expectedId = productId(context.url);
+    if (!expectedId || incoming?.platform !== '1688' || incoming.product_id !== expectedId || productId(incoming.normalized_url) !== expectedId) throw new Error('FRAME_PRODUCT_ID_MISMATCH');
+    const base = primary || normalizeProduct({ url: context.url });
+    if (base.product_id !== expectedId) throw new Error('PRIMARY_PRODUCT_ID_MISMATCH');
+    const merged = { ...base, url: context.url, source_url: context.url, normalized_url: context.url };
+    for (const key of ['title', 'seller_name', 'seller_url', 'price_cny', 'min_price_cny', 'max_price_cny', 'minimum_quantity', 'sales_unit']) {
+      if (merged[key] == null && incoming[key] != null) merged[key] = incoming[key];
+    }
+    merged.images = [...new Set([...(base.images || []), ...(incoming.images || [])])];
+    merged.gallery_images = [...new Set([...(base.gallery_images || []), ...(incoming.gallery_images || [])])];
+    merged.detail_images = [...new Set([...(base.detail_images || []), ...(incoming.detail_images || [])])];
+    merged.main_image = base.main_image || incoming.main_image;
+    if (!base.sku_extraction_complete && incoming.skus?.length && (!base.skus?.length || incoming.sku_extraction_complete)) {
+      merged.skus = incoming.skus; merged.attribute_groups = incoming.attribute_groups?.length ? incoming.attribute_groups : base.attribute_groups;
+      merged.has_variants = base.has_variants || incoming.has_variants; merged.sku_extraction_complete = incoming.sku_extraction_complete && (!base.attribute_groups?.length || incoming.attribute_groups?.length > 0);
+      merged.selected_sku_id = incoming.selected_sku_id;
+    }
+    if (!base.quantity_price_tiers?.length && incoming.quantity_price_tiers?.length) merged.quantity_price_tiers = incoming.quantity_price_tiers;
+    if (base.quantity_price_policy?.verification_status !== 'verified' && incoming.quantity_price_policy?.verification_status === 'verified') merged.quantity_price_policy = incoming.quantity_price_policy;
+    if (!base.service_options?.length && incoming.service_options?.length) merged.service_options = incoming.service_options;
+    if (!base.product_attributes?.length && incoming.product_attributes?.length) merged.product_attributes = incoming.product_attributes;
+    merged.observed_prices = [...(base.observed_prices || []), ...(incoming.observed_prices || [])];
+    merged.field_sources = { ...base.field_sources, verified_sku_frame: { product_id: expectedId, source: context.frameUrl, verification_status: 'matched_offer_id', frame_id: context.frameId } };
+    merged.diagnostics = { ...base.diagnostics, verified_sku_frame: { frame_id: context.frameId, offer_id: expectedId, missing_fields: incoming.missing_fields, diagnostics: incoming.diagnostics } };
+    const normalized = normalizeProduct(merged, { url: context.url, source: '1688_document_and_verified_sku_frame' });
+    normalized.diagnostics.missing_reasons = Object.fromEntries(Object.entries(base.diagnostics?.missing_reasons || {}).filter(([field]) => normalized.missing_fields.includes(field)));
+    return normalized;
+  }
+
+  globalThis.VietTrungProductContract = Object.freeze({ PROTOCOL_VERSION, platformForUrl, normalizeUrl, normalizeProduct, normalizeShopSource, mergeSameOffer });
 })();

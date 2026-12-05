@@ -23,4 +23,15 @@ if (JSON.stringify(allowedOriginsModule.ALLOWED_WEBSITE_ORIGINS) !== JSON.string
 }
 const background = readFileSync(resolve(root, manifest.background.service_worker), "utf8");
 if (/graphql|sanctum|adminOrder|AUTH_TOKEN|Bearer\s/i.test(background)) throw new Error("Customer Extension background must not contain Staff/Admin authentication code.");
+const buildInfo = JSON.parse(readFileSync(resolve(root, 'build-info.json'), 'utf8'));
+if (!/^[a-f0-9]{20}$/.test(buildInfo.build_id) || buildInfo.version !== manifest.version) throw new Error('Build fingerprint or version is invalid.');
+if (!readFileSync(resolve(root, 'shared/build-info.js'), 'utf8').includes(buildInfo.build_id)) throw new Error('Content build fingerprint differs.');
+if (!readFileSync(resolve(root, 'config/build-info.js'), 'utf8').includes(buildInfo.build_id)) throw new Error('Background build fingerprint differs.');
+for (const file of ['shared/1688-rendered-price.js', 'background/isolated-extraction.js', 'background/ali1688-main.js', 'background/ali1688-frame-probe.js', 'background/diagnostics.js', 'diagnostics/popup.html', 'diagnostics/popup.js', 'diagnostics/popup.css']) {
+  if (!existsSync(resolve(root, file))) throw new Error(`Diagnostic asset missing: ${file}`);
+}
+if (!background.includes('RUN_CURRENT_TAB')) throw new Error('Current-tab diagnostic handler missing.');
+if (!readFileSync(resolve(root, 'diagnostics/popup.js'), 'utf8').includes('export_summary.complete')) throw new Error('Incomplete-run export guard missing.');
+if (manifest.action?.default_popup !== 'diagnostics/popup.html') throw new Error('Diagnostic popup is not wired.');
 console.log("Customer Extension manifest, origin allowlist, assets, and privilege boundary are valid.");
+console.log(`Diagnostic popup and background/content build ${buildInfo.build_id} are consistent.`);

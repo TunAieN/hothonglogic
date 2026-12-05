@@ -36,7 +36,7 @@ class AdminAuthenticationQaE2ETest extends TestCase
 
         $token = $login->json('data.login.access_token');
         $this->assertIsString($token);
-        $this->assertDatabaseCount('personal_access_tokens', 1);
+        $this->assertSame(1, $user->tokens()->count());
 
         $this->withHeader('Authorization', 'Bearer '.$token)
             ->postJson('/graphql', ['query' => '{ me { id email } users(first: 5) { data { id } } }'])
@@ -61,7 +61,7 @@ class AdminAuthenticationQaE2ETest extends TestCase
         $secondToken = $this->loginToken($user);
         $firstTokenId = (int) strtok($firstToken, '|');
         $secondTokenId = (int) strtok($secondToken, '|');
-        $this->assertDatabaseCount('personal_access_tokens', 2);
+        $this->assertSame(2, $user->tokens()->count());
 
         $this->withToken($firstToken)
             ->postJson('/graphql', ['query' => '{ me { id } }'])
@@ -75,7 +75,7 @@ class AdminAuthenticationQaE2ETest extends TestCase
         );
         $logoutResponse->assertJsonPath('data.logout', true);
 
-        $this->assertDatabaseCount('personal_access_tokens', 1);
+        $this->assertSame(1, $user->tokens()->count());
         $this->assertDatabaseMissing('personal_access_tokens', ['id' => $firstTokenId]);
         $this->assertDatabaseHas('personal_access_tokens', ['id' => $secondTokenId]);
         Auth::forgetGuards();

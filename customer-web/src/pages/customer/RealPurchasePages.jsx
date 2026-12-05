@@ -8,11 +8,14 @@ import { EmptyState, LoadingState, PageHeader, StatusBadge } from "../../compone
 import { OrderSupportActions } from './RealSupportRequestsPage.jsx';
 import ProductThumbnail from "../../components/customer/ProductThumbnail.jsx";
 import { OrderPurchaseDetail } from "./OrderPurchaseDetail.jsx";
+import MultiplatformOrdersPage from './MultiplatformOrdersPage.jsx';
 import ProductPreviewPanel from "../../components/customer/ProductPreviewPanel.jsx";
 import ProductVariantSelector from "../../components/customer/ProductVariantSelector.jsx";
+import aliStyles from "../../components/customer/Ali1688PurchasePanel.module.css";
+import Ali1688PurchasePanel from "../../components/customer/Ali1688PurchasePanel.jsx";
 import { formatDateTime, formatVnd } from "../../utils/customerFormatters.js";
 import { detectProductSource, getProductMetadata, validateProductUrl } from "../../services/productMetadata.js";
-import { detectCustomerExtension, extractProductWithExtension, mapExtensionProduct } from "../../services/customerExtension.js";
+import { detectCustomerExtension, extractProductWithExtension, mapExtensionProduct, sameProduct, supplementProduct, extractionDiagnosticMessage } from "../../services/customerExtension.js";
 import { priceForQuantity, semanticValue, variantLabel } from "../../services/skuSelection.js";
 import useCustomerCart from "../../hooks/useCustomerCart.js";
 import { PurchaseCheckoutModal } from "../../components/customer/CustomerAddressBook.jsx";
@@ -20,7 +23,7 @@ import { getTotals as getCartTotals } from "../../services/customerLocalCart.js"
 import styles from "../../components/customer/CustomerPortal.module.css";
 import feature from "../../components/customer/CustomerPortalFeatures.module.css";
 
-const blank = { source: "Taobao", product_link: "", product_name: "", variant: "", color: "", size: "", quantity: 1, price_cny: "", note: "", product_image: "", seller: "", seller_url: "", shop_source: null, shop_name: "", images: [], skus: [], attribute_groups: [], selectedAttributes: {}, selected_sku_id: null, has_variants: false, sku_extraction_complete: true, quantity_price_tiers: [], metadataStatus: "idle", metadataSource: "manual" };
+const blank = { source: "Taobao", product_link: "", product_name: "", variant: "", color: "", size: "", quantity: 1, price_cny: "", note: "", product_image: "", seller: "", seller_url: "", shop_source: null, shop_name: "", images: [], skus: [], attribute_groups: [], selectedAttributes: {}, selected_sku_id: null, has_variants: false, sku_extraction_complete: false, minimum_quantity: null, base_price_cny: null, min_price_cny: null, max_price_cny: null, quantity_price_tiers: [], observed_prices: [], metadataStatus: "idle", metadataSource: "manual" };
 const errorText = (error) => error?.message || "Không thể thực hiện yêu cầu.";
 const submitDebug = (stage, details = {}) => {
   if (!import.meta.env.DEV) return;
@@ -30,7 +33,7 @@ const submitDebug = (stage, details = {}) => {
 };
 const missingFieldLabel = (field) => ({ skus: "phân loại/SKU", price_cny: "giá", images: "ảnh", title: "tên sản phẩm" })[field] || field;
 const extensionConnectionNotice = (connection) => {
-  if (connection?.connected) return { tone: "success", title: "Customer Extension đã kết nối", message: "Sẵn sàng lấy dữ liệu sản phẩm và SKU." };
+  if (connection?.connected) return { tone: "success", title: "Customer Extension đã kết nối", message: `Sẵn sàng lấy dữ liệu sản phẩm và SKU.${connection.build ? ` Extension ${connection.build.version}, build ${connection.build.build_id}.` : " Chưa xác định build; mở Extension để kiểm tra bản đang chạy."}` };
   if (connection?.reason === "unsupported_origin") return {
     tone: "warning",
     title: "Website đang ở origin không được hỗ trợ",
@@ -83,6 +86,7 @@ export function RealCreateOrderPage({ routes, customerId }) {
   const dirtyFields = useRef(new Set());
   const extraction = useRef({ sequence: 0, controller: null });
   const activeProductUrl = useRef("");
+  const verifiedProduct = useRef(null);
   const addingToCart = useRef(false);
 
   useEffect(() => () => extraction.current.controller?.abort(), []);
@@ -98,11 +102,32 @@ export function RealCreateOrderPage({ routes, customerId }) {
     setForm((value) => ({ ...value, [key]: event.target.value }));
   };
   const applyMetadata = useCallback((result, validation, source) => {
+    if (result.normalized_url && !sameProduct(result.normalized_url, validation.sourceUrl)) return;
+    if (verifiedProduct.current && sameProduct(verifiedProduct.current.normalized_url, validation.sourceUrl)) {
+      if (source === "remote") {
+        result = supplementProduct(verifiedProduct.current, result, validation.sourceUrl);
+        source = "extension";
+      } else if (source === "extension") {
+        const previous = verifiedProduct.current;
+        if (validation.source === '1688' && previous.images?.length && !result.images?.length) result = { ...result, images: previous.images, image: result.image || previous.image, gallery_source: previous.gallery_source };
+        for (const field of ["price_cny", "minimum_quantity", "sales_unit", "min_price_cny", "max_price_cny"]) {
+          if (result[field] == null && previous[field] != null) result = { ...result, [field]: previous[field] };
+        }
+        if (previous.sku_extraction_complete && !result.sku_extraction_complete) {
+          result = { ...result, skus: previous.skus, attribute_groups: previous.attribute_groups,
+            has_variants: previous.has_variants, sku_extraction_complete: true,
+            missing_fields: (result.missing_fields || []).filter((field) => field !== "skus") };
+        }
+      }
+    }
+    if (source === "extension") verifiedProduct.current = result;
     activeProductUrl.current = result.normalized_url || validation.sourceUrl;
     setForm((value) => {
+      if (!sameProduct(value.product_link, validation.sourceUrl)) return value;
       const groups = result.attribute_groups || [];
       const skus = result.skus || [];
-      const autoSku = skus.find((sku) => sku.sku_id === result.selected_sku_id) || (result.sku_extraction_complete && skus.length === 1 ? skus[0] : null);
+      const availableSkus = skus.filter((sku) => sku.availability !== false);
+      const autoSku = availableSkus.find((sku) => sku.sku_id === value.selected_sku_id) || availableSkus.find((sku) => sku.sku_id === result.selected_sku_id) || (result.sku_extraction_complete && skus.length === 1 && !result.diagnostics?.requested_sku_id ? availableSkus[0] : null);
       const autoSelection = autoSku ? Object.fromEntries((autoSku.attributes || []).map((attribute) => [attribute.group_id, attribute.value_id]).filter((entry) => entry[0] && entry[1])) : {};
       const autoVariant = autoSku ? variantLabel(groups, autoSelection) || autoSku.label : "";
       return ({
@@ -111,19 +136,28 @@ export function RealCreateOrderPage({ routes, customerId }) {
       product_link: result.normalized_url || validation.sourceUrl,
       source: result.source || detectProductSource(validation.sourceUrl),
       product_name: dirtyFields.current.has("product_name") ? value.product_name : (result.title || value.product_name),
-      product_image: dirtyFields.current.has("product_image") ? value.product_image : (result.image || value.product_image),
+      product_image: dirtyFields.current.has("product_image") ? value.product_image : (autoSku?.image || result.image || value.product_image),
       seller_url: result.seller_url || "",
       shop_source: result.shop_source || null,
       seller: dirtyFields.current.has("seller") ? value.seller : (result.seller_name || value.seller),
       shop_name: dirtyFields.current.has("shop_name") ? value.shop_name : (result.seller_name || value.shop_name),
       images: result.images || [], skus, attribute_groups: groups,
+      ...(validation.source === '1688' ? { gallery_source: result.gallery_source || null } : {}),
       has_variants: result.has_variants === true, sku_extraction_complete: result.sku_extraction_complete === true,
       quantity_price_tiers: result.quantity_price_tiers || [],
+      observed_prices: result.observed_prices || [],
+      quantity_price_policy: result.quantity_price_policy || null, service_options: result.service_options || [], moq_scope: result.moq_scope || 'unknown',
+      product_attributes: result.product_attributes || [],
+      ...(validation.source === '1688' ? { detail_images: result.detail_images || [], extracted_at: result.extracted_at || null, field_sources: result.field_sources || null } : {}),
+      minimum_quantity: result.minimum_quantity ?? null,
+      min_price_cny: result.min_price_cny ?? null, max_price_cny: result.max_price_cny ?? null,
+      sales_unit: result.sales_unit || null, base_price_cny: result.price_cny ?? null,
       selectedAttributes: autoSku ? autoSelection : {}, selected_sku_id: autoSku?.sku_id || null,
+      requested_sku_id: result.diagnostics?.requested_sku_id || null,
       variant: dirtyFields.current.has("variant") ? value.variant : (autoVariant || value.variant),
       color: dirtyFields.current.has("color") ? value.color : (autoSku?.color || semanticValue(groups, autoSelection, "color") || value.color),
       size: dirtyFields.current.has("size") ? value.size : (autoSku?.size || semanticValue(groups, autoSelection, "size") || value.size),
-      price_cny: dirtyFields.current.has("price_cny") ? value.price_cny : (priceForQuantity({ sku: autoSku, productTiers: result.quantity_price_tiers, quantity: value.quantity, fallbackPrice: result.price_cny }) ?? value.price_cny),
+      price_cny: dirtyFields.current.has("price_cny") ? value.price_cny : (priceForQuantity({ product: result, sku: autoSku, productTiers: result.quantity_price_tiers, quantity: value.quantity, fallbackPrice: result.price_cny }) ?? ""),
     });
     });
   }, []);
@@ -133,7 +167,7 @@ export function RealCreateOrderPage({ routes, customerId }) {
     extraction.current.sequence += 1;
     setLookupRequest(null); setMetadataMessage(""); setMessage(""); setError("");
     if (activeProductUrl.current && nextUrl.trim() !== activeProductUrl.current) {
-      activeProductUrl.current = "";
+      activeProductUrl.current = ""; verifiedProduct.current = null;
       dirtyFields.current.clear();
       const detectedSource = detectProductSource(nextUrl);
       setForm({ ...blank, product_link: nextUrl, source: detectedSource === "Nguồn khác" ? blank.source : detectedSource });
@@ -143,14 +177,16 @@ export function RealCreateOrderPage({ routes, customerId }) {
   };
   const clearProductLink = () => {
     extraction.current.controller?.abort(); extraction.current.sequence += 1;
-    activeProductUrl.current = ""; dirtyFields.current.clear();
+    activeProductUrl.current = ""; verifiedProduct.current = null; dirtyFields.current.clear();
     setLookupRequest(null); setMetadataMessage(""); setMessage(""); setError(""); setForm(blank);
   };
   useEffect(() => {
     if (!lookupRequest || lookupRequest.status === "completed") return undefined;
+    let active = true;
     const timer = setInterval(async () => {
       try {
         const { request } = await getProductLookupRequest(lookupRequest.id);
+        if (!active) return;
         setLookupRequest(request);
         if (request.status === "completed" && request.product_data) {
           const validation = validateProductUrl(request.source_url);
@@ -160,7 +196,7 @@ export function RealCreateOrderPage({ routes, customerId }) {
         }
       } catch { /* keep the form usable; the next poll may recover */ }
     }, 5000);
-    return () => clearInterval(timer);
+    return () => { active = false; clearInterval(timer); };
   }, [applyMetadata, lookupRequest]);
   const loadMetadata = useCallback(async (requestedUrl, backendOnly = false) => {
     const sourceUrl = typeof requestedUrl === "string" ? requestedUrl : form.product_link;
@@ -172,6 +208,7 @@ export function RealCreateOrderPage({ routes, customerId }) {
     extraction.current.controller = controller;
     setMetadataMessage(backendOnly ? "Đang thử phương án dự phòng..." : "Đang kiểm tra VietTrung Extension...");
     setForm((value) => ({ ...value, metadataStatus: "loading", source: validation.source }));
+    let partialProduct = null;
     if (!backendOnly) {
       let extensionConnected = false;
       try {
@@ -185,13 +222,14 @@ export function RealCreateOrderPage({ routes, customerId }) {
         if (extensionResult.product) {
           const mapped = mapExtensionProduct(extensionResult.product);
           applyMetadata(mapped, validation, "extension");
-          setMetadataMessage(mapped.status === "partial" ? `Đã lấy một phần thông tin. Còn thiếu: ${(mapped.missing_fields || []).map(missingFieldLabel).join(", ") || "một số thuộc tính"}.` : "Đã lấy thông tin tự động bằng VietTrung Extension.");
-          if (extensionResult.status !== "needs_user_action") return;
+          setMetadataMessage(extractionDiagnosticMessage(mapped) || (mapped.status === "partial" ? `Đã lấy một phần thông tin. Còn thiếu: ${(mapped.missing_fields || []).map(missingFieldLabel).join(", ") || "một số thuộc tính"}.` : "Đã lấy thông tin tự động bằng VietTrung Extension."));
+          if (extensionResult.status === "success") return;
+          partialProduct = mapped;
         }
         if (extensionResult.status === "needs_user_action") {
           setForm((value) => ({ ...value, metadataStatus: extensionResult.product ? "partial" : "unavailable" }));
-          setMetadataMessage("Trang yêu cầu đăng nhập hoặc xác minh. Hãy mở tab sản phẩm do Extension tạo, hoàn tất xác minh rồi thử lại.");
-          setExtensionNotice({ tone: "warning", title: "Customer Extension cần bạn xác minh", message: "Hãy đăng nhập marketplace hoặc hoàn tất xác minh trên tab sản phẩm rồi thử lại." });
+          setMetadataMessage(extractionDiagnosticMessage(mapExtensionProduct(extensionResult.product || {})) || extensionResult.error?.message || "Extension chưa đọc được dữ liệu trang nguồn. Mở Extension → Xuất chẩn đoán để xem bước lỗi; chưa có bằng chứng yêu cầu đăng nhập.");
+          setExtensionNotice({ tone: "warning", title: "Customer Extension cần kiểm tra trang nguồn", message: "Mở tab sản phẩm và xem chẩn đoán cụ thể ở trên; chỉ đăng nhập hoặc xác minh khi trang thực sự yêu cầu." });
           return;
         }
       } catch (reason) {
@@ -200,11 +238,20 @@ export function RealCreateOrderPage({ routes, customerId }) {
       }
     }
     if (sequence !== extraction.current.sequence) return;
-    setMetadataMessage("Không có Extension hoặc Extension không phản hồi. Đang thử lấy metadata công khai...");
+    setMetadataMessage(partialProduct ? "Extension trả về dữ liệu chưa đầy đủ. Đang kiểm tra metadata công khai để bổ sung..." : "Không có Extension hoặc Extension không phản hồi. Đang thử lấy metadata công khai...");
     const result = await getProductMetadata(validation.sourceUrl);
     if (sequence !== extraction.current.sequence) return;
     setMetadataMessage(result.message || (result.status === "error" ? "Bạn vẫn có thể nhập thủ công hoặc nhờ nhân viên hỗ trợ." : "Đã chuyển sang phương án dự phòng."));
-    applyMetadata(result, validation, "remote");
+    const remoteTitle = String(result.title || '').trim();
+    if (remoteTitle && (remoteTitle === String(result.seller_name || '').trim() || /(?:有限公司|有限责任公司)$/.test(remoteTitle))) {
+      result.title = null; result.status = 'partial';
+      result.message = 'Metadata dự phòng chỉ cung cấp tên doanh nghiệp; chưa có tên sản phẩm đã xác minh.';
+      result.missing_fields = [...new Set([...(result.missing_fields || []), 'title'])];
+      if (!partialProduct) setMetadataMessage(result.message);
+    }
+    const finalResult = partialProduct ? supplementProduct(partialProduct, result, validation.sourceUrl) : result;
+    if (partialProduct) setMetadataMessage(extractionDiagnosticMessage(finalResult) || `Đã giữ dữ liệu Extension và kiểm tra nguồn dự phòng. Còn thiếu: ${(finalResult.missing_fields || []).map(missingFieldLabel).join(", ") || "không"}.`);
+    applyMetadata(finalResult, validation, partialProduct ? "extension" : "remote");
   }, [applyMetadata, form.product_link]);
 
   useEffect(() => {
@@ -222,7 +269,7 @@ export function RealCreateOrderPage({ routes, customerId }) {
       variant: variantLabel(value.attribute_groups, selection) || sku?.label || value.variant,
       color: sku?.color || semanticValue(value.attribute_groups, selection, "color") || "",
       size: sku?.size || semanticValue(value.attribute_groups, selection, "size") || "",
-      price_cny: priceForQuantity({ sku, productTiers: value.quantity_price_tiers, quantity: value.quantity, fallbackPrice: sku ? value.price_cny : null }) ?? value.price_cny,
+      price_cny: dirtyFields.current.has("price_cny") ? value.price_cny : priceForQuantity({ sku, productTiers: sku ? value.quantity_price_tiers : [], quantity: value.quantity, fallbackPrice: null }) ?? "",
       product_image: sku?.image || value.attribute_groups.flatMap((group) => group.values || []).find((option) => Object.values(selection).includes(option.value_id) && option.image)?.image || value.product_image,
     }));
   };
@@ -231,8 +278,8 @@ export function RealCreateOrderPage({ routes, customerId }) {
     dirtyFields.current.add("quantity");
     setForm((value) => {
       const sku = value.skus.find((entry) => entry.sku_id === value.selected_sku_id) || null;
-      const price = priceForQuantity({ sku, productTiers: value.quantity_price_tiers, quantity: normalizedQuantity, fallbackPrice: value.price_cny });
-      return { ...value, quantity: normalizedQuantity, price_cny: price ?? value.price_cny };
+      const price = priceForQuantity({ product: value, sku, productTiers: value.quantity_price_tiers, quantity: normalizedQuantity, fallbackPrice: value.base_price_cny });
+      return { ...value, quantity: normalizedQuantity, price_cny: dirtyFields.current.has("price_cny") ? value.price_cny : price ?? "" };
     });
   };
   const updateQuantity = (event) => setQuantity(event.target.value);
@@ -251,6 +298,10 @@ export function RealCreateOrderPage({ routes, customerId }) {
     const validation = validateProductUrl(form.product_link);
     if (!validation.valid) return validation.message;
     if (!form.product_name.trim() || Number(form.quantity) <= 0) return "Vui lòng nhập tên sản phẩm và số lượng hợp lệ.";
+    const chosenSku = form.skus.find((entry) => entry.sku_id === form.selected_sku_id);
+    const moq = Math.max(Number(form.minimum_quantity) || 1, Number(chosenSku?.minimum_quantity) || 1);
+    if (Number(form.quantity) < moq) return `Số lượng đặt tối thiểu: ${moq}.`;
+    if (chosenSku?.availability === false) return "SKU đã hết hàng.";
     if (form.has_variants && form.sku_extraction_complete && form.attribute_groups.length && !form.selected_sku_id) return "Vui lòng chọn đầy đủ phân loại hợp lệ trước khi thêm sản phẩm.";
     return "";
   };
@@ -261,7 +312,7 @@ export function RealCreateOrderPage({ routes, customerId }) {
     setBusy(true); setError(""); setMessage("");
     try {
       cart.addItem(localCartPayload(form));
-      activeProductUrl.current = ""; dirtyFields.current.clear(); setForm(blank);
+      activeProductUrl.current = ""; verifiedProduct.current = null; dirtyFields.current.clear(); setForm(blank);
       setMessage("Đã thêm sản phẩm vào giỏ hàng trên trình duyệt.");
     }
     catch (reason) { setError(errorText(reason)); } finally { addingToCart.current = false; setBusy(false); }
@@ -269,23 +320,30 @@ export function RealCreateOrderPage({ routes, customerId }) {
   const currentProductVisible = Boolean(form.product_name?.trim() || form.product_image || ["success", "partial"].includes(form.metadataStatus));
   const currentPrice = form.price_cny === "" || form.price_cny == null ? null : Number(form.price_cny);
   const currentQuantity = Math.max(1, Number(form.quantity) || 1);
+  const currentMinimum = Math.max(Number(form.minimum_quantity) || 0, Number(form.skus.find((sku) => sku.sku_id === form.selected_sku_id)?.minimum_quantity) || 0);
   const currentTotal = currentPrice == null ? null : currentPrice * currentQuantity;
-  const currentVariant = form.variant || [form.color, form.size].filter(Boolean).join(" / ") || (form.has_variants ? "Chưa chọn đủ phân loại" : "Sản phẩm không có biến thể");
+  const currentVariant = form.variant || [form.color, form.size].filter(Boolean).join(" / ") || (form.has_variants ? "Chưa chọn đủ phân loại" : form.sku_extraction_complete ? "Sản phẩm không có biến thể" : "Chưa xác minh phân loại/SKU");
   const { totalQuantity: cartQuantity, knownTotalCny: cartKnownTotal, unknownPriceCount: cartUnknownPriceCount } = cart.totals;
   const metadataSourceLabel = ({ extension: "Đã lấy từ Extension", remote: "Metadata dự phòng", staff: "Nhân viên hỗ trợ", manual: "Nhập thủ công", demo: "Dữ liệu minh họa" })[form.metadataSource] || "Dữ liệu tham khảo";
   const metadataStatusLabel = ({ success: metadataSourceLabel, partial: `${metadataSourceLabel} — chưa đầy đủ`, loading: "Đang lấy dữ liệu", error: "Lấy dữ liệu thất bại", unavailable: "Cần thao tác thêm" })[form.metadataStatus] || "Nhập thủ công";
-  return <><PageHeader icon={ShoppingCart} eyebrow="Mua hộ hàng Trung Quốc" title="Tạo yêu cầu mua hộ" description="Dán link Taobao, Tmall hoặc 1688 — Customer Extension sẽ tự động đọc dữ liệu sản phẩm và SKU." />
-    <section className={`${feature.contentCard} ${feature.linkCard}`}>
-      <div className={feature.linkCardHeading}><div><strong>Link sản phẩm</strong><span>Extension tự chạy khi bạn dán link hợp lệ, không cần mở popup.</span></div><span className={feature.sourcePill}>{form.source}</span></div>
+  const is1688 = validateProductUrl(form.product_link).valid && detectProductSource(form.product_link) === '1688';
+  return <>{is1688 ? <h1 className={aliStyles.srOnly}>Tạo yêu cầu mua hộ 1688</h1> : <PageHeader icon={ShoppingCart} eyebrow="Mua hộ hàng Trung Quốc" title="Tạo yêu cầu mua hộ" description="Dán link Taobao, Tmall hoặc 1688 — Customer Extension sẽ tự động đọc dữ liệu sản phẩm và SKU." />}
+    <section className={`${feature.contentCard} ${feature.linkCard} ${is1688 ? aliStyles.linkCard : ""}`}>
+      {!is1688 && <div className={feature.linkCardHeading}><div><strong>Link sản phẩm</strong><span>Extension tự chạy khi bạn dán link hợp lệ, không cần mở popup.</span></div><span className={feature.sourcePill}>{form.source}</span></div>}
       <div className={feature.linkActionRow}><div className={feature.linkInput}><Search aria-hidden="true" /><input aria-label="Link sản phẩm" type="url" value={form.product_link} onChange={changeProductLink} placeholder="https://item.taobao.com/item.htm?id=..." />{form.product_link && <button type="button" className={feature.clearLinkButton} aria-label="Xóa link sản phẩm" onClick={clearProductLink}><X aria-hidden="true" /></button>}</div><button className={feature.primary} type="button" disabled={form.metadataStatus === "loading"} onClick={() => loadMetadata(form.product_link)}><Search aria-hidden="true" />{form.metadataStatus === "loading" ? "Đang lấy dữ liệu..." : form.metadataStatus === "idle" ? "Lấy thông tin sản phẩm" : "Thử lấy lại"}</button></div>
-      {extensionNotice && <div className={`${feature.extensionConnectionStatus} ${feature[`extension_${extensionNotice.tone}`] || ""}`}><span><strong>{extensionNotice.title}</strong> — {extensionNotice.message}</span></div>}
-      {form.metadataStatus !== "idle" && <div className={`${feature.extractionStatus} ${feature[`extraction_${form.metadataStatus}`] || ""}`}>{form.metadataStatus === "loading" ? <Search aria-hidden="true" /> : ["success", "partial"].includes(form.metadataStatus) ? <CheckCircle2 aria-hidden="true" /> : <AlertCircle aria-hidden="true" />}<span><strong>{metadataStatusLabel}</strong>{metadataMessage && ` — ${metadataMessage}`}</span></div>}
+      {!is1688 && extensionNotice && <div className={`${feature.extensionConnectionStatus} ${feature[`extension_${extensionNotice.tone}`] || ""}`}><span><strong>{extensionNotice.title}</strong> — {extensionNotice.message}</span></div>}
+      {!is1688 && form.metadataStatus !== "idle" && <div className={`${feature.extractionStatus} ${feature[`extraction_${form.metadataStatus}`] || ""}`}>{form.metadataStatus === "loading" ? <Search aria-hidden="true" /> : ["success", "partial"].includes(form.metadataStatus) ? <CheckCircle2 aria-hidden="true" /> : <AlertCircle aria-hidden="true" />}<span><strong>{metadataStatusLabel}</strong>{!is1688 && metadataMessage && ` — ${metadataMessage}`}</span></div>}
+      {is1688 && <div className={aliStyles.connectionStrip} role="status" data-pending={["error", "unavailable"].includes(form.metadataStatus) || extensionNotice?.tone === "warning"}>
+        {(["error", "unavailable"].includes(form.metadataStatus) || extensionNotice?.tone === "warning") ? <AlertCircle size={16} /> : <CheckCircle2 size={16} />}<strong title={extensionNotice?.message}>{form.metadataStatus === "loading" ? "Đang lấy dữ liệu sản phẩm 1688…" : ["success", "partial"].includes(form.metadataStatus) ? "Đã nhận thông tin sản phẩm 1688" : extensionNotice?.tone === "warning" ? extensionNotice.title : "1688 · Sẵn sàng lấy dữ liệu"}</strong>
+        {(form.skus.length > 0 || form.quantity_price_tiers.length > 0) && <span>{form.skus.length} phân loại · {form.quantity_price_tiers.length} bậc giá · {form.images.length} ảnh gallery</span>}<b>1688 · Mua sỉ</b>
+      </div>}
       {["error", "unavailable"].includes(form.metadataStatus) && <div className={feature.fallbackRow}><span>Bạn vẫn có thể nhập thủ công hoặc dùng metadata dự phòng.</span><button className={feature.secondary} type="button" disabled={busy || Boolean(lookupRequest)} onClick={requestStaffLookup}>{lookupRequest ? `Đã gửi yêu cầu #${lookupRequest.id}` : "Nhờ nhân viên hỗ trợ"}</button></div>}
     </section>
-    <div className={feature.split}>
+    {is1688 ? <Ali1688PurchasePanel key={`${new URL(form.product_link).pathname}:${new URL(form.product_link).searchParams.get('eSkuId') || new URL(form.product_link).searchParams.get('hotSaleSkuId') || new URL(form.product_link).searchParams.get('skuId') || ''}`} product={form} cart={cart} routes={routes} onFieldChange={update} /> : <div className={feature.split}>
       <section className={feature.contentCard}>
-        <ProductPreviewPanel product={{ ...form, name: form.product_name, sourceUrl: form.product_link, imageUrl: form.product_image, priceCny: form.price_cny }} status={form.metadataStatus} message={metadataMessage} selectedImage={form.product_image} onSelectImage={(image) => setForm((value) => ({ ...value, product_image: image }))} onRetry={form.metadataStatus === "error" ? loadMetadata : null} />
+        <ProductPreviewPanel product={{ ...form, name: form.product_name, sourceUrl: form.product_link, imageUrl: form.product_image, priceCny: form.price_cny }} status={form.metadataStatus} message={metadataMessage} selectedImage={form.product_image} onSelectImage={(image) => { dirtyFields.current.add("product_image"); setForm((value) => ({ ...value, product_image: image })); }} onRetry={form.metadataStatus === "error" ? loadMetadata : null} />
         <div className={feature.sectionHeading}><div><span>01</span><div><h2>Chọn phân loại</h2><p>Chỉ các tổ hợp SKU đã được nguồn hàng xác minh mới có thể chọn.</p></div></div></div>
+        {(currentMinimum || form.min_price_cny != null) && <p role="status">{currentMinimum ? `Số lượng đặt tối thiểu: ${currentMinimum} ${form.sales_unit || ""}. ` : ""}{form.min_price_cny != null ? `Khoảng giá nguồn: ${form.min_price_cny} – ${form.max_price_cny ?? form.min_price_cny} CNY. Chọn SKU và số lượng để xác định giá.` : ""}</p>}
         <ProductVariantSelector groups={form.attribute_groups} skus={form.skus} selection={form.selectedAttributes} extractionComplete={form.sku_extraction_complete} onChange={selectVariant} />
         <div className={feature.sectionHeading}><div><span>02</span><div><h2>Thông tin mua hàng</h2><p>Kiểm tra dữ liệu tự lấy và bổ sung phần còn thiếu trước khi thêm vào giỏ.</p></div></div></div>
         <div className={feature.formGrid}>
@@ -311,7 +369,7 @@ export function RealCreateOrderPage({ routes, customerId }) {
         {(error || cart.storageError) && <p className={feature.error} role="alert">{error || cart.storageError}</p>}{message && <p className={feature.notice} role="status">{message} <a href={routes.cart}>Mở giỏ hàng</a></p>}
         <p className={feature.referenceNote}>Giá, hình ảnh và thông tin nguồn hàng chỉ mang tính tham khảo; nhân viên sẽ xác nhận lại sau khi gửi yêu cầu.</p>
       </aside>
-    </div></>;
+    </div>}</>;
 }
 
 export function RealCartAndDraftsPage({ routes, customerId, navigate = (destination) => window.location.assign(destination) }) {
@@ -478,6 +536,11 @@ function OrderMobileCard({ order, routes }) {
 }
 
 export function RealOrdersPage({ historyMode = false, routes }) {
+  return historyMode ? <OrderHistoryPage routes={routes} /> : <MultiplatformOrdersPage routes={routes} />;
+}
+
+function OrderHistoryPage({ routes }) {
+  const historyMode = true;
   const [result, setResult] = useState(null); const [search, setSearch] = useState(""); const [status, setStatus] = useState(""); const [createdFrom, setCreatedFrom] = useState(""); const [createdTo, setCreatedTo] = useState(""); const [draftSearch, setDraftSearch] = useState(""); const [draftStatus, setDraftStatus] = useState(""); const [draftFrom, setDraftFrom] = useState(""); const [draftTo, setDraftTo] = useState(""); const [error, setError] = useState(""); const [loading, setLoading] = useState(true); const [retryKey, setRetryKey] = useState(0); const [page, setPage] = useState(1); const [perPage, setPerPage] = useState(10);
   useEffect(() => {
     let active = true;

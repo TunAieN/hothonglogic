@@ -29,6 +29,6 @@ DatabaseSafetyGuard::assertSafeTestDatabase(
 if ($connection !== 'mysql' || config('database.connections.mysql.database') !== 'logistics_system_test') {
     throw new LogicException('Expected the isolated MySQL QA database.');
 }
-$result = Artisan::call('migrate', ['--path' => ['database/migrations/2026_12_02_000072_create_support_center.php', 'database/migrations/2026_12_02_000073_complete_support_center_links.php'], '--force' => true]);
+$result = Artisan::call('migrate', ['--path' => ['database/migrations/2026_12_02_000072_create_support_center.php', 'database/migrations/2026_12_02_000073_complete_support_center_links.php', 'database/migrations/2026_12_04_000085_complete_support_wallet_settlements.php', 'database/migrations/2026_12_04_000086_extend_support_item_discrepancies.php'], '--force' => true]);
 echo Artisan::output();
 exit($result);

@@ -61,4 +61,9 @@ class SupportCase extends Model
     {
         return $this->hasMany(RefundRequest::class);
     }
+
+    public function workItems()
+    {
+        return $this->hasMany(CaseWorkItem::class);
+    }
 }

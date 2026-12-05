@@ -1,0 +1,163 @@
+{
+  "source": "User Chrome exports 1796294228619 and 1796294278606; product data only, no live acceptance of new code",
+  "records": [
+    {
+      "offer_id": "1047564809125",
+      "requested_sku_id": "6073986641828",
+      "product": {
+        "attribute_groups": [],
+        "images": [
+          "https://cbu01.alicdn.com/img/ibank/O1CN01XLVbAo24BjPOCXeDz_!!2216177707353-0-cib.jpg_.webp",
+          "https://cbu01.alicdn.com/img/ibank/O1CN01XLVbAo24BjPOCXeDz_!!2216177707353-0-cib.jpg_sum.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN01iicwxB24BjPNfynjW_!!2216177707353-0-cib.jpg_sum.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN01Y0xhxI24BjPO60Of7_!!2216177707353-0-cib.jpg_sum.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN01tZqbCb24BjPPWdwTv_!!2216177707353-0-cib.jpg_sum.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN01RZJcxE24BjQfZC4Dh_!!2216177707353-0-cib.jpg_sum.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN01pCzx6F24BjQfOJJvp_!!2216177707353-0-cib.jpg_sum.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN01jiiyFM24BjQfXUvAa_!!2216177707353-0-cib.jpg_sum.jpg"
+        ],
+        "max_price_cny": 30,
+        "min_price_cny": 28,
+        "minimum_quantity": 1,
+        "observed_prices": [
+          {
+            "amount": 30,
+            "currency": "CNY",
+            "currency_symbol": "¥",
+            "currency_verified": true,
+            "minimum_quantity": 1,
+            "raw_numeric_text": "30",
+            "source": "observed_od_price_dom"
+          },
+          {
+            "amount": 29,
+            "currency": "CNY",
+            "currency_symbol": "¥",
+            "currency_verified": true,
+            "maximum_quantity": 99,
+            "minimum_quantity": 50,
+            "raw_numeric_text": "29",
+            "source": "observed_od_price_dom"
+          },
+          {
+            "amount": 28,
+            "currency": "CNY",
+            "currency_symbol": "¥",
+            "currency_verified": true,
+            "minimum_quantity": 100,
+            "raw_numeric_text": "28",
+            "source": "observed_od_price_dom"
+          }
+        ],
+        "offer_id": "1047564809125",
+        "price_cny": null,
+        "quantity_price_tiers": [
+          {
+            "minimum_quantity": 1,
+            "price_cny": 30
+          },
+          {
+            "maximum_quantity": 99,
+            "minimum_quantity": 50,
+            "price_cny": 29
+          },
+          {
+            "minimum_quantity": 100,
+            "price_cny": 28
+          }
+        ],
+        "selected_sku_id": null,
+        "sku_count": 0,
+        "sku_payload_truncated": false,
+        "skus": [],
+        "title": "2026夏季新款二次元日系制服包JK单肩包大容量斜挎吧唧谷子痛包女"
+      },
+      "frame_fields": [
+        {
+          "cny_price": null,
+          "groups": 0,
+          "images": 8,
+          "skus": 0,
+          "title": false
+        }
+      ]
+    },
+    {
+      "offer_id": "1098078728971",
+      "requested_sku_id": null,
+      "product": {
+        "attribute_groups": [],
+        "images": [
+          "https://cbu01.alicdn.com/img/ibank/O1CN01uF6GMnGbXpK1chua_!!2013457092-0-cib.jpg_.webp",
+          "https://cbu01.alicdn.com/img/ibank/O1CN01uF6GMnGbXpK1chua_!!2013457092-0-cib.jpg_sum.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN014HSXnN8ALRC1chua_!!2013457092-0-cib.jpg_sum.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN011Aiehzj70GJ1chua_!!2013457092-0-cib.jpg_sum.jpg"
+        ],
+        "max_price_cny": 185,
+        "min_price_cny": 155,
+        "minimum_quantity": 1,
+        "observed_prices": [
+          {
+            "amount": 185,
+            "currency": "CNY",
+            "currency_symbol": "¥",
+            "currency_verified": true,
+            "minimum_quantity": 1,
+            "raw_numeric_text": "185",
+            "source": "observed_od_price_dom"
+          },
+          {
+            "amount": 170,
+            "currency": "CNY",
+            "currency_symbol": "¥",
+            "currency_verified": true,
+            "maximum_quantity": 499,
+            "minimum_quantity": 300,
+            "raw_numeric_text": "170",
+            "source": "observed_od_price_dom"
+          },
+          {
+            "amount": 155,
+            "currency": "CNY",
+            "currency_symbol": "¥",
+            "currency_verified": true,
+            "minimum_quantity": 500,
+            "raw_numeric_text": "155",
+            "source": "observed_od_price_dom"
+          }
+        ],
+        "offer_id": "1098078728971",
+        "price_cny": null,
+        "quantity_price_tiers": [
+          {
+            "minimum_quantity": 1,
+            "price_cny": 185
+          },
+          {
+            "maximum_quantity": 499,
+            "minimum_quantity": 300,
+            "price_cny": 170
+          },
+          {
+            "minimum_quantity": 500,
+            "price_cny": 155
+          }
+        ],
+        "selected_sku_id": null,
+        "sku_count": 0,
+        "sku_payload_truncated": false,
+        "skus": [],
+        "title": "鳄鱼纹保龄球包2026新款头层牛皮手提包时尚枕头包真皮女包单肩包"
+      },
+      "frame_fields": [
+        {
+          "cny_price": null,
+          "groups": 0,
+          "images": 4,
+          "skus": 0,
+          "title": false
+        }
+      ]
+    }
+  ]
+}

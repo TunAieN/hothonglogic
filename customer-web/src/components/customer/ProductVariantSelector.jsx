@@ -3,7 +3,7 @@ import { optionIsSelectable, resolveSelectedSku } from "../../services/skuSelect
 import feature from "./CustomerPortalFeatures.module.css";
 
 export default function ProductVariantSelector({ groups, skus, selection, extractionComplete, onChange }) {
-  if (!groups?.length) return null;
+  if (!groups?.length) return extractionComplete ? null : <p>Chưa xác minh được phân loại/SKU từ trang nguồn. Bạn có thể bổ sung thủ công.</p>;
   const select = (group, option) => {
     const next = { ...selection, [group.group_id]: option.value_id };
     onChange(next, resolveSelectedSku(groups, skus, next));

@@ -14,6 +14,12 @@ export default function PricingWorkspace({ account = false }) {
   const [bulky, setBulky] = useState(false);
   const [deliveryMethod,setDeliveryMethod]=useState("pickup");
   useEffect(() => {
+    const refreshRates = () => setRefresh((n) => n + 1);
+    const interval = window.setInterval(refreshRates, 60000);
+    window.addEventListener("focus", refreshRates);
+    return () => { window.clearInterval(interval); window.removeEventListener("focus", refreshRates); };
+  }, []);
+  useEffect(() => {
     const controller = new AbortController();
     getPublicPricing(controller.signal).then((data) => {
       setCatalogue(data); setError("");
@@ -29,7 +35,7 @@ export default function PricingWorkspace({ account = false }) {
   }
   const rate = option?.rate;
   const overview = catalogue && (<section className={styles.overview} aria-label="Thông tin giá dịch vụ">
-          <article><span className={styles.icon}><CircleDollarSign /></span><div><h2>Tỷ giá CNY/VND</h2><strong>{catalogue.exchange_rate ? `1 CNY = ${money(catalogue.exchange_rate.rate)}` : "Liên hệ xác nhận"}</strong><p>{catalogue.exchange_rate ? `Cập nhật lần cuối: ${dateTime(catalogue.exchange_rate.updated_at || catalogue.exchange_rate.effective_from)}` : "Chưa có tỷ giá phù hợp để quy đổi."}</p></div></article>
+          <article><span className={styles.icon}><CircleDollarSign /></span><div><h2>Tỷ giá CNY/VND Việt Trung</h2><strong>{catalogue.exchange_rate ? `1 CNY = ${money(catalogue.exchange_rate.rate)}` : "Liên hệ xác nhận"}</strong><p>{catalogue.exchange_rate ? `Hiệu lực: ${dateTime(catalogue.exchange_rate.effective_from || catalogue.exchange_rate.updated_at)}` : "Chưa có tỷ giá phù hợp để quy đổi."}</p>{catalogue.exchange_rate?.reference_stale && <p role="status">Nguồn tham chiếu chưa cập nhật; đang dùng tỷ giá Việt Trung đã duyệt.</p>}{catalogue.exchange_rate?.rate_attribution_url && <a href="https://www.exchangerate-api.com" target="_blank" rel="noreferrer">Rates By Exchange Rate API</a>}</div></article>
           <article><span className={styles.icon}><ShoppingCart /></span><div><h2>Phí mua hộ</h2><strong>Xác nhận theo đơn hàng</strong><p>Liên hệ nhận báo giá chi tiết</p></div></article>
           <article><span className={styles.icon}><Truck /></span><div><h2>{account ? "Phí giao nội địa" : "Phí vận chuyển"}</h2><strong>{account ? "Xác nhận trên phiếu giao" : "Theo trọng lượng tính cước"}</strong><p>{account ? "GHN báo giá tham khảo theo địa chỉ" : "Phân biệt phương thức và tuyến nhận"}</p></div></article>
           {!account && <article><span className={styles.icon}><Layers3 /></span><div><h2>Dịch vụ gia tăng</h2><strong>Theo nhu cầu của bạn</strong><p>Kiểm hàng, đóng kiện và phí thực tế</p></div></article>}

@@ -23,6 +23,8 @@ import {
   MoreOutlined,
   SettingOutlined,
   SafetyCertificateOutlined,
+  CustomerServiceOutlined,
+  SwapOutlined,
   TeamOutlined,
   UserOutlined,
   UsergroupAddOutlined,
@@ -125,6 +127,7 @@ const menuSections: SidebarGroupConfig[] = [
       { key: "/payment-vouchers", icon: <DollarCircleOutlined />, label: "Phiếu thanh toán", permission: "payment_vouchers.read" },
       { key: "/sepay-reconciliation", icon: <SafetyCertificateOutlined />, label: "Đối soát SePay", permission: "payments.read" },
       { key: "/shipping-rates", icon: <CreditCardOutlined />, label: "Bảng giá cước", permission: "shipping_rates.read" },
+      { key: "/exchange-rates", icon: <SwapOutlined />, label: "Quản lý tỷ giá", permission: "exchange_rates.read" },
       { key: "/invoices", icon: <FileTextOutlined />, label: "Hóa đơn", permission: "invoices.read" },
       { key: "/revenue-report", icon: <BarChartOutlined />, label: "Báo cáo doanh thu", permission: "revenue_report.read" },
     ],
@@ -132,7 +135,10 @@ const menuSections: SidebarGroupConfig[] = [
   {
     key: "support",
     title: "Hỗ trợ & vận hành",
-    items: [{ key: "/support-center", icon: <SafetyCertificateOutlined />, label: "Yêu cầu & sự cố", permission: "support_cases.read" }],
+    items: [
+      { key: "/customer-support", icon: <CustomerServiceOutlined />, label: "Hỗ trợ khách hàng", permission: "support_cases.read" },
+      { key: "/incident-management", icon: <SafetyCertificateOutlined />, label: "Xử lý sự cố", permission: "support_cases.read" },
+    ],
   },
   {
     key: "system",

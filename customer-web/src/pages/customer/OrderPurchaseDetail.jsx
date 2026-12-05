@@ -170,7 +170,7 @@ export function OrderPurchaseDetail({ order, routes, copyOrderCode, copyState, o
         <OrderOverview order={order} productCount={productCount} quantity={quantity} payment={payment} />
         <OrderRequest order={order} />
         <Card icon={Zap} title="Thao tác"><div className={styles.actions}>
-          {routes.support && <a className={styles.primaryAction} href={routes.support}><Headphones size={17} />Liên hệ hỗ trợ</a>}
+          {routes.support && <a className={styles.primaryAction} href={`${routes.support}?order=${encodeURIComponent(order.id)}&create=1`}><Headphones size={17} />Liên hệ hỗ trợ</a>}
           <a className={styles.secondaryAction} href={routes.orders}><ArrowLeft size={17} />Quay lại danh sách</a>
         </div></Card>
       </aside>
