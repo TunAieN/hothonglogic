@@ -261,9 +261,10 @@ class CustomerPurchaseController extends Controller
             $query->where('created_at', '<=', $filters['created_to'].' 23:59:59');
         }
         $orders = $query->paginate((int) ($filters['per_page'] ?? 20));
+        $cancellations = app(\App\Services\Orders\CustomerOrderCancellation::class)->inspectMany($orders->getCollection());
 
         return response()->json([
-            'orders' => collect($orders->items())->map(fn ($order) => $this->orderPayload($order)),
+            'orders' => collect($orders->items())->map(fn ($order) => $this->orderPayload($order) + ['self_cancellation' => \Illuminate\Support\Arr::except($cancellations[$order->id], ['checks'])]),
             'pagination' => ['current_page' => $orders->currentPage(), 'last_page' => $orders->lastPage(), 'total' => $orders->total()],
             'statistics' => ['total' => (int) $statusCounts->sum(), 'by_status' => $statusCounts->map(fn ($count) => (int) $count)],
             'platform_counts' => $platformCounts,
@@ -391,8 +392,28 @@ class CustomerPurchaseController extends Controller
     public function orderHistory(Request $request, int $order): JsonResponse
     {
         $owned = $this->ordersQuery($request)->findOrFail($order);
+        $owned->load(['taobaoPurchaseOrders.items', 'taobaoPurchaseOrders.trackings', 'paymentVouchers.transactions', 'deliveryRequests.shipments.trackingEvents']);
+        $owned->setRelation('journeyAssignment', Schema::hasTable('order_purchase_assignments')
+            ? \App\Models\OrderPurchaseAssignment::find($owned->id) : null);
+        $owned->setRelation('journeyRefundActions', Schema::hasTable('case_actions') && Schema::hasTable('support_cases')
+            ? \App\Models\CaseAction::query()->where('internal', false)->where('action', 'refund_execute')
+                ->whereIn('support_case_id', \App\Models\SupportCase::query()->where('order_id', $owned->id)->where('customer_id', $owned->customer_id)
+                    ->where(fn ($query) => $query->whereNull('source_key')->orWhere('source_key', 'not like', 'incident:%'))->select('id'))->get()
+            : collect());
+        $logistics = app(\App\Services\Customer\CustomerLogisticsService::class);
+        $packages = $logistics->ownedPackagesQuery((int) $owned->customer_id)
+            ->where(fn ($query) => $query->where('order_id', $owned->id)
+                ->orWhereHas('orderTracking', fn ($tracking) => $tracking->where('order_id', $owned->id))
+                ->orWhereHas('packageItems.orderItem', fn ($item) => $item->where('order_id', $owned->id)))
+            ->with(['batchPackages.batch', 'vnPackages'])->get();
+        $audits = AuditLog::query()->where(fn ($query) => $query->where(fn ($q) => $q->where('entity_type', 'Order')->where('entity_id', $owned->id)
+            ->whereIn('action', ['request_pickup_warehouse_confirmation', 'customer_self_cancel']))
+            ->when($owned->deliveryRequest, fn ($q) => $q->orWhere(fn ($r) => $r->where('entity_type', 'DeliveryRequest')->where('entity_id', $owned->deliveryRequest->id)
+                ->where('action', 'purchase_checkout_updated'))))->get();
 
-        return response()->json(['order_id' => $owned->id, 'events' => $this->historyPayload($owned)]);
+        return response()->json(['order_id' => $owned->id, 'events' => $this->historyPayload($owned),
+            'journey' => app(\App\Services\Customer\CustomerOrderJourney::class)->build($owned, $packages, $audits)])
+            ->header('Cache-Control', 'private, no-store');
     }
 
     private function submit(Request $request, int $draftId, string $kind): JsonResponse

@@ -4,8 +4,11 @@ namespace App\Services\Orders;
 
 use App\Exceptions\TaobaoPurchaseValidationException;
 use App\Models\AuditLog;
+use App\Models\CaseResolution;
 use App\Models\Order;
 use App\Models\TaobaoPurchaseOrder;
+use App\Models\User;
+use App\Services\Auth\PermissionService;
 use App\Support\BusinessWriteGuard;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -14,10 +17,10 @@ final class TaobaoPurchaseOrderService
 {
     public function __construct(private readonly TaobaoPurchaseAllocationPolicy $allocationPolicy) {}
 
-    public function cancelForSupport(Order $order, \App\Models\CaseResolution $resolution, \App\Models\User $user): void
+    public function cancelForSupport(Order $order, CaseResolution $resolution, User $user): void
     {
         BusinessWriteGuard::assertFinancialEnabled(__METHOD__);
-        app(\App\Services\Auth\PermissionService::class)->authorize($user, 'orders.update');
+        app(PermissionService::class)->authorize($user, 'orders.update');
         abort_unless($resolution->approved_by && $resolution->plan === 'cancel' && $resolution->root_cause === 'shop_cancel_accepted', 422, 'Cần xác nhận shop đồng ý hủy và phương án được duyệt.');
         abort_if($order->orderTrackings()->exists() || $order->cnPackages()->exists(), 422, 'Đã có vận đơn hoặc nhập kho; cần quy trình trả hàng.');
         foreach ($order->taobaoPurchaseOrders()->orderBy('id')->lockForUpdate()->get() as $purchase) {
@@ -45,6 +48,7 @@ final class TaobaoPurchaseOrderService
 
         return DB::transaction(function () use ($orderId, $input, $userId, $confirm, $saveExtras) {
             $order = Order::query()->lockForUpdate()->with('items')->findOrFail($orderId);
+            app(PurchaseOwnershipService::class)->assertCanPurchase($order, User::findOrFail($userId));
             if ((string) $order->status !== 'purchasing' && ! $confirm) {
                 throw new TaobaoPurchaseValidationException('Chỉ có thể ghi nhận mua hàng khi đơn đang ở trạng thái Đang đặt hàng.', 'ORDER_NOT_PURCHASING');
             }
@@ -55,8 +59,8 @@ final class TaobaoPurchaseOrderService
             $existingByCode = $existing->keyBy(fn ($row) => mb_strtolower((string) $row->external_order_code));
             if ((string) $order->status !== 'purchasing') {
                 if ($confirm && count($purchases) === $existing->count()
-                    && (!isset($input['confirm_purchase_code']) || $existing->contains(fn ($row) => $row->external_order_code === $input['confirm_purchase_code']))
-                    && collect($purchases)->every(fn ($row) => isset($row['id']) && $existing->get((string)$row['id'])?->status === 'confirmed')) {
+                    && (! isset($input['confirm_purchase_code']) || $existing->contains(fn ($row) => $row->external_order_code === $input['confirm_purchase_code']))
+                    && collect($purchases)->every(fn ($row) => isset($row['id']) && $existing->get((string) $row['id'])?->status === 'confirmed')) {
                     return $this->buildProgress($order->load(['taobaoPurchaseOrders.items.orderItem', 'taobaoPurchaseOrders.trackings']), ChinaPurchaseShipping::available());
                 }
                 throw new TaobaoPurchaseValidationException('Chỉ có thể ghi nhận mua hàng khi đơn đang ở trạng thái Đang đặt hàng.', 'ORDER_NOT_PURCHASING');
@@ -81,7 +85,10 @@ final class TaobaoPurchaseOrderService
                         throw new TaobaoPurchaseValidationException('Không thể đổi mã đơn Taobao đã xác nhận hoặc đã liên kết vận đơn.');
                     }
                     $keptIds[] = (string) $model->id;
-                    if ($saveExtras !== null) $saveExtras($model, $index);
+                    if ($saveExtras !== null) {
+                        $saveExtras($model, $index);
+                    }
+
                     continue;
                 }
 
@@ -129,7 +136,9 @@ final class TaobaoPurchaseOrderService
             if ($confirm) {
                 $targetCode = $input['confirm_purchase_code'] ?? null;
                 $targets = $order->taobaoPurchaseOrders->filter(fn ($purchase) => $targetCode === null || $purchase->external_order_code === $targetCode);
-                if ($targets->isEmpty()) throw new TaobaoPurchaseValidationException('Không tìm thấy đơn mua cần xác nhận.');
+                if ($targets->isEmpty()) {
+                    throw new TaobaoPurchaseValidationException('Không tìm thấy đơn mua cần xác nhận.');
+                }
                 foreach ($targets as $target) {
                     if ($target->status !== 'confirmed') {
                         PurchaseShopIdentity::validate($target->items->pluck('orderItem')->all(), $target->platform, $target->shop_id, $target->shop_exception_reason);
@@ -142,7 +151,9 @@ final class TaobaoPurchaseOrderService
                     throw new TaobaoPurchaseValidationException('Hãy tải ít nhất một ảnh minh chứng cho mỗi đơn mua mới trước khi xác nhận.', 'PURCHASE_EVIDENCE_REQUIRED');
                 }
                 foreach ($targets as $target) {
-                    if ($target->status === 'confirmed') continue;
+                    if ($target->status === 'confirmed') {
+                        continue;
+                    }
                     $before = $target->toArray();
                     $target->update(['status' => 'confirmed', 'confirmed_by' => $userId, 'confirmed_at' => now(), 'updated_by' => $userId]);
                     $this->audit($userId, 'taobao_purchase_confirmed', $target, $before);
@@ -206,9 +217,9 @@ final class TaobaoPurchaseOrderService
             $shopId = isset($purchase['shop_id']) ? trim((string) $purchase['shop_id']) : null;
             $shopName = isset($purchase['shop_name']) ? trim((string) $purchase['shop_name']) : null;
             $shopException = isset($purchase['shop_exception_reason']) ? trim((string) $purchase['shop_exception_reason']) : null;
-            $saved = isset($purchase['id']) ? $existing->get((string)$purchase['id']) : $existing->first(fn ($row) => mb_strtolower($row->external_order_code) === $codeKey);
+            $saved = isset($purchase['id']) ? $existing->get((string) $purchase['id']) : $existing->first(fn ($row) => mb_strtolower($row->external_order_code) === $codeKey);
             $locked = $saved && ($saved->status === 'confirmed' || $saved->trackings_count > 0);
-            if (empty($purchase['purchased_at']) && !($locked && $saved->purchased_at === null)) {
+            if (empty($purchase['purchased_at']) && ! ($locked && $saved->purchased_at === null)) {
                 throw new TaobaoPurchaseValidationException("Đơn Taobao {$code} cần có thời điểm đặt mua thực tế.");
             }
             try {
@@ -244,11 +255,11 @@ final class TaobaoPurchaseOrderService
                 throw new TaobaoPurchaseValidationException('Nền tảng mua hàng phải là Taobao hoặc 1688.');
             }
             if ($locked) {
-                $savedLines = $saved->items->mapWithKeys(fn ($line) => [(int)$line->order_item_id => (int)$line->quantity])->sortKeys()->all();
+                $savedLines = $saved->items->mapWithKeys(fn ($line) => [(int) $line->order_item_id => (int) $line->quantity])->sortKeys()->all();
                 $newLines = collect($normalizedLines)->mapWithKeys(fn ($line) => [$line['order_item_id'] => $line['quantity']])->sortKeys()->all();
                 if ($saved->external_order_code !== $code || $saved->platform !== ($platform ?? $saved->platform)
                     || ($saved->shop_id ?: null) !== ($shopId ?: null) || ($saved->shop_name ?: null) !== ($shopName ?: null)
-                    || ($saved->purchased_at?->toDateTimeString() !== $purchasedAt?->toDateTimeString()) || ($saved->note ?: null) !== (trim((string)($purchase['note'] ?? '')) ?: null)
+                    || ($saved->purchased_at?->toDateTimeString() !== $purchasedAt?->toDateTimeString()) || ($saved->note ?: null) !== (trim((string) ($purchase['note'] ?? '')) ?: null)
                     || ($saved->shop_exception_reason ?: null) !== ($shopException ?: null) || $savedLines !== $newLines) {
                     throw new TaobaoPurchaseValidationException('Đơn mua đã xác nhận hoặc liên kết tracking được giữ nguyên. Vui lòng dùng quy trình điều chỉnh có audit.', 'PURCHASE_LOCKED');
                 }
@@ -270,8 +281,10 @@ final class TaobaoPurchaseOrderService
         $allocated = 0;
         foreach ($order->taobaoPurchaseOrders as $purchase) {
             foreach ($purchase->items as $line) {
-                $allocated += (int)$line->quantity;
-                if ($purchase->status !== 'confirmed') continue;
+                $allocated += (int) $line->quantity;
+                if ($purchase->status !== 'confirmed') {
+                    continue;
+                }
                 $purchased[(string) $line->order_item_id] = ($purchased[(string) $line->order_item_id] ?? 0) + (int) $line->quantity;
             }
         }

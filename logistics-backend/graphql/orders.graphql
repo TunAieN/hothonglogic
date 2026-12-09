@@ -38,6 +38,7 @@ type Order {
     approved_by: ID
     approved_at: DateTime
     approver: User @belongsTo(relation: "approver")
+    purchaseAssignment: OrderPurchaseAssignment @hasOne(relation: "purchaseAssignment")
     created_at: DateTime!
     customer: Customer!
     items: [OrderItem!]!
@@ -104,6 +105,7 @@ input CreateOrderInput {
 }
 
 input UpdateOrderInput {
+    confirmation_key: String
     customer_id: ID
     account_manager_id: ID
     status: String
@@ -116,6 +118,17 @@ input UpdateOrderInput {
     note: String
     items: [OrderItemInput!]
     packages: [OrderPackageInput!]
+}
+
+type OrderPurchaseAssignment {
+    order_id: ID!
+    owner_id: ID!
+    assigned_by: ID!
+    assigned_at: DateTime!
+    accepted_at: DateTime
+    started_at: DateTime
+    version: Int!
+    owner: User @belongsTo(relation: "owner")
 }
 
 type RiskDepositPolicy {

@@ -1,0 +1,31 @@
+<!doctype html><html lang="vi"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>QA — Hủy đơn mua hộ (fixture cô lập)</title>
+<style>body{margin:0;background:#f5f7fb;font-family:Arial,sans-serif}*{box-sizing:border-box}.qa-banner{background:#123f71;color:white;padding:12px 24px;font-size:13px}.qa-banner a{color:white;margin-left:20px}#root{padding:28px}iframe{display:block;width:390px;height:640px;border:1px solid #cbd5e1;margin:16px auto;background:white}@media(max-width:500px){#root{padding:14px}}</style></head><body>
+<div class="qa-banner">QA · Dữ liệu minh họa cô lập · Không gọi API thật <a href="?">Desktop</a><a href="?mobile=1">Mobile 390px</a></div><div id="root"></div>
+<script type="module">
+import React from 'react';
+import { createRoot } from 'react-dom/client';
+import '/src/styles/global.css';
+import theme from '/src/components/customer/CustomerPortal.module.css';
+import Orders from '/src/pages/customer/MultiplatformOrdersPage.jsx';
+const query = new URLSearchParams(location.search);
+if (query.has('mobile')) {
+  const iframe = document.createElement('iframe'); iframe.src = '?frame=1'; iframe.title = 'Customer Web ở độ rộng 390px'; document.getElementById('root').replaceWith(iframe);
+} else {
+  if (query.has('frame')) document.querySelector('.qa-banner').remove();
+  const makeOrder = (id, status, name) => ({id, order_code:`QA-MUA-HO-${id}`,status,creation_source:'customer_portal',created_at:'2026-12-06T01:00:00Z',updated_at:'2026-12-06T01:00:00Z',quantity:3,item_count:1,product_total_cny:'90.00',product_total_vnd:315000,items:[{id:id*10,product_name:name,product_link:'https://item.taobao.com/item.htm?id=1',quantity:3,price_cny:30,reference_price_known:true}]});
+  const orders = [makeOrder(91,'pending','Áo khoác cotton — đơn mới chưa mua'),makeOrder(92,'purchasing','Túi đựng phụ kiện — đã phát sinh mua hàng'),makeOrder(93,'cancelled','Giày thể thao — đơn đã hủy')];
+  const json = body => new Response(JSON.stringify(body),{status:200,headers:{'Content-Type':'application/json'}});
+  window.fetch = async (input, init={}) => {
+    const url = new URL(input instanceof Request ? input.url : String(input), location.origin);
+    if (init.method && init.method !== 'GET') throw new Error('Fixture chặn toàn bộ thao tác ghi.');
+    const match = url.pathname.match(/\/orders\/(\d+)/); const order = orders.find(o=>o.id===Number(match?.[1]));
+    if (url.pathname.endsWith('/self-cancellation') && order) return json({can_self_cancel:order.id===91,can_request:order.status!=='cancelled',order,confirmed_vnd:order.id===92?100000:0,reason:order.id===91?'Đơn chưa bắt đầu xử lý và không có nghĩa vụ tài chính. Bạn có thể xác nhận hủy.':'Đã có giao dịch mua tại shop: cần CSKH xác minh.'});
+    if (url.pathname.endsWith('/cancellation-eligibility')) return json({can_cancel:false,reason:'Nhân viên cần xác minh điều kiện hủy.'});
+    if (order) return json({order});
+    if (url.pathname.endsWith('/orders')) return json({orders,pagination:{total:3,last_page:1},statistics:{total:3,by_status:{pending:1,purchasing:1,cancelled:1}},platform_counts:{taobao:3}});
+    throw new Error('Fixture chặn yêu cầu ngoài danh sách: '+url.pathname);
+  };
+  document.getElementById('root').className = theme.theme;
+  createRoot(document.getElementById('root')).render(React.createElement(Orders,{routes:{support:'/tai-khoan/ho-tro',orderDetail:'/tai-khoan/don-mua-ho/chi-tiet'}}));
+}
+</script></body></html>

@@ -617,7 +617,7 @@ export function RealOrderDetailPage({ routes }) {
   return <>
     <OrderPurchaseDetail order={order} routes={routes} copyOrderCode={copyOrderCode} copyState={copyState}
       onAcceptService={acceptService} serviceBusy={serviceBusy} serviceError={serviceError} onEditCheckout={() => { setCheckoutError(""); setEditingCheckout(true); }} />
-    <OrderSupportActions order={order} routes={routes} />
+    <OrderSupportActions order={order} routes={routes} onCancelled={updated=>{setOrder(current=>({...current,...updated}));setRetryKey(value=>value+1);}} />
     {editingCheckout && <PurchaseCheckoutModal initial={checkout} busy={checkoutBusy} submitError={checkoutError} onConfirm={saveCheckout} onClose={() => { if (!checkoutLock.current) setEditingCheckout(false); }} />}
   </>;
 }

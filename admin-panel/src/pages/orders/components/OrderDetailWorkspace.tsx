@@ -84,6 +84,7 @@ type Props = {
   currentStep: number;
   journeySteps: ReadonlyArray<{ key: string; title: string; icon: ReactNode }>;
   primaryAction: OrderPrimaryAction;
+  intakeSummary?: ReactNode;
   updating: boolean;
   productRows: ProductRow[];
   trackingRows: TrackingRow[];
@@ -191,6 +192,7 @@ export const OrderDetailWorkspace = ({
   currentStep,
   journeySteps,
   primaryAction,
+  intakeSummary,
   updating,
   productRows,
   trackingRows,
@@ -453,8 +455,10 @@ export const OrderDetailWorkspace = ({
             <DeleteButton resource="orders" recordItemId={order.id} icon={<DeleteOutlined />}>Hủy đơn</DeleteButton>
           </div>
         </div>
+        {intakeSummary}
         <Steps className="order-workspace__steps" current={currentStep} responsive={false} items={journeySteps.map((step) => ({ title: step.title, icon: step.icon }))} />
       </header>
+
 
       <main className="order-workspace__overview">
         <section className="order-workspace__customer-strip">

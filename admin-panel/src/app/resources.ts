@@ -21,6 +21,7 @@ export const resources = [
   { name: "paymentVouchers", list: "/payment-vouchers", show: "/payment-vouchers/:id" },
   { name: "sepayReconciliation", list: "/sepay-reconciliation" },
   { name: "customerSupport", list: "/customer-support", meta: { label: "Hỗ trợ khách hàng" } },
+  { name: "assignedWork", list: "/assigned-work", meta: { label: "Công việc được giao" } },
   { name: "incidentManagement", list: "/incident-management", meta: { label: "Xử lý sự cố" } },
   { name: "invoices", list: "/invoices", create: "/invoices/create", show: "/invoices/:id" },
   { name: "revenueReport", list: "/revenue-report" },

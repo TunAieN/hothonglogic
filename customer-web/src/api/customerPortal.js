@@ -60,6 +60,7 @@ export const getCustomerWarehousePackage = (id) => request(`warehouse-packages/$
 export const searchCustomerTracking = (code, options = {}) => request(`tracking?${new URLSearchParams({ code })}`, options);
 export const getCustomerOrderShipments = (id) => request(`orders/${encodeURIComponent(id)}/shipments`);
 export const getCustomerOrder = (id) => request(`orders/${encodeURIComponent(id)}`);
+export const getCustomerOrderHistory = (id) => request(`orders/${encodeURIComponent(id)}/history`);
 export const customerPurchaseEvidenceUrl = (orderId, evidenceId) =>
   `${apiBase}/customer-portal/orders/${encodeURIComponent(orderId)}/purchase-evidence/${encodeURIComponent(evidenceId)}`;
 export const getProductLookupRequests = () => request("product-lookups");
@@ -97,6 +98,7 @@ export const getSupportCases = (params = {}) => {
 };
 export const getSupportCase = (id) => request(`support-cases/${encodeURIComponent(id)}`);
 export const getSupportRequestOptions = (orderId) => request(`support-cases/request-options${orderId ? `?order_id=${encodeURIComponent(orderId)}` : ''}`);
+export const withdrawSupportCase = (id, input) => request(`support-cases/${encodeURIComponent(id)}/withdraw`, json('POST', input));
 export const decideSupportPlan = (id, input) => request(`support-cases/${encodeURIComponent(id)}/plan-decision`, json('POST', input));
 export const getSupportOptions = (q) => request(`support-cases/options?${new URLSearchParams({ kind: 'order', q })}`);
 export const createSupportCase = (input, files = []) => {
@@ -110,3 +112,6 @@ export const replySupportCase = (id, input) => request(`support-cases/${encodeUR
 export const uploadSupportEvidence = (id, files) => { const body = new FormData(); files.forEach(file => body.append('files[]', file)); return request(`support-cases/${encodeURIComponent(id)}/attachments`, { method: 'POST', body }); };
 export const supportEvidenceUrl = (id, attachmentId) => `${apiBase}/customer-portal/support-cases/${encodeURIComponent(id)}/attachments/${encodeURIComponent(attachmentId)}`;
 export const getCancellationEligibility = (id) => request(`orders/${encodeURIComponent(id)}/cancellation-eligibility`);
+
+export const getSelfCancellation = (id, key) => request(`orders/${encodeURIComponent(id)}/self-cancellation${key ? `?${new URLSearchParams({ idempotency_key: key })}` : ""}`);
+export const selfCancelOrder = (id, input) => request(`orders/${encodeURIComponent(id)}/self-cancel`, json('POST', input));

@@ -16,6 +16,34 @@ use Illuminate\Support\Facades\Schema;
 
 class PurchaseCheckout
 {
+    /** A customer's checkout preference is not a dispatch instruction. */
+    public function isUntouchedSelection(Order $order, DeliveryRequest $request): bool
+    {
+        $selection = $request->checkout_selection;
+        return $request->status === DeliveryRequest::STATUS_DRAFT
+            && (int) $request->customer_id === (int) $order->customer_id
+            && ! $request->payment_voucher_id && ! $request->shipping_task_id && ! $request->created_by
+            && is_array($selection) && (int) ($selection['version'] ?? 0) > 0
+            && ! empty($selection['confirmed_at'])
+            && (int) ($selection['confirmed_by_account_id'] ?? 0) > 0
+            && (int) $selection['confirmed_by_account_id'] === (int) $order->submitted_by_customer_account_id
+            && in_array($selection['collection_method'] ?? null, ['prepaid', 'cod', 'pickup'], true)
+            && ($request->relationLoaded('shipments') ? $request->shipments->isEmpty() : ! $request->shipments()->withTrashed()->exists());
+    }
+
+    /** Caller holds customer/order locks and has already checked all other cancellation sources. */
+    public function cancelUntouchedSelections(Order $order, int $accountId, string $reason): void
+    {
+        \App\Support\BusinessWriteGuard::assertEnabled(__METHOD__);
+        foreach ($order->deliveryRequests()->orderBy('id')->lockForUpdate()->get() as $request) {
+            abort_unless($this->isUntouchedSelection($order, $request), 422, 'Phiếu giao nhận đã phát sinh xử lý. Cần CSKH kiểm tra.');
+            $before = $request->only(['status', 'checkout_selection']);
+            $request->update(['status' => DeliveryRequest::STATUS_CANCELLED]);
+            AuditLog::create(['action' => 'customer_cancel_checkout_selection', 'entity_type' => 'DeliveryRequest', 'entity_id' => $request->id,
+                'before_data' => $before, 'after_data' => ['status' => $request->status, 'reason' => $reason, 'customer_account_id' => $accountId], 'created_at' => now()]);
+        }
+    }
+
     public const ADDRESS_FIELDS = [
         'receiver_name', 'receiver_phone', 'country_code', 'country_name',
         'province_code', 'province_name', 'district_code', 'district_name',

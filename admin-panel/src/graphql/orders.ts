@@ -2,6 +2,10 @@ export const ORDER_FIELDS = {
   list: `
     id
     order_code
+    approved_by
+    approved_at
+    approver { id name }
+    purchaseAssignment { owner_id assigned_by assigned_at accepted_at started_at version owner { id name } }
     creation_source
     submitted_at
     status
@@ -42,6 +46,10 @@ export const ORDER_FIELDS = {
     id
     order_code
     customer_id
+    approved_by
+    approved_at
+    approver { id name }
+    purchaseAssignment { owner_id assigned_by assigned_at accepted_at started_at version owner { id name } }
     creation_source
     submitted_at
     status
@@ -264,6 +272,10 @@ export const ORDER_FIELDS = {
     id
     order_code
     customer_id
+    approved_by
+    approved_at
+    approver { id name }
+    purchaseAssignment { owner_id assigned_by assigned_at accepted_at started_at version owner { id name } }
     creation_source
     submitted_at
     status

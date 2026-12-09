@@ -129,9 +129,42 @@ class OrderResolver
         BusinessWriteGuard::assertEnabled(__METHOD__);
 
         return DB::transaction(function () use ($args) {
+            $customerId=Order::whereKey($args['id'])->value('customer_id');
+            \App\Models\Customer::lockForUpdate()->findOrFail($customerId);
             $order = Order::query()->lockForUpdate()->findOrFail($args['id']);
             $input = $args['input'];
+            abort_unless((int)$order->customer_id===(int)$customerId,409,'Khách hàng của đơn đã thay đổi.');
+            abort_if($order->status === 'cancelled' && (($input['status'] ?? $order->status) !== 'cancelled' || isset($input['items'])), 422, 'Đơn đã hủy; không thể khởi động lại xử lý mua.');
 
+            $currentStatus = (string) $order->status;
+            $nextStatus = $input['status'] ?? $currentStatus;
+            $confirmationTarget = in_array($nextStatus, ['awaiting_deposit', 'purchasing'], true);
+            $hashInput = $input; unset($hashInput['confirmation_key']);
+            $canonical = function ($value) use (&$canonical) { if (! is_array($value)) return $value; if (! array_is_list($value)) ksort($value); return array_map($canonical, $value); };
+            $confirmationHash = hash('sha256', json_encode($canonical($hashInput)));
+            $receiptQuery = AuditLog::where('entity_type', 'Order')->where('entity_id', $order->id)->whereIn('action', ['order_deposit_setup', 'order_confirmed']);
+            $receipt = ! empty($input['confirmation_key']) ? (clone $receiptQuery)->where('after_data->confirmation_key', $input['confirmation_key'])->first() : ($currentStatus === $nextStatus && $confirmationTarget ? (clone $receiptQuery)->latest('id')->first() : null);
+            // A keyed confirmation is a strict retry. A legacy status update may
+            // legitimately edit an already confirmed order, so only recognize
+            // it as a retry when its complete request matches the receipt.
+            if ($receipt && (! empty($input['confirmation_key']) || ($receipt->after_data['request_hash'] ?? '') === $confirmationHash)) {
+                abort_unless($receipt->user_id === Auth::id() && ($receipt->after_data['request_hash'] ?? '') === $confirmationHash, 409, 'Xác nhận đã được thực hiện bởi người khác hoặc với nội dung khác.');
+                return $order->fresh()->load($this->orderRelations());
+            }
+            abort_if(isset($input['confirmation_key']) && ($currentStatus !== 'pending' || ! $confirmationTarget), 409, 'Đơn không còn chờ xác nhận. Vui lòng tải lại.');
+            $settingDeposit = $currentStatus === 'pending' && $confirmationTarget;
+            $depositBefore = $order->only(['status', 'approved_by', 'approved_at', 'created_by', 'account_manager_id']);
+            if ($settingDeposit) {
+                abort_if(isset($input['confirmation_key']) && ! \Illuminate\Support\Str::isUuid($input['confirmation_key']), 422, 'Mã xác nhận không hợp lệ.');
+                abort_if(isset($input['customer_id']) && (int) $input['customer_id'] !== (int) $order->customer_id, 422, 'Lưu thay đổi khách hàng trước khi xác nhận đơn.');
+                abort_unless(Auth::user(), 401);
+                $ownership = app(\App\Services\Orders\PurchaseOwnershipService::class);
+                abort_unless($ownership->eligible(Auth::user()), 403, 'Cần quyền xử lý Mua hàng hoặc Super Admin.');
+                $assignment = \App\Models\OrderPurchaseAssignment::lockForUpdate()->find($order->id);
+                abort_if($assignment && $assignment->owner_id !== Auth::id(), 409, 'Đơn do người mua khác phụ trách.');
+                abort_unless($assignment?->accepted_at, 422, 'Cần xác nhận và tiếp nhận đơn trước khi thiết lập đặt cọc.');
+            }
+            abort_if($currentStatus === 'pending' && $nextStatus !== 'pending' && ! $confirmationTarget, 422, 'Cần xác nhận và tiếp nhận đơn theo quy trình đặt cọc trước khi chuyển trạng thái.');
             $nextItems = null;
 
             if (array_key_exists('items', $input) && is_array($input['items'])) {
@@ -211,6 +244,11 @@ class OrderResolver
                 $this->syncOrderTrackings($freshOrder->fresh('items'), $input['packages']);
             }
 
+            if ($settingDeposit) {
+                AuditLog::create(['user_id' => Auth::id(), 'action' => 'order_deposit_setup', 'entity_type' => 'Order', 'entity_id' => $order->id,
+                    'before_data' => $depositBefore, 'after_data' => [...$freshOrder->only(['order_code', 'status', 'approved_by', 'approved_at']),
+                        'confirmation_key' => $input['confirmation_key'] ?? 'legacy-confirm:'.$order->id.':'.Auth::id(), 'request_hash' => $confirmationHash], 'created_at' => now()]);
+            }
             return $freshOrder->fresh()->load($this->orderRelations());
         });
     }
@@ -426,7 +464,7 @@ class OrderResolver
         $nonStatusFields = array_values(array_diff(array_keys($input), ['status']));
         $nextStatus = strtolower(trim((string) $input['status']));
 
-        $confirmationFields = ['deposit_percent', 'risk_level', 'risk_reason', 'risk_evidence', 'waive_deposit', 'exception_reason'];
+        $confirmationFields = ['confirmation_key', 'deposit_percent', 'risk_level', 'risk_reason', 'risk_evidence', 'waive_deposit', 'exception_reason'];
         if ($nonStatusFields !== [] && ! in_array($nextStatus, ['awaiting_deposit', 'purchasing'], true)) {
             return false;
         }
@@ -837,6 +875,8 @@ class OrderResolver
             'items',
             'customer',
             'creator',
+            'approver',
+            'purchaseAssignment.owner',
             'cnPackages.warehouse',
             'cnPackages.orderTracking',
             'orderTrackings.trackingItems.orderItem',

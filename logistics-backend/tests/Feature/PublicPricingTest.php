@@ -43,6 +43,9 @@ class PublicPricingTest extends TestCase
         $this->fast = (int) DB::table('cross_border_services')->where('code', 'fast')->value('id');
         $this->route = (int) DB::table('cross_border_routes')->where('code', 'QC-HN-01')->value('id');
         $this->warehouse = (int) DB::table('cross_border_routes')->where('id', $this->route)->value('vn_warehouse_id');
+        // Independent suites may seed other QA tariffs. This test owns only its
+        // foundation services; hide other fixtures inside the rollback transaction.
+        DB::table('partner_service_offerings')->whereNotIn('service_id', [$this->normal, $this->fast])->update(['is_active'=>false]);
         DB::table('exchange_rates')->where('from_currency', 'CNY')->where('to_currency', 'VND')->update(['is_active' => false]);
         DB::table('exchange_rates')->insert(['from_currency'=>'CNY','to_currency'=>'VND','rate'=>3600,'effective_from'=>'2026-12-01','is_active'=>true]);
     }

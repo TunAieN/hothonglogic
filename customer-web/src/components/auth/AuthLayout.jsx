@@ -61,8 +61,10 @@ function AuthHeader() {
 
 export default function AuthLayout({ children, mode = "login" }) {
   const { badge, title, description, benefits, photo } = panels[mode];
+  const pageClassName = [styles.page, mode === "register" && styles.registerPage,
+    (mode === "login" || mode === "register") && styles.compactPage].filter(Boolean).join(" ");
   return (
-    <div className={mode === "register" ? `${styles.page} ${styles.registerPage}` : styles.page}>
+    <div className={pageClassName}>
       <div className={styles.shell}>
         <AuthHeader />
         <main className={styles.authCard} aria-labelledby="auth-title">

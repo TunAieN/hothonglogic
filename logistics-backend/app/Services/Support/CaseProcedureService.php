@@ -17,10 +17,10 @@ class CaseProcedureService
         $ownerDepartment = $incident ? $case->department : 'customer_service';
         $caseIds = [$case->id, ...app(SupportCaseService::class)->scope(SupportCase::whereIn('id', app(CaseModuleService::class)->linkedIds($case)), $actor)->pluck('id')->all()];
         $tasks = CaseWorkItem::whereIn('support_case_id', $caseIds)->with('assignee')->get();
-        $workEvents = $case->actions()->where('action', 'work_updated')->with('author')->orderBy('id')->get()->keyBy(fn ($a) => (string) $a->data['work_id']);
+        $workEvents = $case->actions()->whereIn('action', ['work_updated', 'work_withdrawn'])->with('author')->orderBy('id')->get()->keyBy(fn ($a) => (string) $a->data['work_id']);
         $resolution = CaseResolution::where('support_case_id', $case->id)->first();
         $definitions = $this->verificationSteps($case, $stage);
-        $steps = [['key' => 'intake', 'title' => 'CSKH tiếp nhận', 'department' => 'customer_service', 'kind' => null, 'instruction' => 'Chọn CSKH quản lý hồ sơ, xác nhận yêu cầu và chuyển đúng bộ phận xác minh.', 'evidence' => 'Yêu cầu của khách và đơn/kiện nguồn', 'completion' => 'Có người quản lý và đã tiếp nhận; chưa phải đã giải quyết.']];
+        $steps = [['key' => 'intake', 'title' => 'CSKH tiếp nhận', 'department' => 'customer_service', 'kind' => null, 'instruction' => 'Nhân viên CSKH đủ quyền tiếp nhận bằng tài khoản đăng nhập; tạo công việc phối hợp độc lập khi cần.', 'evidence' => 'Yêu cầu của khách và đơn/kiện nguồn', 'completion' => 'Có người quản lý và đã tiếp nhận; chưa phải đã giải quyết.']];
         foreach ($definitions as $definition) {
             $steps[] = $definition;
         }
@@ -87,15 +87,26 @@ class CaseProcedureService
                 'refund_proposal' => $case->refunds()->exists(),
                 'refund_review' => $case->refunds()->exists() && ! $case->refunds()->whereNull('reviewed_by')->where('status', '!=', 'rejected')->exists(),
                 'refund_approval' => $case->refunds()->exists() && ! $case->refunds()->whereNull('approved_by')->where('status', '!=', 'rejected')->exists(),
-                default => $matches->contains(fn ($w) => in_array($w->status, ['completed', 'rejected'], true) && $w->evidence_attachment_id && trim($w->result ?? '') !== ''),
+                default => $matches->contains(fn ($w) => in_array($w->status, ['completed', 'rejected'], true) && empty($w->details['customer_withdrawal']) && $w->evidence_attachment_id && trim($w->result ?? '') !== ''),
             };
+            if($step['key']==='finance'&&$tasks->contains(fn($w)=>($w->details['execution_role']??null)==='financial_settlement'))$done=$tasks->filter(fn($w)=>($w->details['execution_role']??null)==='financial_settlement')->every(fn($w)=>$w->status==='completed');
             $step['done'] = (bool) $done;
-            $step['unlocked'] = $previous;
+            $unlocked = in_array($step['key'], array_column($definitions, 'key'), true) ? (bool) ($case->assigned_to && $case->status !== 'open') : $previous;
+            if ($step['key'] === 'proposal') {
+                $unlocked = $unlocked && $this->verificationComplete($case, $stage);
+            }
+            if (! $incident) {
+                // Independent verification jobs do not inherit a previous card's state.
+                // Execution and finalisation remain guarded by their domain services.
+                $unlocked = ! in_array($case->status, ['closed', 'rejected'], true) && ($case->status !== 'resolved' || $step['key'] === 'conclusion') && ($step['key'] === 'intake' || (bool) $case->assigned_to);
+                if ($step['key'] === 'approval') $unlocked = $unlocked && (bool) $resolution;
+            }
+            $step['unlocked'] = $unlocked;
             if (! $done && $previous && ! $current) {
                 $current = $step['key'];
             }
-            $step['can_act'] = $previous && (! $done || ($step['key'] === 'conclusion' && $case->status === 'resolved')) && $this->canAct($actor, $step['department'], in_array($step['key'], ['approval', 'order_execution', 'refund_approval'], true) ? 'approve' : 'update');
-            $step['work'] = $matches->map(fn ($w) => app(SupportWorkAccess::class)->present($w, $actor) + ['linked_case' => $w->support_case_id !== $case->id, 'assignee_name' => $w->assignee?->name, 'completed_by' => in_array($w->status, ['completed', 'rejected'], true) ? $workEvents->get((string) $w->id)?->user_id : null, 'completed_at' => in_array($w->status, ['completed', 'rejected'], true) ? $workEvents->get((string) $w->id)?->created_at : null, 'can_act' => $w->support_case_id === $case->id && $previous && $this->canAct($actor, $w->department) && (! $w->assigned_to || $w->assigned_to === $actor->id || $this->admin($actor))])->values()->all();
+            $step['can_act'] = $unlocked && (! $done || ($step['key'] === 'conclusion' && $case->status === 'resolved')) && $this->canAct($actor, $step['department'], in_array($step['key'], ['approval', 'order_execution', 'refund_approval'], true) ? 'approve' : 'update');
+            $step['work'] = $matches->map(fn ($w) => app(SupportWorkAccess::class)->present($w, $actor) + ['linked_case' => $w->support_case_id !== $case->id, 'assignee_name' => $w->assignee?->name, 'completed_by' => in_array($w->status, ['completed', 'rejected'], true) ? $workEvents->get((string) $w->id)?->user_id : null, 'completed_at' => in_array($w->status, ['completed', 'rejected'], true) ? $workEvents->get((string) $w->id)?->created_at : null, 'can_act' => $w->support_case_id === $case->id && $unlocked && $this->canAct($actor, $w->department) && (! $w->assigned_to || $w->assigned_to === $actor->id || $this->admin($actor))])->values()->all();
             $previous = $previous && (bool) $done;
         }
         unset($step);
@@ -103,8 +114,16 @@ class CaseProcedureService
         return ['key' => $case->type.'_'.$stage, 'title' => $this->title($case, $stage), 'steps' => $steps, 'current' => $current ?? 'conclusion', 'manager' => $case->assignee?->only(['id', 'name']), 'intake_owner' => $incident ? 'Bộ phận phụ trách điều tra sự cố' : 'CSKH quản lý hồ sơ và liên hệ khách', 'can_manage' => $this->canAct($actor, $ownerDepartment), 'verification_complete' => $this->verificationComplete($case, $stage), 'closed' => in_array($case->status, ['closed', 'rejected'], true)];
     }
 
+    public function verifiedCancellation(SupportCase $case): bool
+    {
+        return $case->type==='cancel'&&in_array($case->status,['resolved','closed'],true)&&$case->order?->status==='cancelled'
+            &&$case->actions()->where('action','order_cancelled')->where('data->order_id',$case->order_id)->exists()
+            &&CaseResolution::where('support_case_id',$case->id)->where('plan','cancel')->whereNotNull('approved_by')->exists();
+    }
+
     public function verificationSteps(SupportCase $case, string $stage): array
     {
+        if($this->verifiedCancellation($case))return [];
         $warehouse = fn ($dept, $title) => $this->step('warehouse_check', 'warehouse_verification', $dept, $title, 'Đối chiếu vị trí, nhãn, quét nhận và khả năng giữ/thu hồi tại nghiệp vụ kho.', 'Ảnh nhãn, lịch sử quét và biên bản kho', 'Nhân viên kho ghi kết quả có chứng cứ; không sửa tồn kho để hoàn tất.');
         $shop = $this->step('shop_check', 'shop_verification', 'sales', 'Mua hàng xác minh với shop', 'Liên hệ đúng shop; ghi đồng ý/từ chối hủy hoặc nhận trả, điều kiện và phí. Không gán trách nhiệm cho shop khi chưa điều tra.', 'Xác nhận shop và mã đơn nguồn', 'Có kết quả shop đồng ý/từ chối và chứng cứ.');
         if (CaseModuleService::incident($case) && $case->type === 'support') {
@@ -151,7 +170,7 @@ class CaseProcedureService
                 }
 
                 return in_array($stage, ['delivered', 'last_mile'], true)
-                    ? [$verification('return_check', 'partner_claim', 'operations', 'Xác minh thu hồi hàng đang giao / đã nhận', 'Xác minh tình trạng nhận, thời hạn, phí và khả năng thu hồi trước khi hỏi shop.'), $shop]
+                    ? [$verification('return_check', 'partner_claim', 'operations', 'Xác minh thu hồi hàng đang giao / đã nhận', 'Xác minh tình trạng nhận, thời hạn, phí và khả năng thu hồi để phối hợp xác minh với shop.'), $shop]
                     : [$warehouse($stage === 'vietnam_warehouse' ? 'vietnam_warehouse' : 'china_warehouse', 'Kho xác minh vị trí, giữ và điều kiện đổi trả'), $shop];
             }
         }
@@ -190,15 +209,15 @@ class CaseProcedureService
             return $case->department === 'sales' ? 'Sự cố mua hàng / shop' : 'Sự cố vận chuyển · điều tra mất / hỏng';
         }
         if ($case->type === 'cancel') {
-            return 'Hủy / trả đơn · '.(['before_purchase' => 'Trước mua', 'purchased' => 'Đã mua, chưa phát', 'china_warehouse' => 'Đã nhận tại kho TQ', 'last_mile' => 'Đang giao nội địa VN', 'purchase_unconfirmed' => 'Cần xác minh mua', 'international' => 'Đang vận chuyển quốc tế', 'vietnam_warehouse' => 'Đã có mốc nhận tại kho VN', 'delivered' => 'Đã giao khách'][$stage] ?? 'Đã có vận đơn / cần xác minh');
+            return 'Hủy / trả đơn · '.(['cancelled'=>'Đã hủy tại nguồn','before_purchase' => 'Trước mua', 'purchased' => 'Đã mua, chưa phát', 'china_warehouse' => 'Đã nhận tại kho TQ', 'last_mile' => 'Đang giao nội địa VN', 'purchase_unconfirmed' => 'Cần xác minh mua', 'international' => 'Đang vận chuyển quốc tế', 'vietnam_warehouse' => 'Đã có mốc nhận tại kho VN', 'delivered' => 'Đã giao khách'][$stage] ?? 'Đã có vận đơn / cần xác minh');
         }
 
-        return ['cn_warehouse' => 'Đối khớp kiện tại kho TQ', 'vn_warehouse' => $case->category === 'missing_package' ? 'Thiếu kiện khi nhận lô' : ($stage === 'damage_inspection' ? 'Hư hỏng trong giao nhận' : 'Thiếu / sai sản phẩm trong kiện'), 'refund' => 'Hoàn tiền / bồi thường có phê duyệt'][$case->type] ?? app(SupportCatalog::class)->groups()[app(SupportCatalog::class)->key($case)]['label'];
+        return ['cn_warehouse' => 'Đối khớp kiện tại kho TQ', 'vn_warehouse' => $case->category === 'missing_package' ? 'Thiếu kiện khi nhận lô' : ($stage === 'damage_inspection' ? 'Hư hỏng trong giao nhận' : 'Thiếu / sai sản phẩm trong kiện'), 'refund' => 'Hoàn tiền / bồi thường có phê duyệt'][$case->type] ?? app(SupportCatalog::class)->displayGroups()[app(SupportCatalog::class)->key($case)]['label'];
     }
 
     public function admin(User $user): bool
     {
-        return in_array('all', $user->role?->permissions ?? [], true);
+        return app(PermissionService::class)->isSuperAdmin($user);
     }
 
     public function canAct(User $user, ?string $department, string $permission = 'update'): bool
@@ -208,8 +227,12 @@ class CaseProcedureService
 
     public function verificationComplete(SupportCase $case, string $stage): bool
     {
+        if (CaseWorkItem::whereIn('support_case_id', [$case->id, ...app(CaseModuleService::class)->linkedIds($case)])->where('required', true)->whereNull('details->approval_request_id')->whereNotIn('kind', ['source_update', 'return', 'exchange', 'reshipment'])->whereNotIn('status', ['completed', 'rejected'])->exists()) {
+            return false;
+        }
+        // Stopped work remains in history, but is not verification evidence after reopening.
         foreach ($this->verificationSteps($case, $stage) as $step) {
-            if (! CaseWorkItem::whereIn('support_case_id', [$case->id, ...app(CaseModuleService::class)->linkedIds($case)])->where('kind', $step['kind'])->where('department', $step['department'])->whereIn('status', ['completed', 'rejected'])->whereNotNull('result')->whereNotNull('evidence_attachment_id')->exists()) {
+            if (! CaseWorkItem::whereIn('support_case_id', [$case->id, ...app(CaseModuleService::class)->linkedIds($case)])->where('kind', $step['kind'])->where('department', $step['department'])->whereIn('status', ['completed', 'rejected'])->whereNull('details->customer_withdrawal')->whereNotNull('result')->whereNotNull('evidence_attachment_id')->exists()) {
                 return false;
             }
         }
@@ -221,7 +244,7 @@ class CaseProcedureService
     {
         $context = app(CaseInvestigationService::class)->inspect($case->fresh(), $user);
         $step = collect($context['procedure']['steps'])->firstWhere('key', $key);
-        abort_unless($step && $step['unlocked'], 422, 'Chưa hoàn tất bước trước: cần kết quả và chứng cứ của đúng bộ phận.');
+        abort_unless($step && $step['unlocked'], 422, CaseModuleService::incident($case) ? 'Chưa hoàn tất bước trước: cần kết quả và chứng cứ của đúng bộ phận.' : 'Hành động chưa đủ điều kiện về tiếp nhận, trạng thái hoặc phê duyệt. Các công việc xác minh độc lập không chặn nhau.');
 
         return $step;
     }

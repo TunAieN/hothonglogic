@@ -6,6 +6,7 @@ use App\Http\Controllers\CrossBorderOrderController;
 use App\Http\Controllers\GhnStagingWebhookController;
 use App\Http\Controllers\PartnerBatchCostController;
 use App\Http\Controllers\PartnerTransportController;
+use App\Http\Controllers\PurchaseOwnershipController;
 use App\Http\Controllers\SepayWebhookController;
 use App\Http\Controllers\ShippingRateWorkspaceController;
 use App\Http\Controllers\SupportCaseController;
@@ -14,7 +15,11 @@ use App\Http\Controllers\VnPackageEvidenceController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
-Route::middleware(['auth:api', 'throttle:60,1'])->group(function () {
+Route::middleware(['auth:api', 'throttle:60,1', 'support.qa'])->group(function () {
+    Route::get('purchase-ownership', [PurchaseOwnershipController::class, 'index']);
+    Route::get('orders/{order}/purchase-owner', [PurchaseOwnershipController::class, 'show'])->whereNumber('order');
+    Route::post('orders/{order}/receive', [PurchaseOwnershipController::class, 'receive'])->whereNumber('order')->middleware('business.writes');
+    Route::post('orders/{order}/purchase-owner', [PurchaseOwnershipController::class, 'update'])->whereNumber('order')->middleware('business.writes');
     foreach (['customer-support', 'incident-management'] as $module) {
         Route::prefix($module)->controller(SupportCaseController::class)->group(function () use ($module) {
             Route::get('/', 'index');
@@ -29,6 +34,9 @@ Route::middleware(['auth:api', 'throttle:60,1'])->group(function () {
                 }
                 Route::post('{case}/links', [SupportModuleController::class, 'link'])->whereNumber('case');
                 Route::post('{case}/update', 'update')->whereNumber('case');
+                if ($module === 'customer-support') {
+                    Route::post('{case}/claim', 'claim')->whereNumber('case');
+                }
                 Route::post('{case}/messages', 'message')->whereNumber('case');
                 Route::post('{case}/attachments', 'upload')->whereNumber('case');
                 Route::post('{case}/work-items', 'work')->whereNumber('case');
@@ -41,6 +49,12 @@ Route::middleware(['auth:api', 'throttle:60,1'])->group(function () {
         Route::get('/', 'index');
         Route::get('options', 'options');
         Route::get('request-options', 'requestOptions');
+        Route::get('approvals', [\App\Http\Controllers\SupportApprovalController::class,'index']);
+        Route::get('approvals/{approval}', [\App\Http\Controllers\SupportApprovalController::class,'show'])->whereNumber('approval');
+        Route::post('approvals/{approval}/decision', [\App\Http\Controllers\SupportApprovalController::class,'decide'])->whereNumber('approval')->middleware('business.writes');
+        Route::post('approvals/{approval}/review', [\App\Http\Controllers\SupportApprovalController::class,'review'])->whereNumber('approval')->middleware('business.writes');
+        Route::get('work-context', [AssignedSupportWorkController::class, 'context']);
+        Route::get('{case}/qa-simulation', [\App\Http\Controllers\SupportQaSimulationController::class, 'show'])->whereNumber('case');
         Route::get('my-work', [AssignedSupportWorkController::class, 'index']);
         Route::get('my-work/{work}', [AssignedSupportWorkController::class, 'show'])->whereNumber('work');
         Route::get('my-work/{work}/evidence', [AssignedSupportWorkController::class, 'evidence'])->whereNumber('work');
@@ -50,8 +64,11 @@ Route::middleware(['auth:api', 'throttle:60,1'])->group(function () {
             Route::post('/', 'store');
             Route::post('warehouse', 'warehouse');
             Route::post('notifications/{notification}/read', 'readNotification')->whereNumber('notification');
+            Route::post('my-work/{work}/transfer', [AssignedSupportWorkController::class, 'transfer'])->whereNumber('work');
+            Route::post('{case}/qa-simulation', [\App\Http\Controllers\SupportQaSimulationController::class, 'store'])->whereNumber('case');
             Route::post('{case}/sync-source', 'syncSource')->whereNumber('case');
             Route::post('{case}/update', 'update')->whereNumber('case');
+            Route::post('{case}/claim', 'claim')->whereNumber('case');
             Route::post('{case}/messages', 'message')->whereNumber('case');
             Route::post('{case}/attachments', 'upload')->whereNumber('case');
             Route::post('{case}/warehouse-evidence', 'linkEvidence')->whereNumber('case');
@@ -62,11 +79,13 @@ Route::middleware(['auth:api', 'throttle:60,1'])->group(function () {
             Route::post('{case}/work-items', 'work')->whereNumber('case');
             Route::post('{case}/work-items/{work}', 'work')->whereNumber(['case', 'work']);
             Route::post('{case}/resolution', 'resolution')->whereNumber('case');
+            Route::post('{case}/work-results', 'reviewWorkResult')->whereNumber('case');
             Route::post('{case}/publish-plan', 'publishPlan')->whereNumber('case');
             Route::post('{case}/link-context', 'linkContext')->whereNumber('case');
             Route::post('{case}/request-info', 'requestInfo')->whereNumber('case');
             Route::post('{case}/reopen', 'reopen')->whereNumber('case');
             Route::post('my-work/{work}/claim', [AssignedSupportWorkController::class, 'claim'])->whereNumber('work');
+            Route::post('my-work/{work}/cooperate', [AssignedSupportWorkController::class, 'cooperate'])->whereNumber('work');
             Route::post('my-work/{work}/update', [AssignedSupportWorkController::class, 'update'])->whereNumber('work');
             Route::post('my-work/{work}/attachments', 'assignedUpload')->whereNumber('work');
             Route::post('{case}/links', [SupportModuleController::class, 'link'])->whereNumber('case');

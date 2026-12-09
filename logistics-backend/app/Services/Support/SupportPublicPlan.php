@@ -24,7 +24,7 @@ class SupportPublicPlan
         $resolution = CaseResolution::where('support_case_id', $case->id)->first();
         $outdated = ($event->data['resolution_id'] ?? null) !== $resolution?->id || ($event->data['resolution_version'] ?? null) !== $resolution?->version
             || (isset($event->data['finance_signature']) && $event->data['finance_signature'] !== $this->financeSignature($case))
-            || $case->actions()->where('action', 'reopened')->where('id', '>', $event->id)->exists();
+            || $case->actions()->whereIn('action', ['reopened', 'work_clarification_requested'])->where('id', '>', $event->id)->exists();
 
         return ['id' => $event->id, 'summary' => $event->data['summary'], 'requires_acceptance' => $event->data['requires_acceptance'],
             'approved_refund_vnd' => $event->data['approved_refund_vnd'], 'deduction_vnd' => $event->data['deduction_vnd'],
@@ -48,6 +48,8 @@ class SupportPublicPlan
             abort_unless($case->version === $data['version'], 409, 'Hồ sơ đã thay đổi. Vui lòng tải lại.');
             abort_if(in_array($case->status, ['closed', 'rejected', 'resolved'], true), 422, 'Hồ sơ đã kết thúc.');
             abort_unless($case->assigned_to && $case->status !== 'open', 422, 'CSKH cần tiếp nhận và có người phụ trách trước khi công bố phương án.');
+            $context = app(CaseInvestigationService::class)->inspect($case, $actor);
+            abort_unless(app(CaseProcedureService::class)->verificationComplete($case, $context['guidance']['stage']), 422, 'Còn công việc xác minh hoặc yêu cầu bổ sung chưa hoàn tất.');
             $resolution = CaseResolution::where('support_case_id', $case->id)->first();
             if (in_array($case->category, ['cancel', 'order_change', 'delivery_change', 'payment_issue', 'fee_dispute', 'not_received', 'item_claim', 'return_exchange'], true)) {
                 abort_unless($resolution, 422, 'Cần tổng hợp phương án sau xác minh trước khi công bố cho khách.');

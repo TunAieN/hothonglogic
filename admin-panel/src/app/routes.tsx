@@ -15,6 +15,7 @@ const allow = (permission: string, element: ReactNode) => (
   <RequirePermission permission={permission}>{element}</RequirePermission>
 );
 
+const AssignedWorkPage = lazy(() => import('../pages/support-center/AssignedWorkPage').then(module => ({ default: module.AssignedWorkPage })));
 const LoginPage = lazy(() =>
   import("../pages/auth/LoginPage").then((module) => ({ default: module.LoginPage })),
 );
@@ -184,6 +185,7 @@ export const AppRoutes = () => (
         <Route path="/revenue-report" element={allow("revenue_report.read", <RevenueReportPage />)} />
         <Route path="/shipping-rates" element={allow("shipping_rates.read", <ShippingRatesPage />)} />
         <Route path="/support-center" element={allow("support_cases.read", <SupportCenterPage />)} />
+        <Route path="/assigned-work" element={allow("support_cases.read", <AssignedWorkPage />)} />
         <Route path="/customer-support" element={allow("support_cases.read", <CustomerSupportPage />)} />
         <Route path="/incident-management" element={allow("support_cases.read", <IncidentManagementPage />)} />
         <Route path="/exchange-rates" element={allow("exchange_rates.read", <ExchangeRatesPage />)} />

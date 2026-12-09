@@ -1,0 +1,32 @@
+import { describe, expect, it } from 'vitest';
+import { event, journeyFixture as fixture, journeyOrder as order } from '../../test/fixtures/orderJourney.js';
+import { journeyTime, mainJourneyGroups, prepareJourney, sortJourney } from './orderJourneyPresentation.js';
+const now = Date.parse('2026-12-06T00:00:00Z');
+const build = (events, packages=[]) => prepareJourney(order,{events,packages},now);
+describe('Customer order journey evidence and grouping',() => {
+  it('only shows the creation milestone for a new order',() => expect(mainJourneyGroups(build([fixture.events[0]]).events)).toHaveLength(1));
+  it('does not equate invoice issue to payment success',() => { const v=build([fixture.events[1]]); expect(v.events[0].title).toContain('chứng từ'); expect(v.events.some(e=>e.stage==='payment_received')).toBe(false); });
+  it('keeps a confirmed payment as an independent event',() => expect(build([event('tx:1','payment_received','Đã ghi nhận khoản thanh toán','2026-12-02T00:00:00Z',{category:'payment'})]).latest.stage).toBe('payment_received'));
+  it('supports a single parcel without guessing tracking identity',() => {const v=build(fixture.events,[fixture.packages[0]]);expect(v.parcels).toHaveLength(1);expect(v.parcels[0].events.every(e=>e.package_ids.includes(501))).toBe(true);});
+  it('groups same-day matching for distinct parcels and retains both records',() => {const rows=mainJourneyGroups(prepareJourney(order,fixture,now).events);const matched=rows.find(r=>r.events[0].stage==='cn_matched');expect(matched.events.map(e=>e.package_ids[0])).toEqual([501,502]);expect(matched.events.map(e=>e.occurred_at)).toHaveLength(2);});
+  it('does not merge repeated updates of the same parcel',() => {const a=fixture.events[4], b={...a,id:'cn:501:second',occurred_at:'2026-12-01T14:00:00Z'};expect(mainJourneyGroups(build([a,b]).events)).toHaveLength(2);});
+  it('keeps multiple shop purchases separate',() => expect(mainJourneyGroups(build([fixture.events[2],fixture.events[3]]).events)).toHaveLength(2));
+  it('keeps different shop purchases separate even on the same day with linked parcel IDs',()=>{
+    const a={...fixture.events[2],package_ids:[501]},b={...a,id:'purchase:second',package_ids:[502],reference:'Another shop'};
+    expect(mainJourneyGroups(build([a,b]).events)).toHaveLength(2);
+  });
+  it('does not force confirmed purchase runs into a claim all products were bought',() => expect(build([fixture.events[2],fixture.events[3]]).purchaseLabel).toContain('2 lần xác nhận mua'));
+  it('shows different per-parcel locations for a partly arrived order',() => {const v=prepareJourney(order,fixture,now);expect(v.parcels[0].statusLabel).toContain('Việt Nam');expect(v.parcels[1].statusLabel).toContain('xuất kho Trung Quốc');expect(v.orderStatus).toBe('Đang tiếp nhận');});
+  it('does not treat matched as receipt evidence',() => {const v=build([fixture.events[4]],[fixture.packages[0]]);expect(v.parcels[0].latest).toBeUndefined();expect(v.parcels[0].statusLabel).toContain('chưa khẳng định nhận kho');});
+  it('keeps multi-delivery/return events at delivery level without a parcel FK',() => {const v=build(['delivered','returned'].map((t,i)=>event(`ship:${i}`,'delivery_event',t,'2026-12-03T00:00:00Z',{category:'delivery'})),fixture.packages);expect(v.events).toHaveLength(2);expect(v.parcels.every(p=>p.events.length===0)).toBe(true);});
+  it.each(['cancelled','complaint'])('keeps source order state %s without fabricating receipt',status => {const v=prepareJourney({...order,status},{events:[],packages:[]},now);expect(v.orderStatus).not.toMatch(/kho|giao/i);expect(v.latest).toBeUndefined();});
+  it('sorts out-of-order events in true chronological order',() => expect(sortJourney(build([...fixture.events].reverse()).events)[0].stage).toBe('tracking_snapshot'));
+  it('puts missing timestamps last in both directions and never uses them as proof',() => {const v=build([fixture.events[0],event('missing','created','Không có giờ',null)]);expect(sortJourney(v.events,true).at(-1).id).toBe('missing');expect(v.events[1].verified).toBe(false);});
+  it('flags future timestamps and does not use them as latest verified milestone',() => {const v=build([fixture.events[0],event('future','vn_received','Kho VN','2026-12-14T00:00:00Z')]);expect(v.latest.stage).toBe('created');expect(v.events[1].flags).toContain('future_time');});
+  it('keeps occurrence separate from late import recording time',() => {const e={...fixture.events[0],recorded_at:'2026-12-05T00:00:00Z',updated_at:'2026-12-05T00:00:00Z'};const v=build([e]);expect(v.latest.occurred_at).toBe('2026-12-01T13:39:00Z');expect(v.lastRecordedAt).toBe('2026-12-05T00:00:00Z');});
+  it('uses a neutral label for an unknown order enum',() => expect(prepareJourney({...order,status:'unknown'},{events:[]},now).orderStatus).toBe('Trạng thái đơn đang chờ diễn giải'));
+  it('supports empty histories without inventing order milestones',() => {const v=build([]);expect(v.events).toEqual([]);expect(v.latest).toBeUndefined();});
+  it('removes repeated source IDs, never equal titles for different parcel IDs',() => {const v=build([fixture.events[4],fixture.events[4],fixture.events[5]]);expect(v.events).toHaveLength(2);});
+  it('retains replayed source records in full history but excludes them from main progress',() => {const a=event('one','delivery_event','Giao hàng','2026-12-03T00:00:00Z'),b={...a,id:'two',duplicate_of:'one'};const v=build([a,b]);expect(v.events).toHaveLength(2);expect(mainJourneyGroups(v.events)).toHaveLength(1);});
+  it('formats Vietnam time independently of browser timezone',() => expect(journeyTime('2026-12-01T13:39:00Z')).toBe('01/12/2026 · 20:39'));
+});

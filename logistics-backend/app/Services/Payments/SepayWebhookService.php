@@ -147,6 +147,9 @@ class SepayWebhookService
                     if (! $voucher || (int) $voucher->customer_id !== (int) $intent->customer_id) {
                         return $this->reconcile($event, 'voucher_customer_mismatch');
                     }
+                    if ($voucher->order?->status === 'cancelled' || $voucher->status === 'cancelled') {
+                        return $this->reconcile($event, 'order_or_voucher_cancelled');
+                    }
                     if ($voucher && GhnStagingDispatch::paymentHeld($voucher->id, lock: true)) {
                         return $this->reconcile($event, 'ghn_staging_cod_held');
                     }

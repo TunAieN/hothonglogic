@@ -27,7 +27,9 @@ class CaseGuidanceService
             $met[] = 'Đơn liên quan và khách sở hữu đã được đối chiếu.';
         }
         if ($case->type === 'cancel') {
-            if ($facts['delivered']) {
+            if(app(CaseProcedureService::class)->verifiedCancellation($case)){
+                $stage='cancelled';$plan='cancel';$reason='Order đã hủy thành công theo quyết định và audit nguồn. Kiểm tra kết quả thực hiện, khoản hoàn và nghĩa vụ còn lại trước khi đóng hồ sơ.';
+            } elseif ($facts['delivered']) {
                 $stage = 'delivered';
                 $plan = 'return';
                 $reason = 'Nguồn giao nhận đã ghi nhận giao khách. Xử lý trả hàng/khiếu nại theo điều kiện được duyệt; không đảo giao dịch bằng hủy đơn thường.';

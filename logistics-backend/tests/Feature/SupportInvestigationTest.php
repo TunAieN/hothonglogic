@@ -219,7 +219,10 @@ class SupportInvestigationTest extends TestCase
     public function test_wrong_department_is_rejected_and_waiting_progress_is_publicly_sanitized(): void
     {
         $this->actor->update(['department' => 'accounting']);
-        $body = ['idempotency_key' => (string) Str::uuid(), 'kind' => 'shop_verification', 'title' => 'INTERNAL shop verification', 'department' => 'sales', 'assigned_to' => $this->actor->id];
+        // A Super Admin can now receive across departments. Keep the negative test about a native employee.
+        $role = Role::create(['key' => 'qa_native_accountant_'.Str::random(10), 'name' => 'QA native accountant', 'permissions' => ['support_cases.read', 'support_cases.update', 'support_cases.refund.read']]);
+        $accountant = User::factory()->create(['role_id' => $role->id, 'department' => 'accounting', 'status' => 'active']);
+        $body = ['idempotency_key' => (string) Str::uuid(), 'kind' => 'shop_verification', 'title' => 'INTERNAL shop verification', 'department' => 'sales', 'assigned_to' => $accountant->id];
         $this->actingAs($this->actor, 'api')->postJson('/api/support-cases/'.$this->case->id.'/work-items', $body)->assertUnprocessable();
         unset($body['assigned_to']);
         $work = app(CaseHandlingService::class)->work($this->case, $body, $this->actor);
@@ -292,7 +295,7 @@ class SupportInvestigationTest extends TestCase
         return User::factory()->create(['role_id' => $role->id, 'status' => 'active', 'department' => $department]);
     }
 
-    public function test_vietnam_cancel_requires_warehouse_then_shop_and_does_not_allow_cskh_to_finish_their_work(): void
+    public function test_vietnam_cancel_allows_parallel_verification_but_waits_for_both_and_keeps_department_permissions(): void
     {
         $this->vietnam($this->parcel());
         $this->order->update(['status' => 'receiving']);
@@ -305,7 +308,7 @@ class SupportInvestigationTest extends TestCase
         $this->assertSame('intake', $this->inspect()['procedure']['current']);
         $this->actingAs($cskh, 'api')->postJson($url.'/work-items', ['idempotency_key' => (string) Str::uuid(), 'kind' => 'warehouse_verification', 'department' => 'vietnam_warehouse', 'title' => 'Locate parcel and confirm hold', 'details' => ['procedure_step' => 'warehouse_check']])->assertUnprocessable();
         app(SupportCaseService::class)->update($this->case, ['version' => $this->case->fresh()->version, 'status' => 'verifying', 'assigned_to' => $cskh->id], $this->actor);
-        $this->postJson($url.'/work-items', ['idempotency_key' => (string) Str::uuid(), 'kind' => 'shop_verification', 'department' => 'sales', 'title' => 'Ask shop about return', 'details' => ['procedure_step' => 'shop_check']])->assertUnprocessable();
+        $this->assertTrue(collect($this->inspect()['procedure']['steps'])->firstWhere('key', 'shop_check')['unlocked']);
         $this->postJson($url.'/work-items', ['idempotency_key' => (string) Str::uuid(), 'kind' => 'warehouse_verification', 'department' => 'vietnam_warehouse', 'assigned_to' => $warehouse->id, 'title' => 'Locate parcel and confirm hold', 'details' => ['procedure_step' => 'warehouse_check']])->assertOk();
         $work = CaseWorkItem::where('support_case_id', $this->case->id)->firstOrFail();
         $complete = ['version' => 1, 'status' => 'completed', 'result' => 'Verified actual parcel position and hold capability', 'evidence_attachment_id' => $evidence->id];

@@ -1,6 +1,16 @@
 <?php
 
 return [
+    // Disabled by default, including local databases containing real business data.
+    'qa_simulation_enabled' => env('SUPPORT_QA_SIMULATION_ENABLED', false),
+    'approval_qa_admin_override' => env('SUPPORT_APPROVAL_QA_ADMIN_OVERRIDE', false),
+    'first_response_minutes' => ['urgent' => 30, 'high' => 60, 'normal' => 240, 'low' => 480],
+    'work_sla' => [
+        'default' => ['accept_minutes' => 60, 'resolve_minutes' => 480, 'wait_minutes' => 1440],
+        'shop_verification' => ['accept_minutes' => 120, 'resolve_minutes' => 1440, 'wait_minutes' => 2880],
+        'warehouse_verification' => ['accept_minutes' => 60, 'resolve_minutes' => 480, 'wait_minutes' => 1440],
+        'financial_verification' => ['accept_minutes' => 60, 'resolve_minutes' => 240, 'wait_minutes' => 1440],
+    ],
     // Additive permission grants. Applied explicitly by support-center:grant-permissions,
     // never by the test employee seeder or by an HTTP request.
     'roles' => [

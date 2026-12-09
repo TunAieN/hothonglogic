@@ -4,6 +4,7 @@
   --order-blue-soft: #eaf2ff;
   color: #17233a;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   max-width: calc(100vw - var(--admin-sidebar-offset, 256px) - 64px);
   min-width: 0;
@@ -12,14 +13,18 @@
 
 .order-workspace__header,
 .order-workspace__tabs {
+  min-width: 0;
   background: #fff;
   border: 1px solid #e5ebf4;
   border-radius: 16px;
 }
 
 .order-workspace__header { padding: 15px 18px 0; }
+.order-workspace__receipt { display: flex; flex-wrap: wrap; gap: 6px 24px; padding: 0 0 12px; font-size: 14px; overflow-wrap: anywhere; }
+.order-workspace__receipt-notice { color: #8a5200; flex-basis: 100%; }
 .order-workspace__headline { align-items: center; display: flex; gap: 18px; justify-content: space-between; padding: 14px 0; }
 .order-workspace__identity { align-items: center; display: flex; gap: 14px; min-width: 0; }
+.order-workspace__identity > div { min-width: 0; }
 .order-workspace__identity-icon { align-items: center; background: var(--order-blue-soft); border-radius: 12px; color: var(--order-blue); display: flex; flex: 0 0 48px; font-size: 23px; height: 48px; justify-content: center; }
 .order-workspace__title-row { align-items: center; display: flex; flex-wrap: wrap; gap: 12px; }
 .order-workspace__title-row h1 { color: var(--order-navy); font-size: clamp(23px, 2vw, 31px); line-height: 1.15; margin: 0; overflow-wrap: anywhere; }
@@ -213,6 +218,7 @@
   .order-workspace__title-row h1 { font-size: 22px; }
   .order-workspace__actions { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
   .order-workspace__actions .ant-btn { min-width: 0; width: 100%; }
+  .order-workspace__actions .ant-btn-primary { grid-column: 1 / -1; }
   .order-workspace__steps { margin: 0 -4px; }
   .order-workspace__steps .ant-steps-item { min-width: 118px; }
   .order-workspace__steps .ant-steps-item-title { font-size: 12px; }

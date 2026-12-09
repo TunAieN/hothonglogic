@@ -1,0 +1,11 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import dayjs from 'dayjs';
+import {rateWindow,policyWindowMessage,appliedRateStatus,rateDate} from './availability.ts';
+const now=dayjs('2026-12-07T06:10:00Z');
+test('an approved but expired policy remains blocked with corrective instructions',()=>{const p={effective_from:'2026-12-02T17:00:00Z',effective_to:'2026-12-04T17:00:00Z'};assert.equal(rateWindow(p,now),'expired');assert.match(policyWindowMessage(p,now),/hết hiệu lực/);assert.match(policyWindowMessage(p,now),/lưu và duyệt lại/);});
+test('removing an end date or extending it restores the effective window',()=>{assert.equal(policyWindowMessage({effective_to:null},now),null);assert.equal(rateWindow({effective_to:'2026-12-08T17:00:00Z'},now),'current');});
+test('future policies show start time and stay blocked',()=>{const p={effective_from:'2026-12-08T00:00:00Z'};assert.equal(rateWindow(p,now),'scheduled');assert.match(policyWindowMessage(p,now),/chưa có hiệu lực/);});
+test('active flag does not label expired or scheduled rates as currently applied',()=>{assert.equal(appliedRateStatus({is_active:true,effective_to:'2026-12-05 00:00:00'},now).label,'Hết hiệu lực');assert.equal(appliedRateStatus({is_active:true,effective_from:'2026-12-08 00:00:00'},now).label,'Chờ hiệu lực');assert.equal(appliedRateStatus({is_active:true},now).label,'Đang áp dụng');assert.equal(appliedRateStatus({is_active:false},now).label,'Ngừng');});
+test('invalid windows fail closed rather than appearing effective',()=>{for(const p of [{effective_to:'bad'}, {effective_from:'2026-12-08',effective_to:'2026-12-06'}]){assert.equal(rateWindow(p,now),'invalid');assert.match(policyWindowMessage(p,now),/không hợp lệ/);}});
+test('naive backend UTC and offset timestamps have identical instants',()=>{assert.equal(rateDate('2026-12-05 00:00:00').valueOf(),rateDate('2026-12-05T07:00:00+07:00').valueOf());});

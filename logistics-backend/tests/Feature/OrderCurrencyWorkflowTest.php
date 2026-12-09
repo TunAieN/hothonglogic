@@ -118,19 +118,21 @@ class OrderCurrencyWorkflowTest extends TestCase
         $this->assertSame($firstLockedAt, $lockedAgain->exchange_rate_locked_at?->toDateTimeString());
     }
 
-    public function test_direct_transition_to_locking_status_locks_exchange_rate(): void
+    public function test_pending_cannot_skip_confirmation_by_jumping_to_tracking(): void
     {
         $this->createExchangeRate('3600');
         $order = $this->createOrderWithItems([['price_cny' => '49.26', 'quantity' => 1]], 'pending');
 
         /** @var OrderResolver $resolver */
         $resolver = app(OrderResolver::class);
-        $updated = $resolver->update(null, ['id' => $order->id, 'input' => ['status' => 'awaiting_tracking']]);
-
-        $this->assertSame('awaiting_tracking', $updated->status);
-        $this->assertSame('3600.0000', (string) $updated->exchange_rate);
-        $this->assertNotNull($updated->exchange_rate_locked_at);
-        $this->assertSame(177336, (int) $updated->product_total_vnd);
+        try {
+            $resolver->update(null, ['id' => $order->id, 'input' => ['status' => 'awaiting_tracking']]);
+            $this->fail('Must confirm and receive before proceeding.');
+        } catch (HttpException $e) {
+            $this->assertSame(422, $e->getStatusCode());
+        }
+        $this->assertSame('pending', $order->fresh()->status);
+        $this->assertNull($order->fresh()->exchange_rate_locked_at);
     }
 
     public function test_deposit_request_locks_rate_and_calculates_70_percent_snapshot(): void
@@ -736,7 +738,12 @@ class OrderCurrencyWorkflowTest extends TestCase
             app(OrderPricingService::class)->recalculateOrderItemAmounts($createdItem);
         }
 
-        return app(OrderPricingService::class)->recalculateOrderTotals($order->fresh('items'));
+        $order = app(OrderPricingService::class)->recalculateOrderTotals($order->fresh('items'));
+        // Deposit scenarios start after the now-independent receipt step.
+        if ($status === 'pending' && Auth::user() && app(\App\Services\Orders\PurchaseOwnershipService::class)->eligible(Auth::user())) {
+            app(\App\Services\Orders\PurchaseOwnershipService::class)->confirmReceipt($order, Auth::user(), (string)\Illuminate\Support\Str::uuid());
+        }
+        return $order->fresh('items');
     }
 
     private function createLegacyOrderMissingProductSnapshot(string $legacyTotal, string $status = 'pending'): Order
@@ -763,6 +770,7 @@ class OrderCurrencyWorkflowTest extends TestCase
 
         return User::query()->create([
             'name' => 'Test User',
+            'department' => 'sales',
             'email' => uniqid('user').'@example.test',
             'password' => Hash::make('password'),
             'role_id' => $role->id,

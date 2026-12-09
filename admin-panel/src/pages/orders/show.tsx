@@ -1,3 +1,5 @@
+import { usePurchaseIntake, receivePurchaseOrder } from './usePurchaseIntake';
+import { PurchaseIntakeSummary } from './components/PurchaseIntakeSummary';
 import { useEffect, useMemo, useState } from "react";
 import type { CSSProperties } from "react";
 import { DeleteButton, Show } from "@refinedev/antd";
@@ -422,6 +424,8 @@ export const OrderShow = () => {
   const { data, isLoading, isFetching, isError, error } = query;
   const { mutate: updateOrder, mutateAsync: updateOrderAsync } = useUpdate<IOrder>();
   const [messageApi, contextHolder] = message.useMessage();
+  const [confirmationKey,setConfirmationKey]=useState(()=>crypto.randomUUID());
+  const [intakeKey,setIntakeKey]=useState(()=>crypto.randomUUID());
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
   const [isConfirmModalOpen, setIsConfirmModalOpen] = useState(false);
   const [isDepositModalOpen, setIsDepositModalOpen] = useState(false);
@@ -451,6 +455,7 @@ export const OrderShow = () => {
   const [activeTrackingKey, setActiveTrackingKey] = useState<string>();
   const navigateScreens = useBreakpoint();
   const record = data?.data;
+  const {packet: purchasePacket, error: purchaseIntakeError, refetch: refreshPurchaseIntake} = usePurchaseIntake(record?.id, `${record?.status}:${record?.approved_at || ""}:${record?.purchaseAssignment?.version || 0}`);
 
   useEffect(() => {
     if (!isConfirmModalOpen) return;
@@ -741,6 +746,8 @@ export const OrderShow = () => {
           ? `Người tạo: ${record.creator.name}`
           : "Đơn hàng đã được tạo.",
       },
+      ...(record?.approved_at?[{key:'confirmed-'+record.id,createdAt:record.approved_at,title:'Xác nhận đơn hàng',description:'Người xác nhận: '+(record.approver?.name||'Xem audit')}]:[]),
+      ...(purchasePacket?.assignment.history||[]).map(h=>({key:'ownership-'+h.id,createdAt:h.created_at,title:h.action==='purchase_owner_accept'?'Nhân viên đã tiếp nhận đơn hàng':'Phân công / chuyển giao mua hàng',description:(h.actor_name||'Xem audit')+' · '+(h.from_name?h.from_name+' → ':'')+(h.to_name||'')+' · '+(h.after_data.reason||'')+(h.after_data.status_before?' · '+h.after_data.status_before+' → '+h.after_data.status_after:'')})),
       ...orderTrackings.map((tracking) => ({
         key: `tracking-${tracking.id}`,
         createdAt: tracking.dispatched_at ?? record?.created_at ?? "",
@@ -766,6 +773,9 @@ export const OrderShow = () => {
         dayjs(right.createdAt).valueOf() - dayjs(left.createdAt).valueOf(),
     );
   }, [
+    purchasePacket?.assignment.history,
+    record?.approved_at,
+    record?.approver?.name,
     cnPackages,
     orderTrackings,
     record?.created_at,
@@ -976,7 +986,10 @@ export const OrderShow = () => {
   const zeroPaymentDisplay = isExchangeRateLocked
     ? formatVnd(0)
     : "Chưa chốt tỷ giá";
-  const canOpenConfirmModal = normalizedOrderStatus === "pending";
+  const pendingIntake = normalizedOrderStatus === "pending";
+  const intakeComplete = !!record?.purchaseAssignment?.accepted_at;
+  const canOpenConfirmModal = pendingIntake && intakeComplete;
+  const intakePrimaryAction = pendingIntake ? {label: intakeComplete ? "Thiết lập đặt cọc" : "Xác nhận và tiếp nhận đơn", enabled: !!(intakeComplete ? purchasePacket?.can_setup_deposit : purchasePacket?.can_confirm)} : null;
   const canOpenDepositModal = normalizedOrderStatus === "awaiting_deposit";
   const canStartPurchasing = normalizedOrderStatus === "deposited";
   const canConfirmPurchased = normalizedOrderStatus === "purchasing";
@@ -1022,6 +1035,7 @@ export const OrderShow = () => {
     }
   };
   const handleConfirmOrder = async () => {
+    if(!purchasePacket?.can_setup_deposit){messageApi.error(purchasePacket?.confirmation_block_reason||'Cần tiếp nhận đơn trước khi thiết lập đặt cọc.');return;}
     if (!riskLevel || !riskReason.trim()) {
       messageApi.error("Vui lòng chọn mức rủi ro và nhập lý do đánh giá.");
       return;
@@ -1037,6 +1051,7 @@ export const OrderShow = () => {
       return;
     }
     const policyValues = {
+      confirmation_key: confirmationKey,
       risk_level: riskLevel,
       risk_reason: riskReason.trim(),
       risk_evidence: riskEvidence,
@@ -1419,8 +1434,24 @@ export const OrderShow = () => {
     );
   };
 
-  const handlePrimaryAction = () => {
+  const handlePrimaryAction = async () => {
+    if (pendingIntake && !intakeComplete) {
+      if (!record?.id || !purchasePacket?.can_confirm || isUpdatingStatus) return;
+      setIsUpdatingStatus(true);
+      try {
+        await receivePurchaseOrder(record.id, intakeKey);
+        setIntakeKey(crypto.randomUUID());
+        await query.refetch();
+        refreshPurchaseIntake();
+        messageApi.success('Đã xác nhận và tiếp nhận đơn. Bạn có thể thiết lập đặt cọc sau.');
+      } catch (error) {
+        messageApi.error(error instanceof Error ? error.message : 'Không tiếp nhận được đơn.');
+        refreshPurchaseIntake();
+      } finally { setIsUpdatingStatus(false); }
+      return;
+    }
     if (canOpenConfirmModal) {
+      setConfirmationKey(crypto.randomUUID());
       setRiskLevel("");
       setRiskReason("");
       setWaiveDeposit(false);
@@ -1602,10 +1633,10 @@ export const OrderShow = () => {
                         icon={<CheckCircleOutlined />}
                         style={primaryButtonStyle}
                         loading={isUpdatingStatus}
-                        disabled={!primaryAction.enabled}
+                        disabled={!(intakePrimaryAction || primaryAction).enabled}
                         onClick={handlePrimaryAction}
                       >
-                        {primaryAction.label}
+                        {(intakePrimaryAction || primaryAction).label}
                       </Button>
                       <Button
                         icon={<InboxOutlined />}
@@ -2187,7 +2218,8 @@ export const OrderShow = () => {
             statusMeta={statusMeta}
             currentStep={currentStepIndex}
             journeySteps={orderJourneySteps}
-            primaryAction={primaryAction}
+            primaryAction={intakePrimaryAction || primaryAction}
+            intakeSummary={<PurchaseIntakeSummary order={record} notice={purchaseIntakeError || purchasePacket?.confirmation_block_reason} />}
             updating={isUpdatingStatus}
             productRows={productSummaryRows}
             trackingRows={trackingSummaryRows}
@@ -2203,7 +2235,7 @@ export const OrderShow = () => {
             formatDateTime={formatDateTime}
             onPrimaryAction={handlePrimaryAction}
             onManageTracking={openTrackingManager}
-            onRefresh={() => { void query.refetch(); }}
+            onRefresh={() => { refreshPurchaseIntake(); void query.refetch(); }}
             onOpenDeposit={() => setIsDepositModalOpen(true)}
             taobaoProgress={taobaoPurchaseProgress}
             onOpenTaobaoPurchases={openTaobaoPurchaseModal}

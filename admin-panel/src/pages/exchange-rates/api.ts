@@ -1,9 +1,7 @@
 import { gql } from "graphql-request";
 import { client } from "../../providers/graphqlClient";
-import dayjs from "dayjs";
+export { rateDate } from "./availability";
 
-// Laravel DateTime serializes UTC database timestamps without an offset.
-export const rateDate = (value: string) => dayjs(/^\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d$/.test(value) ? `${value.replace(" ", "T")}Z` : value);
 
 export type ExchangeRate = {
   id: string;

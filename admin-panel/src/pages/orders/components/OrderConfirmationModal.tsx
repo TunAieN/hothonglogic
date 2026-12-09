@@ -242,7 +242,7 @@ export function OrderConfirmationModal({
 
       <div className="order-confirmation__body">
         <section className="order-confirmation__overview">
-          <div className="order-confirmation__overview-cell"><span>Đơn hàng</span><Tooltip title={order?.order_code}><strong>{order?.order_code ?? "-"}</strong></Tooltip><small>{formatDateTime(order?.created_at)} · {order?.accountManager?.name ?? "Chưa phân công"}</small></div>
+          <div className="order-confirmation__overview-cell"><span>Đơn hàng</span><Tooltip title={order?.order_code}><strong>{order?.order_code ?? "-"}</strong></Tooltip><small>{formatDateTime(order?.created_at)} · {order?.purchaseAssignment?.owner?.name ?? "Chưa phân công"}</small></div>
           <div className="order-confirmation__overview-cell order-confirmation__overview-customer"><Avatar size={34} icon={<UserOutlined />} src={order?.customer?.avatar} /><div><span>Khách hàng</span><Tooltip title={order?.customer?.email}><strong>{order?.customer?.name ?? "-"}</strong></Tooltip></div></div>
           <div className="order-confirmation__overview-cell"><span><CrownOutlined /> VIP hiệu lực</span><strong>{preview?.vip_name ?? order?.customer?.vipTier?.name ?? order?.customer?.vip_group ?? "Chưa phân hạng"}</strong><small>{formatVnd(preview?.qualified_spend_vnd ?? Number(order?.customer?.vip_qualified_spend_vnd ?? 0))} hợp lệ</small></div>
           <div className="order-confirmation__overview-cell order-confirmation__overview-rate"><span>Tỷ lệ đang áp dụng</span><strong>{formatPercent(preview?.recommended_percent)}</strong><small>{preview?.vip_policy_enabled ? "Theo chính sách có hiệu lực" : "Fallback hiện hành"}</small></div>

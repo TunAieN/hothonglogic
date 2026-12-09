@@ -156,6 +156,7 @@ class CaseRefundService
             if (in_array($action, ['request_reversal', 'approve_reversal', 'reverse'], true)) {
                 return $this->reverse($case, $refund, $data, $user);
             }
+            $selfApproval=[];
             $flow = ['review' => ['proposed', 'reviewed', 'reviewed_by'], 'approve' => ['reviewed', 'approved', 'approved_by'], 'execute' => ['approved', 'executed', 'executed_by'], 'reconcile' => ['executed', 'reconciled', 'reconciled_by']];
             if ($action === 'reject') {
                 abort_unless(in_array($refund->status, ['proposed', 'reviewed', 'approved'], true), 422, 'Không thể từ chối khoản hoàn đã thực hiện.');
@@ -177,7 +178,10 @@ class CaseRefundService
                 }
                 abort_unless($refund->status === $from, 422, 'Bước xử lý hoàn tiền không hợp lệ.');
                 if ($action === 'approve') {
-                    abort_if($refund->proposed_by === $user->id, 403, 'Không được tự duyệt đề xuất của mình.');
+                    if($refund->proposed_by===$user->id){
+                        abort_unless(app(SupportApprovalPolicy::class)->allowsSelfApproval($user),403,'Không được tự duyệt đề xuất của mình.');
+                        $selfApproval=app(SupportApprovalPolicy::class)->metadata($user,'refund',$data['note']);
+                    }
                 }
                 if ($action === 'execute') {
                     app(SupportPublicPlan::class)->assertAccepted($case);
@@ -230,8 +234,8 @@ class CaseRefundService
                 $refund->{$actor} = $user->id;
             }
             $refund->save();
-            $this->cases->record($case, 'refund_audit', ['refund_id' => $refund->id, 'action' => $action, 'note' => $data['note'], 'reviewed_eligible_vnd' => $refund->reviewed_eligible_vnd, 'basis_attachment_id' => $refund->basis_attachment_id, 'receipt_attachment_id' => $refund->receipt_attachment_id, 'action_evidence_attachment_id' => $data['basis_attachment_id'] ?? null], $user->id, null, true);
-            $this->cases->record($case, 'refund_'.$action, ['refund_id' => $refund->id, 'status' => $refund->status, 'amount_vnd' => $refund->amount_vnd, 'settlement_method' => $refund->settlement_method, 'ledger_id' => $refund->credited_ledger_id, 'reference' => $refund->payment_reference], $user->id);
+            $this->cases->record($case, 'refund_audit', ['refund_id' => $refund->id, 'action' => $action, 'note' => $data['note'], 'reviewed_eligible_vnd' => $refund->reviewed_eligible_vnd, 'basis_attachment_id' => $refund->basis_attachment_id, 'receipt_attachment_id' => $refund->receipt_attachment_id, 'action_evidence_attachment_id' => $data['basis_attachment_id'] ?? null,...$selfApproval], $user->id, null, true);
+            $this->cases->record($case, 'refund_'.$action, ['refund_id' => $refund->id, 'status' => $refund->status, 'amount_vnd' => $refund->amount_vnd, 'settlement_method' => $refund->settlement_method, 'ledger_id' => $refund->credited_ledger_id, 'reference' => $refund->payment_reference,...$selfApproval], $user->id);
 
             return $refund;
         }, 3);

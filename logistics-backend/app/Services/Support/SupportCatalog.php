@@ -24,6 +24,12 @@ class SupportCatalog
         ];
     }
 
+    /** Display-only classifications never expand the customer request creation catalog. */
+    public function displayGroups(): array
+    {
+        return $this->groups() + ['tracking_mismatch' => $this->group('Sai mã vận đơn / nhận nhầm kiện', 'cn_warehouse', true, [], ['china_warehouse', 'vietnam_warehouse', 'sales'], 'Đối chiếu nhãn, chủ kiện và dữ liệu nguồn; điều chỉnh chỉ tại module kho.', 'Bộ phận liên quan đang đối chiếu mã vận đơn và kiện hàng.')];
+    }
+
     private function group(string $label, string $type, bool $orderRequired, array $fields, array $departments, string $instruction, string $reply): array
     {
         return ['label' => $label, 'type' => $type, 'order_required' => $orderRequired, 'fields' => $fields, 'departments' => $departments, 'instruction' => $instruction, 'reply_template' => $reply];
@@ -36,7 +42,7 @@ class SupportCatalog
         }
 
         return array_key_exists($case->category, $this->groups()) ? $case->category : match ($case->category) {
-            'missing', 'damaged', 'wrong_sku' => 'item_claim', 'payment' => 'payment_issue', 'account' => 'account_service', default => 'consultation',
+            'tracking_mismatch' => 'tracking_mismatch', 'missing', 'damaged', 'wrong_sku' => 'item_claim', 'payment' => 'payment_issue', 'account' => 'account_service', default => 'consultation',
         };
     }
 

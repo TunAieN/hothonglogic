@@ -1,10 +1,11 @@
+import { supportQaHeaders } from './qaContextState';
 import { BACKEND_API_URL, getGraphqlAuthHeaders } from '../../providers/graphqlClient';
 
 export type SupportModule = 'customer' | 'incidents';
 export const modulePaths = { customer: '/customer-support', incidents: '/incident-management' };
 export async function moduleRequest<T>(module: SupportModule, path = '', body?: unknown): Promise<T> {
   const response = await fetch(`${BACKEND_API_URL}/api${modulePaths[module]}${path}`, {
-    method: body ? 'POST' : 'GET', cache: 'no-store', headers: { ...getGraphqlAuthHeaders(), Accept: 'application/json', 'Content-Type': 'application/json' },
+    method: body ? 'POST' : 'GET', cache: 'no-store', headers: { ...getGraphqlAuthHeaders(), ...(path === '/work-context' ? {} : supportQaHeaders()), Accept: 'application/json', 'Content-Type': 'application/json' },
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
   const result = await response.json().catch(() => ({}));

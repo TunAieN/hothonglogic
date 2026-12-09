@@ -9,6 +9,7 @@ import type { User } from "../../shared/types";
 import { hasPermission } from "../../shared/auth/permissions";
 import { fetchSyncState, rateSyncAction, rateDate, type RatePolicy, type ReferenceRate } from "./api";
 import { previewRate } from "./preview";
+import { policyWindowMessage } from "./availability";
 import "./exchange-rates.css";
 
 type PolicyForm = Omit<RatePolicy, "effective_from" | "effective_to"> & { effective_from: Dayjs | null; effective_to: Dayjs | null };
@@ -87,13 +88,20 @@ export function SyncPanel({ appliedHistory, onCreateManual, onRefresh }: Props) 
   const validReference = !!selected && selected.validation_status === "valid" && !stale(selected);
   const preview = validReference && draft ? previewRate(selected.reference_rate, draft) : null;
   const proposalValid = !!proposal && proposal.validation_status === "valid" && !stale(proposal) && proposal.suggested_customer_rate != null;
-  const inWindow = (!policy.effective_from || !dayjs(policy.effective_from).isAfter(dayjs())) && (!policy.effective_to || dayjs(policy.effective_to).isAfter(dayjs()));
-  const canApply = proposalValid && !!data.policy_approved_at && !dirty && inWindow && !proposal.exchange_rate_id && proposal.policy_version === data.policy_version;
+  const windowMessage = policyWindowMessage(policy);
+  const applyBlockReason = !data.ready ? (data.message || 'Chưa sẵn sàng áp dụng tỷ giá.')
+    : !canEdit ? 'Cần quyền quản lý tỷ giá để áp dụng.'
+    : dirty ? 'Có thay đổi chưa lưu. Lưu và duyệt lại chính sách trước khi áp dụng.'
+    : windowMessage || (!data.policy_approved_at ? 'Chính sách chưa được duyệt. Hãy duyệt chính sách đã lưu.'
+    : !proposalValid ? 'Chưa có đề xuất hợp lệ, còn mới. Đồng bộ tỷ giá và kiểm tra dữ liệu nguồn.'
+    : proposal?.exchange_rate_id ? 'Đề xuất này đã được áp dụng.'
+    : proposal?.policy_version !== data.policy_version ? 'Đề xuất khác phiên bản chính sách. Tải lại dữ liệu.' : null);
+  const canApply = !applyBlockReason;
   const disabled = !data.ready || !canEdit || action.isPending;
   const hasReference = !!proposal && proposal.validation_status === "valid" && !stale(proposal);
   const step = !hasReference ? 0 : policy.adjustment_value == null || !data.policy_approved_at ? 1 : !proposal?.exchange_rate_id ? 2 : 3;
   function confirmApply(o: ReferenceRate) {
-    if (!canEdit || dirty || action.isPending || !data?.policy_approved_at || o.suggested_customer_rate == null) return;
+    if (!canApply || action.isPending || o.id !== proposal?.id || !data?.policy_approved_at || o.suggested_customer_rate == null) return;
     const diff = data.active ? o.suggested_customer_rate - data.active.rate : null;
     modal.confirm({ title: "Duyệt và áp dụng tỷ giá?", icon: <SwapOutlined />, okText: "Xác nhận áp dụng", cancelText: "Hủy",
       content: <div className="fx-confirm"><p>Đang áp dụng: <strong>{data.active ? `${money(data.active.rate)} VND/CNY` : "Chưa có"}</strong></p><p>Sắp áp dụng: <strong>{money(o.suggested_customer_rate)} VND/CNY</strong></p><p>Thay đổi: {diff == null ? "—" : `${diff >= 0 ? "+" : ""}${money(diff)} VND/CNY`}</p><p>Hiệu lực: ngay khi backend xác nhận{policy.effective_to ? `, đến ${when(policy.effective_to)}` : ""}.</p><Alert type="warning" showIcon title="Chỉ áp dụng cho đơn chưa chốt tỷ giá. Đơn và chứng từ đã chốt giữ nguyên." /></div>, onOk: () => run("apply", { id: o.id, version: data.policy_version }) });
@@ -142,7 +150,8 @@ export function SyncPanel({ appliedHistory, onCreateManual, onRefresh }: Props) 
       <Card className="fx-actions" title={<><ThunderboltOutlined /> Hành động & Xem trước</>}>
         <div className="fx-preview"><div className="fx-preview-label">Xem trước — chưa áp dụng <Tag color="blue">{dirty ? "Bản nháp" : "Theo cấu hình đã lưu"}</Tag></div>{preview && selected ? <><div className="fx-equation">{money(selected.reference_rate)} {Number(draft?.adjustment_value) >= 0 ? "+" : "−"} {money(Math.abs(Number(draft?.adjustment_value)))}{draft?.adjustment_mode === "percent" ? "%" : ""} = <b>{money(preview.beforeRounding)}</b></div><div className="fx-preview-final"><span>Sau làm tròn</span><strong>{money(preview.rounded)} <small>VND/CNY</small></strong></div><p>{source(selected.provider)} · {draft?.rounding_mode === "ceil" ? "Làm tròn lên" : draft?.rounding_mode === "floor" ? "Làm tròn xuống" : "Làm tròn gần nhất"} · Bước {draft?.rounding_step} VND</p></> : <div className="fx-preview-empty"><strong>Chưa đủ dữ liệu để tính</strong><p>{!validReference ? "Chọn nguồn có dữ liệu hợp lệ, còn mới." : "Nhập mức điều chỉnh và quy tắc làm tròn để xem trước."}</p></div>}</div>
         <div className="fx-apply-note"><InfoCircleOutlined /><span>Tỷ giá mới chỉ ảnh hưởng đơn chưa chốt. Đơn và chứng từ đã chốt giữ nguyên.</span></div>
-        <div className="fx-action-grid"><Button type="primary" icon={<SaveOutlined />} disabled={disabled} loading={action.isPending} onClick={() => save()}>Lưu chính sách</Button><Button icon={<CheckCircleOutlined />} disabled={disabled || dirty || !!data.policy_approved_at || policy.adjustment_value == null} onClick={approvePolicy}>Duyệt chính sách</Button><Button icon={<ReloadOutlined />} disabled={disabled} loading={action.isPending} onClick={() => run("sync")}>Đồng bộ tỷ giá ngay</Button><Tooltip title={dirty ? "Lưu và duyệt chính sách trước khi áp dụng" : !canApply ? "Cần chính sách đã duyệt và đề xuất hợp lệ chưa áp dụng" : "Duyệt giá đề xuất từ backend"}><Button icon={<PlayCircleOutlined />} disabled={disabled || !canApply} onClick={() => proposal && confirmApply(proposal)}>Duyệt & áp dụng tỷ giá</Button></Tooltip></div>
+        <div className="fx-action-grid"><Button type="primary" icon={<SaveOutlined />} disabled={disabled} loading={action.isPending} onClick={() => save()}>Lưu chính sách</Button><Button icon={<CheckCircleOutlined />} disabled={disabled || dirty || !!data.policy_approved_at || policy.adjustment_value == null} onClick={approvePolicy}>Duyệt chính sách</Button><Button icon={<ReloadOutlined />} disabled={disabled} loading={action.isPending} onClick={() => run("sync")}>Đồng bộ tỷ giá ngay</Button><Tooltip title={applyBlockReason || "Duyệt giá đề xuất từ backend"}><span><Button icon={<PlayCircleOutlined />} disabled={disabled || !canApply} onClick={() => proposal && confirmApply(proposal)}>Duyệt & áp dụng tỷ giá</Button></span></Tooltip></div>
+        {applyBlockReason && <Alert type="warning" showIcon title="Chưa thể áp dụng tỷ giá" description={applyBlockReason} />}
         <div className="fx-approval-state"><CheckOutlined /><span>{data.policy_approved_at ? `Đã duyệt ${when(data.policy_approved_at)} · Nhân viên #${data.policy_approved_by}` : "Chính sách chưa được phê duyệt. Tỷ giá khách hiện tại được giữ nguyên."}</span></div>
         <div className="fx-secondary-actions"><Button type="text" size="small" disabled={disabled} onClick={() => save(true)}>Tạm dừng tự động</Button><Button type="text" size="small" icon={<PlusOutlined />} disabled={disabled} onClick={onCreateManual}>Tạo tỷ giá thủ công</Button></div>
         {!canEdit && <p className="fx-readonly">Bạn có quyền xem. Cần quyền quản lý tỷ giá để thay đổi chính sách.</p>}

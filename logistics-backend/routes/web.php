@@ -5,6 +5,7 @@ use App\Http\Controllers\CustomerAddressController;
 use App\Http\Controllers\CustomerAuthController;
 use App\Http\Controllers\CustomerFinanceController;
 use App\Http\Controllers\CustomerLogisticsController;
+use App\Http\Controllers\CustomerOrderCancellationController;
 use App\Http\Controllers\CustomerPaymentCollectionController;
 use App\Http\Controllers\CustomerProductLookupController;
 use App\Http\Controllers\CustomerProductMetadataController;
@@ -49,9 +50,12 @@ Route::prefix('customer-portal')->middleware(['auth:customer', 'customer.session
             Route::post('/', 'store')->middleware('throttle:10,1,support-case-create:');
             Route::post('{case}/messages', 'message')->whereNumber('case');
             Route::post('{case}/attachments', 'upload')->whereNumber('case');
+            Route::post('{case}/withdraw', 'withdraw')->whereNumber('case');
             Route::post('{case}/plan-decision', 'decidePlan')->whereNumber('case');
         });
     });
+    Route::get('orders/{order}/self-cancellation', [CustomerOrderCancellationController::class, 'eligibility'])->whereNumber('order');
+    Route::post('orders/{order}/self-cancel', [CustomerOrderCancellationController::class, 'cancel'])->whereNumber('order')->middleware(['business.writes', 'throttle:10,1']);
     Route::get('orders/{order}/cancellation-eligibility', [SupportCaseController::class, 'eligibility'])->whereNumber('order');
     Route::get('product-metadata', CustomerProductMetadataController::class)->middleware('throttle:20,1');
     Route::get('product-lookups', [CustomerProductLookupController::class, 'index']);
@@ -104,6 +108,21 @@ Route::prefix('customer-portal')->middleware(['auth:customer', 'customer.session
 Route::get('/health', fn () => response()
     ->json(['status' => 'ok'])
     ->header('Cache-Control', 'no-store'));
+
+// Separate public and authenticated AI entry points; all mutations retain web CSRF protection.
+Route::prefix('customer-portal/public-chat')->middleware('throttle:10,1,ai-public:')->group(function () {
+    Route::post('messages/{id}/feedback', [\App\Http\Controllers\AiChatController::class, 'feedback']);
+    Route::get('state', [\App\Http\Controllers\AiChatController::class, 'state']);
+    Route::post('messages', [\App\Http\Controllers\AiChatController::class, 'message'])->block(150, 1);
+    Route::delete('history', [\App\Http\Controllers\AiChatController::class, 'clear'])->block(150, 1);
+});
+Route::prefix('customer-portal/chat')->middleware(['auth:customer', 'customer.session.current', 'throttle:20,1,ai-private:'])->group(function () {
+    Route::post('messages/{id}/feedback', [\App\Http\Controllers\AiChatController::class, 'feedback']);
+    Route::get('handoffs/{token}', [\App\Http\Controllers\AiChatController::class, 'handoff']);
+    Route::get('state', [\App\Http\Controllers\AiChatController::class, 'state']);
+    Route::post('messages', [\App\Http\Controllers\AiChatController::class, 'message'])->block(150, 1);
+    Route::delete('history', [\App\Http\Controllers\AiChatController::class, 'clear'])->block(150, 1);
+});
 
 Route::prefix('customer-auth')->middleware('throttle:60,1')->group(function () {
     Route::post('register', [CustomerAuthController::class, 'register']);

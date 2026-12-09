@@ -7,6 +7,13 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class PermissionService
 {
+    public function isSuperAdmin(?User $user): bool
+    {
+        return $user?->status === 'active'
+            && $user->role?->key !== 'china_warehouse_partner'
+            && in_array('all', $user->role?->permissions ?? [], true);
+    }
+
     private const LEGACY_ALIASES = [
         'shipping_queue.read' => ['exports.read', 'export.view'],
         'shipping_tasks.read' => ['exports.read', 'export.view'],

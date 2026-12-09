@@ -1,0 +1,10 @@
+<!doctype html><html lang="vi"><meta charset="utf-8"><title>Nghiệm thu Customer Web QA — API thật</title>
+<style>body{margin:0;background:#e9edf5;font:14px Arial;color:#14294c}header{padding:12px 18px;background:#123f71;color:white}nav{display:flex;gap:10px;align-items:center;flex-wrap:wrap}a{color:white;padding:7px;border:1px solid #ffffff55;border-radius:6px;text-decoration:none}#screen{margin:14px auto}iframe{border:0;display:block;transform-origin:top left;background:white}</style>
+<header><nav>DB QA · Trang thật, không mock API <a href="?w=1920&h=1080">1920×1080</a><a href="?w=1440&h=900">1440×900</a><a href="?w=1366&h=768">1366×768</a><a href="?w=1024&h=900">Tablet 1024</a><a href="?w=430&h=900">Mobile 430</a><a href="?w=390&h=844">Mobile 390</a></nav></header><div id="screen"><iframe title="Customer Web QA thực tế"></iframe></div>
+<script>
+const params=new URLSearchParams(location.search),width=Number(params.get('w'))||1440,height=Number(params.get('h'))||900;
+const frame=document.querySelector('iframe'),screen=document.querySelector('#screen');
+const scale=Math.min(1,(innerWidth-40)/width,(innerHeight-90)/height);
+frame.width=width;frame.height=height;frame.style.transform=`scale(${scale})`;screen.style.width=`${width*scale}px`;screen.style.height=`${height*scale}px`;
+frame.src='/tai-khoan/don-mua-ho';
+</script></html>

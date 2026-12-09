@@ -1,3 +1,15 @@
+import officialSupportLinks from '../../../config/support-channels.json';
+
+export function isValidSupportChannelUrl(channel) {
+  if (typeof channel.url !== 'string') return false;
+  if (!channel.external) return /^\/(?!\/)/.test(channel.url) && !channel.url.includes('\\');
+  const hosts = { zalo: ['zalo.me', 'oa.zalo.me'], telegram: ['t.me'], messenger: ['m.me', 'messenger.com', 'www.messenger.com', 'facebook.com', 'www.facebook.com'] };
+  try {
+    const url = new URL(channel.url);
+    return url.protocol === 'https:' && !url.username && !url.password && !url.port && url.pathname.length > 1 && !!hosts[channel.id]?.includes(url.hostname);
+  } catch { return false; }
+}
+
 export const supportChannels = [
   {
     id: "zalo",
@@ -5,8 +17,8 @@ export const supportChannels = [
     label: "Zalo",
     description: "Liên hệ qua Zalo",
     unavailableLabel: "Chưa cấu hình kênh Zalo",
-    url: null,
-    enabled: false,
+    url: officialSupportLinks.zalo,
+    enabled: true,
     external: true,
   },
   {
@@ -15,8 +27,8 @@ export const supportChannels = [
     label: "Telegram",
     description: "Nhắn tin qua Telegram",
     unavailableLabel: "Chưa cấu hình Telegram",
-    url: null,
-    enabled: false,
+    url: officialSupportLinks.telegram,
+    enabled: true,
     external: true,
   },
   {

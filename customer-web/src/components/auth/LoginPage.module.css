@@ -174,9 +174,40 @@
 .registerPage .socials { gap: 12px; }
 .registerPage .socials :is(a, button) { line-height: 1.3; }
 
+/* Keep the entire login/register form on one centered, bounded axis. */
+.compactPage { --auth-form-width: 450px; }
+.compactPage.registerPage { --auth-form-width: 570px; }
+.compactPage .formArea { align-content: start; padding: 76px 32px 48px; }
+.compactPage .formSide { width: 100%; max-width: var(--auth-form-width); padding: 0; }
+.compactPage.registerPage .authCard { min-height: 832px; }
+.compactPage.registerPage .formArea { padding-top: 28px; }
+.compactPage .formSide form > label, .compactPage .field label { font-size: 13px; }
+.compactPage .inputGroup { min-height: 40px; height: 40px; gap: 8px; padding-inline: 13px; border-radius: 9px; }
+.compactPage .inputGroup input { min-height: 0; height: 38px; font-size: 14px; }
+.compactPage .inputGroup > svg, .compactPage .inputGroup button svg { width: 16px; height: 16px; }
+.compactPage .inputGroup button { width: 36px; height: 36px; margin-inline-end: -11px; }
+.compactPage .submit { min-height: 44px; padding: 8px 13px; border-radius: 9px; font-size: 15px; box-shadow: 0 3px 8px #0b3b7524; }
+.compactPage .submit > svg { width: 17px; height: 17px; }
+.compactPage .fieldRow { gap: 8px 20px; }
+.compactPage.registerPage .field label { line-height: 1.4; }
+.compactPage.registerPage .registerForm { row-gap: 12px; }
+.compactPage.registerPage .fieldRow { row-gap: 4px; }
+.compactPage .fieldHint { font-size: 12px; }
+.compactPage .passwordHint { padding: 8px 12px; font-size: 12px; border-radius: 7px; }
+.compactPage .passwordHint svg { width: 14px; height: 14px; }
+.compactPage .checkbox { font-size: 12px; }
+.compactPage .checkbox input { width: 16px; height: 16px; margin-top: 2px; border-radius: 2px; }
+.compactPage .terms > small { margin-top: 3px; padding-inline-start: 25px; font-size: 12px; }
+.compactPage .socials { gap: 10px; }
+.compactPage.registerPage .socialLogin { margin-top: 22px; }
+.compactPage .socials :is(a, button) { min-height: 45px; padding: 5px 8px; border-radius: 9px; font-size: 12px; line-height: 1.2; }
+.compactPage .socials small { font-size: 10px; }
+.compactPage .recoveryLink, .compactPage .registerPrompt, .compactPage .registerPrompt a { font-size: 13px; }
+
 @media (max-width: 1100px) and (min-width: 801px) {
   .authCard { grid-template-columns: minmax(0, 37fr) minmax(0, 63fr); }
   .formSide { padding-inline: 32px; }
+  .compactPage .formArea { padding-inline: 24px; }
 }
 @media (max-width: 800px) {
   .authCard { grid-template-columns: minmax(0, 1fr); }
@@ -189,6 +220,12 @@
   .registerPage .fieldRow { grid-template-columns: minmax(0, 1fr); row-gap: 12px; }
   .registerPage .introCopy { padding: 22px; }
   .registerPage .visual { height: 165px; }
+  .compactPage .formArea { padding: 32px 20px; }
+  .compactPage.registerPage .authCard { min-height: 0; }
+  .compactPage.registerPage .fieldRow { row-gap: 12px; }
+  .compactPage .inputGroup { min-height: 44px; height: 44px; }
+  .compactPage .inputGroup input { height: 42px; }
+  .compactPage .inputGroup button { width: 40px; height: 40px; }
 }
 @media (max-width: 540px) {
   .page { padding: 12px 12px 28px; }
@@ -210,5 +247,7 @@
   .registerPage .formSide { padding: 24px 16px; }
   .registerPage .formHeading h1 { font-size: clamp(1.75rem, 8.5vw, 2.125rem); }
   .registerPage .socials { gap: 8px; }
+  .compactPage .formSide { padding: 0; }
+  .compactPage .socials :is(a, button) { flex-direction: row; gap: 6px; padding-inline: 4px; text-align: left; }
 }
 @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } .submit { transition: none; } }

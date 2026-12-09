@@ -15,6 +15,7 @@ import {
 import { formatExchangeRate } from "../../shared/utils/currency";
 import { Can } from "../../shared/auth/Can";
 import { SyncPanel } from "./SyncPanel";
+import { appliedRateStatus } from "./availability";
 
 const { Text } = Typography;
 
@@ -85,7 +86,7 @@ export const ExchangeRatesPage = () => {
     {
       title: "Trạng thái",
       dataIndex: "is_active",
-      render: (value) => <Tag color={value ? "green" : "default"}>{value ? "Đang áp dụng" : "Ngừng"}</Tag>,
+      render: (_, record) => { const status = appliedRateStatus(record); return <Tag color={status.color}>{status.label}</Tag>; },
     },
     { title: "Người cập nhật", render: (_, record) => record.creator?.name ?? "-" },
     {

@@ -150,6 +150,9 @@ class SupportCancellationConcurrencyTest extends TestCase
             $receipt?->delete();
             $voucher?->delete();
             $order?->delete();
+            // A parallel QA request can notify these temporary all-role coordinators
+            // about a different case. Remove only notifications owned by our disposable users.
+            DB::table('case_staff_notifications')->whereIn('user_id', array_map(fn ($u) => $u->id, $users))->delete();
             foreach ($users as $user) {
                 $user->delete();
             }

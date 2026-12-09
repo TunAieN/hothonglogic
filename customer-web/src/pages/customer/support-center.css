@@ -68,3 +68,11 @@
 .customer-support .support-create-field input[hidden] { display:none !important; }
 
 .support-context-fields{display:grid;gap:14px}.support-context-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.support-context-note{font-size:12px;line-height:1.65;color:#5c7189;margin:0}.support-customer-plan{padding:12px 20px;background:#f3f7fc;border-block:1px solid #dee7f1;max-height:220px;overflow:auto;flex-shrink:0}.support-customer-plan h3{font-size:14px;color:#173b61;margin:0 0 8px}.support-customer-plan p{font-size:12px;line-height:1.55;white-space:pre-wrap}.support-customer-plan>div{display:flex;gap:8px;flex-wrap:wrap}.support-saved-evidence{font-size:12px;padding:12px 0;color:#345779}.support-saved-evidence summary{cursor:pointer}.support-saved-evidence a{margin-top:8px}@media(max-width:600px){.support-context-grid{grid-template-columns:minmax(0,1fr)}.support-customer-plan{max-height:165px;padding:10px 14px}}
+
+.support-self-cancel-action{display:flex;flex-direction:column;gap:6px;max-width:440px}.support-self-cancel-action small{color:#64748b}.support-self-cancel{background:white;width:min(760px,96vw);max-height:92dvh;display:flex;flex-direction:column;border-radius:18px;color:#173454}.support-self-cancel header,.support-self-cancel footer{display:flex;justify-content:space-between;gap:12px;padding:18px 24px;border-bottom:1px solid #e2e8f0}.support-self-cancel form{display:flex;flex-direction:column;min-height:0}.support-self-cancel-body{padding:20px 24px;overflow:auto;max-height:65dvh}.support-self-cancel textarea{width:100%;display:block;min-height:90px}.support-self-cancel li{margin-bottom:8px}.support-self-cancel footer{border-top:1px solid #e2e8f0;border-bottom:0}@media(max-width:600px){.support-self-cancel header,.support-self-cancel footer,.support-self-cancel-body{padding:14px}.support-self-cancel h2{font-size:18px}}
+.support-withdraw-modal { width: min(580px, calc(100vw - 24px)); }
+.support-withdraw-modal form { padding: 0 24px 24px; }
+.support-withdraw-modal textarea { width: 100%; }
+.support-withdraw-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; margin-top: 20px; }
+
+.support-withdraw-layer { position: relative; z-index: 1010; }

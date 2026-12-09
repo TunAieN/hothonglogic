@@ -1,0 +1,38 @@
+import { Alert, Badge, Button, Empty, Input, Popover, Segmented, Select, Space, Table, Tag } from 'antd';
+import { ClockCircleOutlined, CustomerServiceOutlined, FilterOutlined, MessageOutlined, PlusOutlined, ReloadOutlined, SwapOutlined } from '@ant-design/icons';
+import { colors, date, departments, statuses, types, type CaseRow, type Workspace } from './api';
+
+type Filters = { type: string; status: string; department: string; category: string; assigned_to: string; priority: string; q: string; page: number };
+type Props = { workspace?: Workspace; loading: boolean; error: string; filters: Filters; filter: (key: string, value: string) => void; onPage: (page: number) => void; onOpen: (id: number) => void; onCreate: () => void; onRefresh: () => void; onReadNotification: (id: number, caseId: number) => void; caseScope: string; onScope: (value: string) => void; dateRange: {from:string;to:string}; onDates: (value: {from:string;to:string}) => void };
+export function CustomerSupportList({ workspace: w, loading, error, filters, filter, onPage, onOpen, onCreate, onRefresh, onReadNotification, caseScope, onScope, dateRange, onDates }: Props) {
+  const stats = w?.stats;
+  const metrics = [
+    {label:'Tổng yêu cầu', value:stats?.total, icon:<CustomerServiceOutlined aria-hidden />},
+    {label:'Chờ tiếp nhận', value:stats?.open, icon:<ClockCircleOutlined aria-hidden />},
+    {label:'Đang xử lý', value:stats?.processing, icon:<SwapOutlined aria-hidden />},
+    {label:'Chờ phản hồi', value:typeof stats?.waiting_customer === 'number' && typeof stats?.waiting_other === 'number' ? stats.waiting_customer + stats.waiting_other : undefined, icon:<MessageOutlined aria-hidden />},
+  ];
+  const advanced = <div className="csf-advanced"><h3>Bộ lọc nâng cao</h3><Select aria-label="Lọc bộ phận" value={filters.department} onChange={v=>filter('department',v)} options={[{value:'',label:'Tất cả bộ phận'},...Object.entries(departments).map(([value,label])=>({value,label}))]} /><Select aria-label="Lọc loại hồ sơ" value={filters.type} onChange={v=>filter('type',v)} options={[{value:'',label:'Tất cả loại'},...Object.entries(types).filter(([key])=>['support','cancel','refund'].includes(key)).map(([value,label])=>({value,label}))]} /><Select allowClear aria-label="Lọc người phụ trách" placeholder="CSKH phụ trách" value={filters.assigned_to || undefined} onChange={v=>filter('assigned_to',v||'')} options={(w?.staff||[]).map(u=>({value:String(u.id),label:u.name}))} /><Select allowClear aria-label="Lọc mức ưu tiên" placeholder="Mức ưu tiên" value={filters.priority||undefined} onChange={v=>filter('priority',v||'')} options={Object.entries({low:'Thấp',normal:'Bình thường',high:'Cao',urgent:'Khẩn cấp'}).map(([value,label])=>({value,label}))} /><label>Từ ngày tạo (trang đang xem)<Input type="date" value={dateRange.from} onChange={e=>onDates({...dateRange,from:e.target.value})} /></label><label>Đến ngày tạo (trang đang xem)<Input type="date" value={dateRange.to} onChange={e=>onDates({...dateRange,to:e.target.value})} /></label><p>Quá hạn: {stats?.overdue ?? '—'} · Chờ khách: {stats?.waiting_customer ?? '—'} · Chờ bộ phận: {stats?.waiting_other ?? '—'} · Đã giải quyết: {stats?.resolved ?? '—'}</p></div>;
+  return <section className="csf-list-page">
+    <header className="csf-page-heading"><div><h1>Hỗ trợ khách hàng</h1><p>Tiếp nhận yêu cầu, phối hợp đúng người và theo dõi kết quả trong một không gian làm việc.</p></div><Space><Button aria-label="Làm mới yêu cầu" icon={<ReloadOutlined aria-hidden />} onClick={onRefresh} loading={loading} />{w?.permissions.includes('update')&&<Button type="primary" icon={<PlusOutlined aria-hidden />} onClick={onCreate}>Tạo yêu cầu</Button>}</Space></header>
+    <div className="csf-navigation"><Segmented aria-label="Không gian hỗ trợ" value={caseScope} onChange={v=>onScope(String(v))} options={[{value:'all',label:'Tất cả yêu cầu'},{value:'mine',label:'Hồ sơ tôi phụ trách'},{value:'unassigned',label:'Chờ tiếp nhận'},{value:'resolved',label:'Đã giải quyết'}]} />
+      <Popover trigger="click" placement="bottomRight" title="Cập nhật chưa đọc" content={<div className="csf-notifications">{w?.notifications?.length?w.notifications.map(n=><Button key={n.id} type="text" onClick={()=>onReadNotification(n.id,n.support_case_id)}>Hồ sơ #{n.support_case_id} · {date(n.created_at)}</Button>):<span>Không có cập nhật chưa đọc.</span>}</div>}><Button size="small"><Badge count={w?.notifications?.length||0} size="small" offset={[8,-3]}><span>Cập nhật</span></Badge></Button></Popover></div>
+    {error&&<Alert type="error" title={error} action={<Button onClick={onRefresh}>Thử lại</Button>} />}
+    <>
+      <section className="csf-metrics" aria-label="Thống kê yêu cầu">{metrics.map(m=><article key={m.label}><div><small>{m.label}</small><strong>{m.value??'—'}</strong></div><span>{m.icon}</span></article>)}</section>
+      <section className="csf-request-list"><div className="csf-toolbar"><div><h2>Danh sách yêu cầu</h2><p>Ưu tiên việc cần làm và người chịu trách nhiệm.</p></div><Input.Search allowClear aria-label="Tìm hồ sơ" placeholder="Mã hồ sơ, đơn, khách hàng…" onSearch={v=>filter('q',v)} /><Select aria-label="Lọc trạng thái" value={filters.status} onChange={v=>filter('status',v)} options={[{value:'',label:'Tất cả trạng thái'},...Object.entries(statuses).map(([value,label])=>({value,label}))]} /><Select aria-label="Lọc nhóm yêu cầu" value={filters.category} onChange={v=>filter('category',v)} options={[{value:'',label:'Tất cả nhóm'},...Object.entries(w?.catalog||{}).map(([value,g])=>({value,label:g.label}))]} /><Popover trigger="click" placement="bottomRight" content={advanced}><Button icon={<FilterOutlined aria-hidden />} aria-label="Bộ lọc nâng cao" /></Popover><a href="/assigned-work">Công việc được giao →</a></div>
+      {(dateRange.from||dateRange.to)&&<p className="csf-filter-note">Đang lọc thời gian trên trang hiện tại. API chưa hỗ trợ lọc ngày trên toàn bộ kết quả.</p>}
+      <Table<CaseRow> rowKey="id" loading={loading} scroll={{x:920}} dataSource={(w?.data||[]).filter(r=>(!dateRange.from||r.created_at.slice(0,10)>=dateRange.from)&&(!dateRange.to||r.created_at.slice(0,10)<=dateRange.to))} locale={{emptyText:<Empty description="Không có yêu cầu phù hợp" />}} pagination={{current:filters.page,total:w?.meta.total||0,pageSize:20,showSizeChanger:false,onChange:onPage,showTotal:total=>`${total} hồ sơ`}} columns={[
+        {title:'Hồ sơ / nội dung',key:'case',render:(_,c)=><div className="csf-case-cell"><button onClick={()=>onOpen(c.id)}>{c.code}</button><strong title={c.title}>{c.title}</strong><small>{c.order?.order_code||'Không liên kết đơn'}{c.due_at&&` · Hạn ${date(c.due_at)}`}</small></div>},
+        {title:'Khách hàng',key:'customer',render:(_,c)=><span className="csf-customer"><i>{c.customer?.name?.split(' ').slice(-2).map(x=>x[0]).join('')||'?'}</i><strong>{c.customer?.name||'Chưa xác định'}</strong></span>},
+        {title:'Nhóm yêu cầu',key:'group',render:(_,c)=>c.group_label||types[c.type]},
+        {title:'CSKH phụ trách',key:'owner',render:(_,c)=>c.assignee?.name||'Chưa tiếp nhận'},
+        {title:'Công việc phối hợp',key:'work',render:(_,c)=>typeof c.pending_work_count==='number'?`${c.pending_work_count} đang chờ`:'—'},
+        {title:'Hạn / cập nhật',key:'updated',render:(_,c)=><><span>{date(c.due_at)}</span><small>{date(c.updated_at)}</small></>},
+        {title:'Trạng thái',dataIndex:'status',render:v=><Tag color={colors[v]}>{statuses[v]}</Tag>},
+        {title:'Thao tác',key:'open',render:(_,c)=><Button size="small" onClick={()=>onOpen(c.id)}>Xử lý →</Button>},
+      ]} />
+      </section>
+    </>
+  </section>;
+}

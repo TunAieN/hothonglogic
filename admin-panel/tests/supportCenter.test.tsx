@@ -1,4 +1,5 @@
 import React from 'react';
+import { EvidenceXhr } from './evidenceXhr';
 import '../../customer-web/node_modules/@testing-library/jest-dom/vitest.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -15,6 +16,7 @@ import { ActionEvidencePicker } from '../src/pages/support-center/ActionEvidence
 import { RelatedCasesPanel } from '../src/pages/support-center/RelatedCasesPanel';
 import { LegacySupportRedirect } from '../src/pages/support-center/LegacySupportRedirect';
 import type { CaseDetail as Detail, Workspace } from '../src/pages/support-center/api';
+import { SupportApiError } from '../src/pages/support-center/api';
 
 vi.mock('@refinedev/core', async original => ({ ...await original<typeof import('@refinedev/core')>(), useGetIdentity: () => ({ data: { id: 10 } }) }));
 const request = vi.hoisted(() => vi.fn());
@@ -28,6 +30,8 @@ vi.mock('../src/pages/support-center/api', async original => ({ ...await origina
 const detail: Detail = { id: 7, code: 'YC-QA-7', type: 'support', category: 'order', title: 'Tra cứu tiến độ đơn hàng', description: 'Khách cần kiểm tra tiến độ.', status: 'verifying', priority: 'normal', department: 'customer_service', version: 3, created_at: '2026-12-02T05:00:00Z', updated_at: '2026-12-02T06:00:00Z', customer: { id: 4, name: 'Khách kiểm thử' }, order: { id: 8, order_code: 'QA-8' }, transitions: ['waiting_customer', 'resolved'], assignees: [], messages: [], attachments: [], actions: [], refunds: [], transactions: [] };
 const workspace: Workspace = { data: [detail], stats: { open: 12, verifying: 4, pending_approval: 2, overdue: 1 }, permissions: ['read', 'support.read', 'update'], orders: [], meta: { total: 1, last_page: 1, current_page: 1 } };
 beforeEach(() => {
+  window.history.replaceState(null, '', '/');
+  EvidenceXhr.fail=false;EvidenceXhr.instances=[];vi.stubGlobal('XMLHttpRequest',EvidenceXhr);URL.createObjectURL=vi.fn(()=> 'blob:QA');URL.revokeObjectURL=vi.fn();
   request.mockReset(); request.mockImplementation(path => Promise.resolve(path.startsWith('/7') ? { case: detail } : workspace));
   moduleCall.mockReset(); moduleCall.mockImplementation((_module, path) => Promise.resolve(path.startsWith('/7') ? { case: detail } : workspace)); navigate.mockReset();
   Object.defineProperty(window, 'matchMedia', { writable: true, value: vi.fn().mockImplementation(() => ({ matches: false, addListener: vi.fn(), removeListener: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn(), dispatchEvent: vi.fn() })) });
@@ -36,14 +40,31 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('Support center administration', () => {
-  it('loads a separate customer workspace and keeps evidence inline instead of a separate tab', async () => {
+  it('reloads the latest case after a conflict without remounting the unsent reply draft', async () => {
+    let version = detail.version;
+    moduleCall.mockImplementation((_module, path) => Promise.resolve(path.startsWith('/7') ? { case: { ...detail, version } } : workspace));
+    request.mockImplementation(path => path === '/7/messages' ? Promise.reject(new SupportApiError('QA conflict', 409)) : Promise.resolve(workspace));
+    render(<SupportCenterPage module="customer" />);
+    fireEvent.click(await screen.findByRole('button', { name: detail.code }));
+    fireEvent.click(await screen.findByRole('tab', { name: /Trao đổi/ }));
+    fireEvent.change(screen.getByLabelText('Nội dung phản hồi'), { target: { value: 'QA unsent draft after conflict' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi phản hồi' }));
+    const reload = await screen.findByRole('button', { name: 'Tải lại hồ sơ, giữ bản nháp' });
+    await waitFor(() => expect(reload).toBeEnabled());
+    version++;
+    fireEvent.click(reload);
+    await waitFor(() => expect(screen.queryByText(/QA conflict/)).toBeNull());
+    expect(screen.getByLabelText('Nội dung phản hồi')).toHaveValue('QA unsent draft after conflict');
+    expect(moduleCall).toHaveBeenLastCalledWith('customer', '/7');
+  });
+  it('loads the compact customer workspace and keeps reply attachments inline alongside the evidence tab', async () => {
     render(<SupportCenterPage module="customer" />);
     await screen.findByRole('heading', { name: 'Hỗ trợ khách hàng' });
     await waitFor(() => expect(moduleCall).toHaveBeenCalledWith('customer', expect.stringContaining('?')));
-    expect(screen.getByText('Chờ bộ phận khác')).toBeTruthy();
+    expect(screen.getByText('Chờ phản hồi')).toBeTruthy();
     fireEvent.click(await screen.findByRole('button', { name: detail.code }));
     await screen.findByRole('tab', { name: 'Tổng quan' });
-    expect(screen.queryByRole('tab', { name: /Bằng chứng/ })).toBeNull();
+    expect(screen.getByRole('tab', { name: /Tài liệu & chứng cứ/ })).toBeTruthy();
     fireEvent.click(screen.getByRole('tab', { name: /Trao đổi/ }));
     expect(await screen.findByLabelText('Tải Tài liệu đính kèm phản hồi')).toBeTruthy();
     expect(screen.queryByText('Đính kèm tại tab Bằng chứng')).toBeNull();
@@ -113,9 +134,11 @@ describe('Support center administration', () => {
     const changed=vi.fn();
     render(<ActionEvidencePicker caseValue={detail} busy={false} run={async work=>{await work();}} onChange={changed} label="Chứng cứ kiểm kho" />);
     fireEvent.change(screen.getByLabelText('Tải Chứng cứ kiểm kho'),{target:{files:[new File(['qa'],'inspection.png',{type:'image/png'})]}});
+    expect(changed).not.toHaveBeenCalled();expect(screen.getByText('Đã chọn — Chưa tải lên')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button',{name:'Tải và lưu chứng cứ'}));
     await waitFor(()=>expect(changed).toHaveBeenCalledWith(90));
-    expect(request).toHaveBeenCalledWith('/7/attachments',expect.any(FormData));
-    const data=request.mock.calls[0][1] as FormData;
+    expect(EvidenceXhr.instances[0].url).toBe('http://api.example.test/api/support-cases/7/attachments');
+    const data=EvidenceXhr.instances[0].body!;
     expect(data.get('internal')).toBe('1');
   });
   it('prefills source-derived work as an editable draft without creating it automatically', async () => {
@@ -179,11 +202,14 @@ describe('Support center administration', () => {
     render(<CaseDetail value={detail} permissions={['update']} busy={false} run={run} />);
     fireEvent.click(screen.getByRole('tab', { name: 'Bằng chứng (0)' }));
     fireEvent.change(screen.getByLabelText('Chọn bằng chứng'), { target: { files: [new File(['bad'], 'video.mp4', { type: 'video/mp4' })] } });
-    expect(screen.getByText('Chỉ nhận JPEG, PNG, WebP hoặc PDF.')).toBeTruthy(); expect(screen.getByRole('button', { name: 'Tải thêm bằng chứng' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Bỏ tệp video.mp4' }));
+    fireEvent.click(screen.getByRole('button',{name:'Tải và lưu chứng cứ'}));
+    expect(await screen.findByText('Tối đa 5 ảnh/PDF, mỗi tệp không quá 5 MB.')).toBeTruthy();expect(EvidenceXhr.instances).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button',{name:'Bỏ file'}));
     fireEvent.change(screen.getByLabelText('Chọn bằng chứng'), { target: { files: [new File(['%PDF'], 'proof.pdf', { type: 'application/pdf' })] } });
-    request.mockRejectedValueOnce(new Error('Upload failed')); fireEvent.click(screen.getByRole('button', { name: 'Tải thêm bằng chứng' }));
-    await waitFor(() => expect(request).toHaveBeenCalledWith('/7/attachments', expect.any(FormData))); expect(screen.getByRole('button', { name: 'Bỏ tệp proof.pdf' })).toBeTruthy();
+    EvidenceXhr.fail=true;fireEvent.click(screen.getByRole('button',{name:'Tải và lưu chứng cứ'}));
+    await screen.findByText('QA upload failed');expect(screen.getByText('proof.pdf · 1 KB')).toBeTruthy();
+    EvidenceXhr.fail=false;fireEvent.click(screen.getByRole('button',{name:'Thử lại tải / lưu liên kết'}));
+    await screen.findByText('Đã lưu vào hồ sơ; chọn Lưu phương án để gắn quyết định');expect(EvidenceXhr.instances).toHaveLength(2);
   });
 
   it.each([
@@ -250,6 +276,7 @@ describe('Customer support public plans and delegated work', () => {
     const onDirty = vi.fn();
     const value = { ...detail, investigation: { procedure: { can_manage: true } } } as Detail;
     render(<PublicPlanPanel value={value} busy={false} permissions={['update']} onDirtyChange={onDirty} run={async work => { await work(); }} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Soạn phương án gửi khách' }));
     fireEvent.change(screen.getByLabelText('Nội dung phương án công khai'), { target: { value: 'Phương án công khai đã kiểm tra và có điều kiện rõ ràng.' } });
     fireEvent.click(screen.getByRole('button', { name: 'Gửi phương án cho khách' }));
     await waitFor(() => expect(request).toHaveBeenCalledWith('/7/publish-plan', expect.objectContaining({ version: 3, summary: 'Phương án công khai đã kiểm tra và có điều kiện rõ ràng.', requires_acceptance: false, idempotency_key: expect.any(String) })));

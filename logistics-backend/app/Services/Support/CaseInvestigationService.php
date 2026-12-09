@@ -154,7 +154,7 @@ class CaseInvestigationService
             'last_mile' => ! $delivered && ($vn->contains(fn ($p) => in_array($p->delivery_status, ['shipping', 'delivering', 'in_transit'], true)) || $deliveries->flatMap->shipments->contains(fn ($s) => in_array($s->status, ['shipping', 'delivering', 'picked_up', 'in_transit'], true) || $s->trackingEvents->contains(fn ($e) => in_array($e->internal_status, ['picked_up', 'delivering', 'out_for_delivery'], true)))),
         ], $tasks, $resolution);
         $catalog = app(SupportCatalog::class);
-        $context['request_group'] = ['key' => $catalog->key($case), ...$catalog->groups()[$catalog->key($case)]];
+        $context['request_group'] = ['key' => $catalog->key($case), ...$catalog->displayGroups()[$catalog->key($case)]];
         $context['request_context'] = $catalog->context($case);
 
         $context['procedure'] = app(CaseProcedureService::class)->describe($case, $actor, $context);

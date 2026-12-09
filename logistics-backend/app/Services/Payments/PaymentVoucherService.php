@@ -892,6 +892,21 @@ class PaymentVoucherService
         });
     }
 
+    /** Customer cancellation is limited to untouched unpaid deposit documents. Caller holds customer then order. */
+    public function cancelUnpaidForCustomerOrder(Order $order, string $reason): void
+    {
+        BusinessWriteGuard::assertEnabled(__METHOD__);
+        foreach ($order->paymentVouchers()->orderBy('id')->lockForUpdate()->get() as $voucher) {
+            abort_unless($voucher->voucher_type === 'deposit' && (int) $voucher->customer_id === (int) $order->customer_id && in_array($voucher->status, ['draft', 'waiting_payment', 'cancelled'], true) && (float) $voucher->paid_amount === 0.0 && (float) $voucher->customer_credit_applied === 0.0 && ! $voucher->transactions()->whereNotIn('status', ['cancelled', 'failed', 'rejected'])->exists(), 422, 'Phiếu còn nghĩa vụ cần kế toán xác minh.');
+            if ($voucher->status === 'cancelled') {
+                continue;
+            }
+            $before = $voucher->only(['status', 'paid_amount', 'cancelled_at']);
+            $voucher->update(['status' => 'cancelled', 'cancelled_at' => now(), 'cancelled_reason' => $reason]);
+            AuditLog::create(['action' => 'customer_cancel_unpaid_deposit', 'entity_type' => 'PaymentVoucher', 'entity_id' => $voucher->id, 'before_data' => $before, 'after_data' => $voucher->only(['status', 'paid_amount', 'cancelled_at']), 'created_at' => now()]);
+        }
+    }
+
     public function cancel(int|string $voucherId, string $reason): PaymentVoucher
     {
         BusinessWriteGuard::assertFinancialEnabled(__METHOD__);

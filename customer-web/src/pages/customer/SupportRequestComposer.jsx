@@ -8,9 +8,9 @@ import SupportContextFields from './SupportContextFields.jsx';
 const empty = () => ({ type: 'support', order_id: '', category: 'consultation', title: '', description: '', request_context: {} });
 const fileError = files => files.length > 5 ? 'Bạn chỉ được đính kèm tối đa 5 tệp.' : files.some(file => file.size > 5 * 1024 * 1024) ? 'Mỗi tệp phải có dung lượng không quá 5 MB.' : files.some(file => !['image/jpeg', 'image/png', 'image/webp', 'application/pdf'].includes(file.type)) ? 'Chỉ chấp nhận ảnh JPG, PNG, WebP hoặc tài liệu PDF.' : '';
 
-export default function SupportRequestComposer({ open, onClose, onCreated, orders, prefill, catalog }) {
+export default function SupportRequestComposer({ open, onClose, onCreated, orders, prefill, catalog, closeHint = "Nội dung chưa gửi được giữ khi đóng." }) {
   const groups = catalog || fallbackSupportGroups;
-  const [form, setForm] = useState(() => ({ ...empty(), type: prefill.type, category: prefill.type === 'cancel' ? 'cancel' : 'consultation' }));
+  const [form, setForm] = useState(() => ({ ...empty(), title: prefill.title || '', description: prefill.description || '', type: prefill.type, category: prefill.type === 'cancel' ? 'cancel' : 'consultation' }));
   const [files, setFiles] = useState([]);
   const [errors, setErrors] = useState({});
   const [error, setError] = useState('');
@@ -112,6 +112,7 @@ export default function SupportRequestComposer({ open, onClose, onCreated, order
     <Modal open={open} title="Tạo yêu cầu hỗ trợ" description="Vui lòng cung cấp thông tin chi tiết để chúng tôi hỗ trợ bạn nhanh chóng và chính xác." icon={Headphones} onClose={close} className="support-create-modal">
       <form className="support-create-form" onSubmit={submit} noValidate aria-busy={busy}>
         <div className="support-create-body">
+          {form.type === 'cancel' && prefill.eligibility_reason && <p className="support-context-note" role="note">{prefill.eligibility_reason}</p>}
           {error && <div className="support-create-error" role="alert"><Info size={18} /><span>{error}</span></div>}
           <fieldset disabled={busy}>
             <label className="support-create-field">Loại yêu cầu <span aria-hidden="true">*</span><select value={form.category} onChange={event => { touch(); const category = event.target.value; setForm(value => ({ ...value, category, type: groups[category].type, request_context: {} })); setErrors({}); }} aria-label="Loại yêu cầu" required>{Object.entries(groups).map(([key, group]) => <option key={key} value={key}>{group.label}</option>)}</select></label>
@@ -146,7 +147,7 @@ export default function SupportRequestComposer({ open, onClose, onCreated, order
           </div>
           <div className="support-create-note" role="note"><Info size={18} /><p>{form.type === 'cancel' ? eligibility?.international_shipping ? 'Đơn hàng đã vận chuyển. Nhân viên sẽ xem xét yêu cầu và phản hồi phương án xử lý. Việc gửi yêu cầu không đồng nghĩa đơn được hủy ngay.' : 'Gửi yêu cầu không đồng nghĩa đơn được hủy ngay. Nhân viên sẽ kiểm tra và phản hồi phương án xử lý.' : 'Bạn có thể đính kèm hình ảnh hoặc tài liệu liên quan để chúng tôi dễ dàng kiểm tra và xử lý.'}</p></div>
         </div>
-        <footer className="support-create-footer"><small>Nội dung chưa gửi được giữ khi đóng.</small><div><button type="button" className="support-secondary" onClick={close} disabled={busy}>Hủy</button><button className="support-primary" type="submit" disabled={busy}>{busy ? <LoaderCircle className="support-spin" size={18} /> : <Send size={18} />}{busy ? 'Đang gửi...' : 'Gửi yêu cầu'}</button></div></footer>
+        <footer className="support-create-footer"><small>{closeHint}</small><div><button type="button" className="support-secondary" onClick={close} disabled={busy}>Hủy</button><button className="support-primary" type="submit" disabled={busy}>{busy ? <LoaderCircle className="support-spin" size={18} /> : <Send size={18} />}{busy ? 'Đang gửi...' : 'Gửi yêu cầu'}</button></div></footer>
       </form>
     </Modal>
   </div>;

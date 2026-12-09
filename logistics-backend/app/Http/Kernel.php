@@ -91,5 +91,6 @@ class Kernel extends HttpKernel
         'verified' => EnsureEmailIsVerified::class,
         'customer.session.current' => EnsureCustomerSessionCurrent::class,
         'business.writes' => RequireBusinessWritesEnabled::class,
+        'support.qa' => \App\Http\Middleware\ValidateSupportQaContext::class,
     ];
 }

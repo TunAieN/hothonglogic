@@ -1,0 +1,889 @@
+[
+  {
+    "document_id": "services-overview",
+    "title": "Dịch vụ VietTrung Order",
+    "category": "dịch vụ nhập hàng mua hộ ký gửi vận chuyển",
+    "content": "Mua hộ và đặt hàng: Tiếp nhận yêu cầu, hỗ trợ kiểm tra thông tin và quản lý đơn mua tập trung.\nKho Trung Quốc: Tiếp nhận, gom và quản lý kiện hàng tại kho trước khi vận chuyển về Việt Nam.\nThanh toán và công nợ: Theo dõi các khoản cần thanh toán, đặt cọc và đối soát theo từng đơn.\nVận chuyển Trung – Việt: Quản lý hành trình từ kho Trung Quốc đến điểm nhận tại Việt Nam.",
+    "source": "/dich-vu",
+    "source_version": "25f2b777557ecfe32acf248a2ab9a25e5ce50615abc1bbea4fc0e87f4804a70c",
+    "source_file": "customer-web/src/data/services.js",
+    "visibility": "public",
+    "publication_status": "published",
+    "effective_from": "2026-12-08T00:00:00+07:00",
+    "effective_to": null,
+    "last_verified_at": "2026-12-08",
+    "content_hash": "25f2b777557ecfe32acf248a2ab9a25e5ce50615abc1bbea4fc0e87f4804a70c",
+    "topic": "services",
+    "passages": [
+      {
+        "id": 0,
+        "text": "Mua hộ và đặt hàng: Tiếp nhận yêu cầu, hỗ trợ kiểm tra thông tin và quản lý đơn mua tập trung."
+      },
+      {
+        "id": 1,
+        "text": "Kho Trung Quốc: Tiếp nhận, gom và quản lý kiện hàng tại kho trước khi vận chuyển về Việt Nam."
+      },
+      {
+        "id": 2,
+        "text": "Thanh toán và công nợ: Theo dõi các khoản cần thanh toán, đặt cọc và đối soát theo từng đơn."
+      },
+      {
+        "id": 3,
+        "text": "Vận chuyển Trung – Việt: Quản lý hành trình từ kho Trung Quốc đến điểm nhận tại Việt Nam."
+      }
+    ]
+  },
+  {
+    "document_id": "service-ordering",
+    "title": "Mua hộ và đặt hàng",
+    "category": "dịch vụ",
+    "content": "Tiếp nhận yêu cầu, hỗ trợ kiểm tra thông tin và quản lý đơn mua tập trung. Tìm nguồn theo yêu cầu. Đặt mua theo link. Theo dõi xử lý đơn.",
+    "source": "/dich-vu#service-ordering",
+    "source_version": "248a30d772819e7013faed794ee401d0caf9891f5c0c12c8b25012e0dad14c43",
+    "source_file": "customer-web/src/data/services.js",
+    "visibility": "public",
+    "publication_status": "published",
+    "effective_from": "2026-12-08T00:00:00+07:00",
+    "effective_to": null,
+    "last_verified_at": "2026-12-08",
+    "content_hash": "248a30d772819e7013faed794ee401d0caf9891f5c0c12c8b25012e0dad14c43",
+    "topic": "purchase",
+    "passages": [
+      {
+        "id": 0,
+        "text": "Tiếp nhận yêu cầu, hỗ trợ kiểm tra thông tin và quản lý đơn mua tập trung."
+      },
+      {
+        "id": 1,
+        "text": "Tìm nguồn theo yêu cầu."
+      },
+      {
+        "id": 2,
+        "text": "Đặt mua theo link."
+      },
+      {
+        "id": 3,
+        "text": "Theo dõi xử lý đơn."
+      }
+    ]
+  },
+  {
+    "document_id": "service-china-warehouse",
+    "title": "Kho Trung Quốc",
+    "category": "dịch vụ",
+    "content": "Tiếp nhận, gom và quản lý kiện hàng tại kho trước khi vận chuyển về Việt Nam. Tiếp nhận hàng. Kiểm tra và gom kiện. Quản lý trạng thái kho.",
+    "source": "/dich-vu#service-china-warehouse",
+    "source_version": "5d62d77bedb0de41639463291d389c7d8010f559b808a03687a7815192f75782",
+    "source_file": "customer-web/src/data/services.js",
+    "visibility": "public",
+    "publication_status": "published",
+    "effective_from": "2026-12-08T00:00:00+07:00",
+    "effective_to": null,
+    "last_verified_at": "2026-12-08",
+    "content_hash": "5d62d77bedb0de41639463291d389c7d8010f559b808a03687a7815192f75782",
+    "topic": "warehouse",
+    "passages": [
+      {
+        "id": 0,
+        "text": "Tiếp nhận, gom và quản lý kiện hàng tại kho trước khi vận chuyển về Việt Nam."
+      },
+      {
+        "id": 1,
+        "text": "Tiếp nhận hàng."
+      },
+      {
+        "id": 2,
+        "text": "Kiểm tra và gom kiện."
+      },
+      {
+        "id": 3,
+        "text": "Quản lý trạng thái kho."
+      }
+    ]
+  },
+  {
+    "document_id": "service-payments",
+    "title": "Thanh toán và công nợ",
+    "category": "dịch vụ",
+    "content": "Theo dõi các khoản cần thanh toán, đặt cọc và đối soát theo từng đơn. Hỗ trợ thanh toán. Theo dõi công nợ. Tra cứu giao dịch.",
+    "source": "/dich-vu#service-payments",
+    "source_version": "8c84724de1a48e3733c9ffad9e0478226d968012b57639c5741819000d8d198f",
+    "source_file": "customer-web/src/data/services.js",
+    "visibility": "public",
+    "publication_status": "published",
+    "effective_from": "2026-12-08T00:00:00+07:00",
+    "effective_to": null,
+    "last_verified_at": "2026-12-08",
+    "content_hash": "8c84724de1a48e3733c9ffad9e0478226d968012b57639c5741819000d8d198f",
+    "topic": "payments",
+    "passages": [
+      {
+        "id": 0,
+        "text": "Theo dõi các khoản cần thanh toán, đặt cọc và đối soát theo từng đơn."
+      },
+      {
+        "id": 1,
+        "text": "Hỗ trợ thanh toán."
+      },
+      {
+        "id": 2,
+        "text": "Theo dõi công nợ."
+      },
+      {
+        "id": 3,
+        "text": "Tra cứu giao dịch."
+      }
+    ]
+  },
+  {
+    "document_id": "service-shipping",
+    "title": "Vận chuyển Trung – Việt",
+    "category": "dịch vụ",
+    "content": "Quản lý hành trình từ kho Trung Quốc đến điểm nhận tại Việt Nam. Hỗ trợ vận chuyển. Theo dõi hành trình. Quản lý giao nhận.",
+    "source": "/dich-vu#service-shipping",
+    "source_version": "4827e400af408e77978f6a532445f9cdc7471214896a11031cc1c577ce3b19ba",
+    "source_file": "customer-web/src/data/services.js",
+    "visibility": "public",
+    "publication_status": "published",
+    "effective_from": "2026-12-08T00:00:00+07:00",
+    "effective_to": null,
+    "last_verified_at": "2026-12-08",
+    "content_hash": "4827e400af408e77978f6a532445f9cdc7471214896a11031cc1c577ce3b19ba",
+    "topic": "delivery",
+    "passages": [
+      {
+        "id": 0,
+        "text": "Quản lý hành trình từ kho Trung Quốc đến điểm nhận tại Việt Nam."
+      },
+      {
+        "id": 1,
+        "text": "Hỗ trợ vận chuyển."
+      },
+      {
+        "id": 2,
+        "text": "Theo dõi hành trình."
+      },
+      {
+        "id": 3,
+        "text": "Quản lý giao nhận."
+      }
+    ]
+  },
+  {
+    "document_id": "ordering-process",
+    "title": "Quy trình đặt hàng",
+    "category": "mua hộ quy trình đặt hàng",
+    "content": "1. Gửi link hoặc yêu cầu: Cung cấp nguồn hàng và thông tin sản phẩm.\n2. Nhận báo giá: Kiểm tra nội dung và xác nhận phương án.\n3. Đặt cọc & xử lý: Đơn được tiếp nhận theo luồng nghiệp vụ.\n4. Theo dõi & nhận hàng: Nắm rõ các mốc vận chuyển và giao nhận.",
+    "source": "/dich-vu",
+    "source_version": "585e2bd8f1a8b4c3166213dfabe60d0fcd0f9cf862e2120b80fa5eed1093d816",
+    "source_file": "customer-web/src/data/servicePage.js",
+    "visibility": "public",
+    "publication_status": "published",
+    "effective_from": "2026-12-08T00:00:00+07:00",
+    "effective_to": null,
+    "last_verified_at": "2026-12-08",
+    "content_hash": "585e2bd8f1a8b4c3166213dfabe60d0fcd0f9cf862e2120b80fa5eed1093d816",
+    "topic": "purchase",
+    "passages": [
+      {
+        "id": 0,
+        "text": "1."
+      },
+      {
+        "id": 1,
+        "text": "Gửi link hoặc yêu cầu: Cung cấp nguồn hàng và thông tin sản phẩm.\n2."
+      },
+      {
+        "id": 2,
+        "text": "Nhận báo giá: Kiểm tra nội dung và xác nhận phương án.\n3."
+      },
+      {
+        "id": 3,
+        "text": "Đặt cọc & xử lý: Đơn được tiếp nhận theo luồng nghiệp vụ.\n4."
+      },
+      {
+        "id": 4,
+        "text": "Theo dõi & nhận hàng: Nắm rõ các mốc vận chuyển và giao nhận."
+      }
+    ]
+  },
+  {
+    "document_id": "purchase-request",
+    "title": "Chuẩn bị yêu cầu mua hộ",
+    "category": "ordering",
+    "content": "Chuẩn bị nguồn sản phẩm: Lưu link sản phẩm và thông tin nhà cung cấp để bộ phận xử lý có đủ căn cứ kiểm tra yêu cầu.\nGhi rõ lựa chọn sản phẩm: Chuẩn bị tên thuộc tính, màu sắc, kích thước và số lượng theo đúng thông tin hiển thị tại nguồn hàng.",
+    "source": "/huong-dan/chuan-bi-yeu-cau-mua-ho",
+    "source_version": "3b5c6579867ead9eda62b979097759c375cfceb778f7c24c51489cc49387c1d5",
+    "source_file": "customer-web/src/data/helpContent.js",
+    "visibility": "public",
+    "publication_status": "published",
+    "effective_from": "2026-12-08T00:00:00+07:00",
+    "effective_to": null,
+    "last_verified_at": "2026-12-08",
+    "content_hash": "3b5c6579867ead9eda62b979097759c375cfceb778f7c24c51489cc49387c1d5",
+    "topic": "purchase",
+    "passages": [
+      {
+        "id": 0,
+        "text": "Chuẩn bị nguồn sản phẩm: Lưu link sản phẩm và thông tin nhà cung cấp để bộ phận xử lý có đủ căn cứ kiểm tra yêu cầu."
+      },
+      {
+        "id": 1,
+        "text": "Ghi rõ lựa chọn sản phẩm: Chuẩn bị tên thuộc tính, màu sắc, kích thước và số lượng theo đúng thông tin hiển thị tại nguồn hàng."
+      }
+    ]
+  },
+  {
+    "document_id": "supported-web-sources",
+    "title": "Nguồn hàng hỗ trợ trên Customer Web",
+    "category": "nguồn hàng website 1688 Taobao Tmall mua hộ",
+    "content": "Form tạo yêu cầu mua hộ trên Customer Web hỗ trợ link Taobao, Tmall và 1688. Khách kiểm tra sản phẩm, thuộc tính và số lượng trước khi gửi. Phạm vi gửi yêu cầu trên website khác với khả năng thu thập sản phẩm của tiện ích trình duyệt. Chưa có căn cứ công bố hỗ trợ mọi nguồn hàng khác.",
+    "source": "/tai-khoan/tao-don",
+    "source_version": "0cb40a83049f16a0fb13a023475d9645db5e3afb0591f6e06b42ac033134b6af",
+    "source_file": "customer-web/src/pages/customer/RealPurchasePages.jsx; logistics-backend/app/Http/Controllers/CustomerPurchaseController.php:submitPurchaseRequest platform validation",
+    "visibility": "public",
+    "publication_status": "published",
+    "effective_from": "2026-12-08T00:00:00+07:00",
+    "effective_to": null,
+    "last_verified_at": "2026-12-08",
+    "content_hash": "0cb40a83049f16a0fb13a023475d9645db5e3afb0591f6e06b42ac033134b6af",
+    "topic": "purchase",
+    "passages": [
+      {
+        "id": 0,
+        "text": "Form tạo yêu cầu mua hộ trên Customer Web hỗ trợ link Taobao, Tmall và 1688."
+      },
+      {
+        "id": 1,
+        "text": "Khách kiểm tra sản phẩm, thuộc tính và số lượng trước khi gửi."
+      },
+      {
+        "id": 2,
+        "text": "Phạm vi gửi yêu cầu trên website khác với khả năng thu thập sản phẩm của tiện ích trình duyệt."
+      },
+      {
+        "id": 3,
+        "text": "Chưa có căn cứ công bố hỗ trợ mọi nguồn hàng khác."
+      }
+    ]
+  },
+  {
+    "document_id": "guide-navigation",
+    "title": "Tìm đúng trang trong tài khoản",
+    "category": "navigation hướng dẫn thao tác khách hàng",
+    "content": "Đăng nhập, vào khu vực tài khoản. Để quản lý/xem các đơn đã đặt, chọn Đơn hàng của tôi tại /tai-khoan/don-mua-ho/; mở từng đơn để xem chi tiết. Để xem kiện hoặc hành trình bằng mã vận đơn, chọn Tra cứu tại /tai-khoan/tra-cuu/; đây là trang khác với danh sách đơn. Tạo yêu cầu mua hộ tại /tai-khoan/tao-don; Giỏ hàng & bản nháp tại /tai-khoan/gio-hang. Xem số dư/lịch sử giao dịch tại Ví /tai-khoan/vi/; xem phiếu và thanh toán tại /tai-khoan/thanh-toan-don/. Sổ địa chỉ: /tai-khoan/dia-chi. Hỗ trợ: /tai-khoan/ho-tro/. Trên điện thoại có thể mở mục Thêm để tìm các trang chưa nằm trên thanh điều hướng. Số liệu riêng chỉ hiển thị sau đăng nhập và phải thuộc tài khoản; không nhầm trang minh họa với dữ liệu thật.",
+    "source": "/tai-khoan/don-mua-ho/",
+    "source_version": "abce0c87c7cfdd3195d0f10ff920d1987c6a29e0172f5f643e3ebbe5bbce909b",
+    "source_file": "customer-web/src/config/customerPortal.js; customer-web/src/components/customer/CustomerPortalLayout.jsx; logistics-backend/routes/web.php",
+    "visibility": "public",
+    "publication_status": "published",
+    "effective_from": "2026-12-08T00:00:00+07:00",
+    "effective_to": null,
+    "last_verified_at": "2026-12-08",
+    "content_hash": "abce0c87c7cfdd3195d0f10ff920d1987c6a29e0172f5f643e3ebbe5bbce909b",
+    "topic": "navigation",
+    "passages": [
+      {
+        "id": 0,
+        "text": "Đăng nhập, vào khu vực tài khoản."
+      },
+      {
+        "id": 1,
+        "text": "Để quản lý/xem các đơn đã đặt, chọn Đơn hàng của tôi tại /tai-khoan/don-mua-ho/; mở từng đơn để xem chi tiết."
+      },
+      {
+        "id": 2,
+        "text": "Để xem kiện hoặc hành trình bằng mã vận đơn, chọn Tra cứu tại /tai-khoan/tra-cuu/; đây là trang khác với danh sách đơn."
+      },
+      {
+        "id": 3,
+        "text": "Tạo yêu cầu mua hộ tại /tai-khoan/tao-don; Giỏ hàng & bản nháp tại /tai-khoan/gio-hang."
+      },
+      {
+        "id": 4,
+        "text": "Xem số dư/lịch sử giao dịch tại Ví /tai-khoan/vi/; xem phiếu và thanh toán tại /tai-khoan/thanh-toan-don/."
+      },
+      {
+        "id": 5,
+        "text": "Sổ địa chỉ: /tai-khoan/dia-chi."
+      },
+      {
+        "id": 6,
+        "text": "Hỗ trợ: /tai-khoan/ho-tro/."
+      },
+      {
+        "id": 7,
+        "text": "Trên điện thoại có thể mở mục Thêm để tìm các trang chưa nằm trên thanh điều hướng."
+      },
+      {
+        "id": 8,
+        "text": "Số liệu riêng chỉ hiển thị sau đăng nhập và phải thuộc tài khoản; không nhầm trang minh họa với dữ liệu thật."
+      }
+    ]
+  },
+  {
+    "document_id": "guide-services",
+    "title": "Bắt đầu sử dụng VietTrung Order",
+    "category": "services hướng dẫn thao tác khách hàng",
+    "content": "VietTrung Order hỗ trợ mua hộ, tiếp nhận/gom kiện, thanh toán/đối soát và vận chuyển Trung Quốc – Việt Nam. Khách cung cấp link của shop và yêu cầu mua; không coi VietTrung là shop bán sản phẩm trên sàn hoặc cam kết chất lượng mọi shop. Giao diện Customer Web dùng tiếng Việt, có thể xem trên máy tính và điện thoại. Xem Dịch vụ, Bảng giá, Hướng dẫn công khai không cần đăng nhập; tra đơn, kiện, ví và hồ sơ riêng cần đăng nhập. Để bắt đầu, gửi link/thông tin sản phẩm, xem báo giá, xác nhận/đặt cọc theo luồng rồi theo dõi và nhận hàng. Có thể chuẩn bị yêu cầu mua thử; biểu mẫu nhận số lượng từ 1, nhưng phải kiểm tra số lượng tối thiểu/giá của sản phẩm và shop, không cam kết mọi sản phẩm bán lẻ. Cung cấp link, tên mặt hàng và yêu cầu để nhân viên xác nhận khả năng tiếp nhận; chưa có danh mục công khai được xác minh để cam kết mọi loại hàng. Số liệu có nhãn minh họa trên trang công khai không phải kết quả tra đơn thật.",
+    "source": "/dich-vu",
+    "source_version": "7400e6b06b67505f026f281f6b15dc3829dd54cb1f22e75fe95cd9e84390371c",
+    "source_file": "customer-web/src/data/services.js; customer-web/src/data/servicePage.js; customer-web/src/pages/customer/RealPurchasePages.jsx; customer-web/src/app/App.jsx; logistics-backend/app/Http/Controllers/CustomerPurchaseController.php",
+    "visibility": "public",
+    "publication_status": "published",
+    "effective_from": "2026-12-08T00:00:00+07:00",
+    "effective_to": null,
+    "last_verified_at": "2026-12-08",
+    "content_hash": "7400e6b06b67505f026f281f6b15dc3829dd54cb1f22e75fe95cd9e84390371c",
+    "topic": "services",
+    "passages": [
+      {
+        "id": 0,
+        "text": "VietTrung Order hỗ trợ mua hộ, tiếp nhận/gom kiện, thanh toán/đối soát và vận chuyển Trung Quốc – Việt Nam."
+      },
+      {
+        "id": 1,
+        "text": "Khách cung cấp link của shop và yêu cầu mua; không coi VietTrung là shop bán sản phẩm trên sàn hoặc cam kết chất lượng mọi shop."
+      },
+      {
+        "id": 2,
+        "text": "Giao diện Customer Web dùng tiếng Việt, có thể xem trên máy tính và điện thoại."
+      },
+      {
+        "id": 3,
+        "text": "Xem Dịch vụ, Bảng giá, Hướng dẫn công khai không cần đăng nhập; tra đơn, kiện, ví và hồ sơ riêng cần đăng nhập."
+      },
+      {
+        "id": 4,
+        "text": "Để bắt đầu, gửi link/thông tin sản phẩm, xem báo giá, xác nhận/đặt cọc theo luồng rồi theo dõi và nhận hàng."
+      },
+      {
+        "id": 5,
+        "text": "Có thể chuẩn bị yêu cầu mua thử; biểu mẫu nhận số lượng từ 1, nhưng phải kiểm tra số lượng tối thiểu/giá của sản phẩm và shop, không cam kết mọi sản phẩm bán lẻ."
+      },
+      {
+        "id": 6,
+        "text": "Cung cấp link, tên mặt hàng và yêu cầu để nhân viên xác nhận khả năng tiếp nhận; chưa có danh mục công khai được xác minh để cam kết mọi loại hàng."
+      },
+      {
+        "id": 7,
+        "text": "Số liệu có nhãn minh họa trên trang công khai không phải kết quả tra đơn thật."
+      }
+    ]
+  },
+  {
+    "document_id": "guide-account_access",
+    "title": "Đăng ký và truy cập tài khoản",
+    "category": "account_access hướng dẫn thao tác khách hàng",
+    "content": "Chọn Đăng ký tại /dang-ky. Nhập họ tên, email, số điện thoại, mật khẩu và xác nhận mật khẩu; đồng ý điều khoản rồi gửi. Mật khẩu tối thiểu 12 ký tự có chữ và số. Thông tin đơn, kiện, số dư ví và hồ sơ riêng chỉ đọc sau đăng nhập và phải thuộc tài khoản của bạn; chatbot chưa đăng nhập không thể xem số dư. Khách chưa đăng nhập vẫn được tư vấn dịch vụ công khai. Làm theo thông báo xác minh email đang áp dụng: kiểm tra thư rác, đúng email và chức năng gửi lại xác minh; không gửi mật khẩu hoặc OTP cho nhân viên. Quên mật khẩu: tại /dang-nhap chọn Quên mật khẩu, nhập email ở /quen-mat-khau rồi dùng hướng dẫn đặt lại nhận qua email. Nếu đăng nhập sai nhiều lần có thể bị giới hạn tạm thời; chờ theo thông báo. Chưa có chính sách công khai xác nhận phí đăng ký.",
+    "source": "/dang-ky",
+    "source_version": "a23a09bd79252061fea84be6d6fff5228069ff46cd37b79441e5862ad5555dd5",
+    "source_file": "customer-web/src/pages/RegisterPage.jsx; customer-web/src/pages/LoginPage.jsx; customer-web/src/pages/AuthRecoveryPage.jsx; logistics-backend/app/Http/Controllers/CustomerAuthController.php",
+    "visibility": "public",
+    "publication_status": "published",
+    "effective_from": "2026-12-08T00:00:00+07:00",
+    "effective_to": null,
+    "last_verified_at": "2026-12-08",
+    "content_hash": "a23a09bd79252061fea84be6d6fff5228069ff46cd37b79441e5862ad5555dd5",
+    "topic": "account_access",
+    "passages": [
+      {
+        "id": 0,
+        "text": "Chọn Đăng ký tại /dang-ky."
+      },
+      {
+        "id": 1,
+        "text": "Nhập họ tên, email, số điện thoại, mật khẩu và xác nhận mật khẩu; đồng ý điều khoản rồi gửi."
+      },
+      {
+        "id": 2,
+        "text": "Mật khẩu tối thiểu 12 ký tự có chữ và số."
+      },
+      {
+        "id": 3,
+        "text": "Thông tin đơn, kiện, số dư ví và hồ sơ riêng chỉ đọc sau đăng nhập và phải thuộc tài khoản của bạn; chatbot chưa đăng nhập không thể xem số dư."
+      },
+      {
+        "id": 4,
+        "text": "Khách chưa đăng nhập vẫn được tư vấn dịch vụ công khai."
+      },
+      {
+        "id": 5,
+        "text": "Làm theo thông báo xác minh email đang áp dụng: kiểm tra thư rác, đúng email và chức năng gửi lại xác minh; không gửi mật khẩu hoặc OTP cho nhân viên."
+      },
+      {
+        "id": 6,
+        "text": "Quên mật khẩu: tại /dang-nhap chọn Quên mật khẩu, nhập email ở /quen-mat-khau rồi dùng hướng dẫn đặt lại nhận qua email."
+      },
+      {
+        "id": 7,
+        "text": "Nếu đăng nhập sai nhiều lần có thể bị giới hạn tạm thời; chờ theo thông báo."
+      },
+      {
+        "id": 8,
+        "text": "Chưa có chính sách công khai xác nhận phí đăng ký."
+      }
+    ]
+  },
+  {
+    "document_id": "guide-cart",
+    "title": "Giỏ hàng và bản nháp",
+    "category": "cart hướng dẫn thao tác khách hàng",
+    "content": "Đăng nhập và mở Giỏ hàng & bản nháp trong khu vực tài khoản. Website có Giỏ hàng, lưu riêng trên trình duyệt/tài khoản; lưu giỏ hoặc bản nháp chưa tự tạo đơn. Kiểm tra từng dòng sản phẩm, thuộc tính, màu, kích thước, số lượng và địa chỉ trước khi tự gửi yêu cầu. Có thể chuẩn bị nhiều dòng sản phẩm, nhiều shop; không suy rằng tất cả sẽ thành một kiện. Xem các yêu cầu đã gửi ở Đơn hàng của tôi (/tai-khoan/don-mua-ho/).",
+    "source": "/tai-khoan/gio-hang",
+    "source_version": "03f55706c38f0f78e5370b5bbc618477c16776120e4f264e149d7eb01dab2c7d",
+    "source_file": "customer-web/src/pages/customer/RealPurchasePages.jsx; customer-web/src/services/customerLocalCart.js; customer-web/src/config/customerPortal.js",
+    "visibility": "public",
+    "publication_status": "published",
+    "effective_from": "2026-12-08T00:00:00+07:00",
+    "effective_to": null,
+    "last_verified_at": "2026-12-08",
+    "content_hash": "03f55706c38f0f78e5370b5bbc618477c16776120e4f264e149d7eb01dab2c7d",
+    "topic": "cart",
+    "passages": [
+      {
+        "id": 0,
+        "text": "Đăng nhập và mở Giỏ hàng & bản nháp trong khu vực tài khoản."
+      },
+      {
+        "id": 1,
+        "text": "Website có Giỏ hàng, lưu riêng trên trình duyệt/tài khoản; lưu giỏ hoặc bản nháp chưa tự tạo đơn."
+      },
+      {
+        "id": 2,
+        "text": "Kiểm tra từng dòng sản phẩm, thuộc tính, màu, kích thước, số lượng và địa chỉ trước khi tự gửi yêu cầu."
+      },
+      {
+        "id": 3,
+        "text": "Có thể chuẩn bị nhiều dòng sản phẩm, nhiều shop; không suy rằng tất cả sẽ thành một kiện."
+      },
+      {
+        "id": 4,
+        "text": "Xem các yêu cầu đã gửi ở Đơn hàng của tôi (/tai-khoan/don-mua-ho/)."
+      }
+    ]
+  },
+  {
+    "document_id": "guide-address",
+    "title": "Sổ địa chỉ và thông tin người nhận",
+    "category": "address hướng dẫn thao tác khách hàng",
+    "content": "Đăng nhập, vào Sổ địa chỉ. Có thể lưu nhiều địa chỉ, thêm/sửa tên người nhận, số điện thoại, địa chỉ và chọn mặc định. Tên người nhận có thể khác chủ tài khoản. Đơn đã gửi giữ bản chụp địa chỉ riêng: sửa sổ địa chỉ không tự đổi thông tin đơn/yêu cầu giao đã gửi. Nếu cần đổi số điện thoại, địa chỉ hoặc kho nhận của đơn đang xử lý, liên hệ nhân viên với mã đơn để xác minh trước; chatbot không tự thay đổi.",
+    "source": "/tai-khoan/dia-chi",
+    "source_version": "548cd971c21e2690436a4172c339ac9ab322952602b4df72323408595cc5478e",
+    "source_file": "customer-web/src/components/customer/CustomerAddressBook.jsx; logistics-backend/app/Http/Controllers/CustomerAddressController.php; customer-web/src/pages/customer/AddressesPage.jsx",
+    "visibility": "public",
+    "publication_status": "published",
+    "effective_from": "2026-12-08T00:00:00+07:00",
+    "effective_to": null,
+    "last_verified_at": "2026-12-08",
+    "content_hash": "548cd971c21e2690436a4172c339ac9ab322952602b4df72323408595cc5478e",
+    "topic": "address",
+    "passages": [
+      {
+        "id": 0,
+        "text": "Đăng nhập, vào Sổ địa chỉ."
+      },
+      {
+        "id": 1,
+        "text": "Có thể lưu nhiều địa chỉ, thêm/sửa tên người nhận, số điện thoại, địa chỉ và chọn mặc định."
+      },
+      {
+        "id": 2,
+        "text": "Tên người nhận có thể khác chủ tài khoản."
+      },
+      {
+        "id": 3,
+        "text": "Đơn đã gửi giữ bản chụp địa chỉ riêng: sửa sổ địa chỉ không tự đổi thông tin đơn/yêu cầu giao đã gửi."
+      },
+      {
+        "id": 4,
+        "text": "Nếu cần đổi số điện thoại, địa chỉ hoặc kho nhận của đơn đang xử lý, liên hệ nhân viên với mã đơn để xác minh trước; chatbot không tự thay đổi."
+      }
+    ]
+  },
+  {
+    "document_id": "guide-purchase",
+    "title": "Chuẩn bị và gửi yêu cầu mua hộ",
+    "category": "purchase hướng dẫn thao tác khách hàng",
+    "content": "Chọn Tạo yêu cầu mua hộ trong tài khoản; dán link Taobao, Tmall hoặc 1688 trên Customer Web. Theo mô tả công khai của Alibaba, Taobao phục vụ mua sắm bán lẻ với nguồn hàng đa dạng; Tmall tập trung vào gian hàng thương hiệu/nhà bán lẻ; 1688 là chợ bán buôn nội địa Trung Quốc kết nối nhà sản xuất, nhà bán buôn và người mua. Định hướng sàn không tự bảo đảm chất lượng từng shop, giá tận xưởng hoặc số lượng tối thiểu của từng sản phẩm. Chọn/ghi đúng thuộc tính, màu sắc, kích thước và số lượng theo nguồn. Với tên thuộc tính tiếng Trung, giữ tên lựa chọn chính xác từ shop và đối chiếu ảnh/thuộc tính; đừng tự đoán nghĩa dẫn tới mua nhầm. Gửi yêu cầu, kiểm tra báo giá rồi xác nhận theo luồng. Không cần cung cấp tài khoản/mật khẩu Taobao cho chatbot. Có thể gửi yêu cầu mua thử; điều kiện số lượng/giá cần xác nhận theo sản phẩm. Chưa có căn cứ bảo đảm mọi shop uy tín, Tmall luôn chất lượng cao hoặc 1688 luôn giá tận xưởng. Sai số lượng, hết hàng, đổi giá cần nhân viên kiểm tra theo đơn; không tự cam kết xử lý.",
+    "source": "/tai-khoan/tao-don",
+    "source_version": "c2942da9dca8b2ec64b7c7e5751b8d53ea103c540ab396912857ac446e823a1b",
+    "source_file": "customer-web/src/pages/customer/RealPurchasePages.jsx; logistics-backend/app/Http/Controllers/CustomerPurchaseController.php",
+    "visibility": "public",
+    "publication_status": "published",
+    "effective_from": "2026-12-08T00:00:00+07:00",
+    "effective_to": null,
+    "last_verified_at": "2026-12-08",
+    "content_hash": "c2942da9dca8b2ec64b7c7e5751b8d53ea103c540ab396912857ac446e823a1b",
+    "topic": "purchase",
+    "verified_external_sources": [
+      "https://data.alibabagroup.com/ir_filings/SEC/BABA/000119312526231755/baba-20260331.htm",
+      "https://home.alibabagroup.com/en-US/about-alibaba-businesses-1744514231081893888",
+      "https://www.alibabagroup.com/en-US/about-alibaba-businesses-1941299332078632960"
+    ],
+    "passages": [
+      {
+        "id": 0,
+        "text": "Chọn Tạo yêu cầu mua hộ trong tài khoản; dán link Taobao, Tmall hoặc 1688 trên Customer Web."
+      },
+      {
+        "id": 1,
+        "text": "Theo mô tả công khai của Alibaba, Taobao phục vụ mua sắm bán lẻ với nguồn hàng đa dạng; Tmall tập trung vào gian hàng thương hiệu/nhà bán lẻ; 1688 là chợ bán buôn nội địa Trung Quốc kết nối nhà sản xuất, nhà bán buôn và người mua."
+      },
+      {
+        "id": 2,
+        "text": "Định hướng sàn không tự bảo đảm chất lượng từng shop, giá tận xưởng hoặc số lượng tối thiểu của từng sản phẩm."
+      },
+      {
+        "id": 3,
+        "text": "Chọn/ghi đúng thuộc tính, màu sắc, kích thước và số lượng theo nguồn."
+      },
+      {
+        "id": 4,
+        "text": "Với tên thuộc tính tiếng Trung, giữ tên lựa chọn chính xác từ shop và đối chiếu ảnh/thuộc tính; đừng tự đoán nghĩa dẫn tới mua nhầm."
+      },
+      {
+        "id": 5,
+        "text": "Gửi yêu cầu, kiểm tra báo giá rồi xác nhận theo luồng."
+      },
+      {
+        "id": 6,
+        "text": "Không cần cung cấp tài khoản/mật khẩu Taobao cho chatbot."
+      },
+      {
+        "id": 7,
+        "text": "Có thể gửi yêu cầu mua thử; điều kiện số lượng/giá cần xác nhận theo sản phẩm."
+      },
+      {
+        "id": 8,
+        "text": "Chưa có căn cứ bảo đảm mọi shop uy tín, Tmall luôn chất lượng cao hoặc 1688 luôn giá tận xưởng."
+      },
+      {
+        "id": 9,
+        "text": "Sai số lượng, hết hàng, đổi giá cần nhân viên kiểm tra theo đơn; không tự cam kết xử lý."
+      }
+    ]
+  },
+  {
+    "document_id": "guide-warehouse",
+    "title": "Ký gửi và theo dõi kiện",
+    "category": "warehouse hướng dẫn thao tác khách hàng",
+    "content": "Mua hộ là nhờ hỗ trợ đặt mua theo yêu cầu; ký gửi/vận chuyển là khách tự mua rồi cần tiếp nhận/vận chuyển hàng. Địa chỉ và cách ghi nhãn/mã nhận diện kho phải lấy hướng dẫn đã xác minh từ tài khoản/nhân viên, không tự dùng địa chỉ hoặc customer_id do chatbot đoán. Mã vận đơn của shop/carrier khác ID kiện quản lý tại VietTrung; một đơn có thể có nhiều kiện và mốc kho khác nhau. Tra cứu tại /tai-khoan/tra-cuu/ bằng mã vận đơn/mã đơn để xem trạng thái thật. Website hiện không có luồng khách tự sửa chủ kiện/vận đơn; gắn nhầm chủ hoặc cần khai báo phải nhờ nhân viên xác minh. Có dịch vụ tiếp nhận, kiểm tra/gom kiện nhưng không có căn cứ khẳng định mọi đơn luôn chờ đủ mọi kiện mới xuất. Không đoán ETA, nguyên nhân chậm hoặc trạng thái thông quan.",
+    "source": "/tai-khoan/tra-cuu/",
+    "source_version": "a633ca79967881062127972ac1d45c23e989a0c00492a113775e81f5c9d47918",
+    "source_file": "customer-web/src/pages/customer/RealCustomerLogisticsPages.jsx; logistics-backend/app/Services/Customer/CustomerLogisticsService.php; logistics-backend/routes/web.php",
+    "visibility": "public",
+    "publication_status": "published",
+    "effective_from": "2026-12-08T00:00:00+07:00",
+    "effective_to": null,
+    "last_verified_at": "2026-12-08",
+    "content_hash": "a633ca79967881062127972ac1d45c23e989a0c00492a113775e81f5c9d47918",
+    "topic": "warehouse",
+    "passages": [
+      {
+        "id": 0,
+        "text": "Mua hộ là nhờ hỗ trợ đặt mua theo yêu cầu; ký gửi/vận chuyển là khách tự mua rồi cần tiếp nhận/vận chuyển hàng."
+      },
+      {
+        "id": 1,
+        "text": "Địa chỉ và cách ghi nhãn/mã nhận diện kho phải lấy hướng dẫn đã xác minh từ tài khoản/nhân viên, không tự dùng địa chỉ hoặc customer_id do chatbot đoán."
+      },
+      {
+        "id": 2,
+        "text": "Mã vận đơn của shop/carrier khác ID kiện quản lý tại VietTrung; một đơn có thể có nhiều kiện và mốc kho khác nhau."
+      },
+      {
+        "id": 3,
+        "text": "Tra cứu tại /tai-khoan/tra-cuu/ bằng mã vận đơn/mã đơn để xem trạng thái thật."
+      },
+      {
+        "id": 4,
+        "text": "Website hiện không có luồng khách tự sửa chủ kiện/vận đơn; gắn nhầm chủ hoặc cần khai báo phải nhờ nhân viên xác minh."
+      },
+      {
+        "id": 5,
+        "text": "Có dịch vụ tiếp nhận, kiểm tra/gom kiện nhưng không có căn cứ khẳng định mọi đơn luôn chờ đủ mọi kiện mới xuất."
+      },
+      {
+        "id": 6,
+        "text": "Không đoán ETA, nguyên nhân chậm hoặc trạng thái thông quan."
+      }
+    ]
+  },
+  {
+    "document_id": "guide-delivery",
+    "title": "Giao nhận tại Việt Nam",
+    "category": "delivery hướng dẫn thao tác khách hàng",
+    "content": "Xem lựa chọn nhận tại kho/giao tận nơi và chi phí trên phiếu thanh toán/giao nhận đang khả dụng. Điều kiện kho, phương thức giao, phê duyệt và phí phải tra theo phiếu; không mặc định được đổi sau khi gửi. GHN là chặng giao nội địa Việt Nam, không phải chặng xuất kho Trung Quốc. Phân biệt vận đơn carrier thực với nhãn staging/QA; nhãn thử chưa chứng minh đã bàn giao GHN. Xuất kho và cập nhật carrier là các mốc khác nhau; cần mã và dữ liệu nguồn, không tự kết luận chậm do đồng bộ. Nếu vắng nhà, liên hệ shipper vừa gọi hoặc CSKH; việc giao lại/tách/gộp giao cần xác nhận theo đơn, không tự hứa miễn phí hay lịch giao.",
+    "source": "/tai-khoan/thanh-toan-don/",
+    "source_version": "e37df182271ccf993ae851122a79d374b9864e86fc9039e9c9e2cf94191a422e",
+    "source_file": "logistics-backend/app/Services/Shipping/GhnTaskStagingLabel.php; logistics-backend/app/Http/Controllers/CustomerPaymentCollectionController.php; customer-web/src/pages/customer/RealCustomerFinancePages.jsx",
+    "visibility": "public",
+    "publication_status": "published",
+    "effective_from": "2026-12-08T00:00:00+07:00",
+    "effective_to": null,
+    "last_verified_at": "2026-12-08",
+    "content_hash": "e37df182271ccf993ae851122a79d374b9864e86fc9039e9c9e2cf94191a422e",
+    "topic": "delivery",
+    "passages": [
+      {
+        "id": 0,
+        "text": "Xem lựa chọn nhận tại kho/giao tận nơi và chi phí trên phiếu thanh toán/giao nhận đang khả dụng."
+      },
+      {
+        "id": 1,
+        "text": "Điều kiện kho, phương thức giao, phê duyệt và phí phải tra theo phiếu; không mặc định được đổi sau khi gửi."
+      },
+      {
+        "id": 2,
+        "text": "GHN là chặng giao nội địa Việt Nam, không phải chặng xuất kho Trung Quốc."
+      },
+      {
+        "id": 3,
+        "text": "Phân biệt vận đơn carrier thực với nhãn staging/QA; nhãn thử chưa chứng minh đã bàn giao GHN."
+      },
+      {
+        "id": 4,
+        "text": "Xuất kho và cập nhật carrier là các mốc khác nhau; cần mã và dữ liệu nguồn, không tự kết luận chậm do đồng bộ."
+      },
+      {
+        "id": 5,
+        "text": "Nếu vắng nhà, liên hệ shipper vừa gọi hoặc CSKH; việc giao lại/tách/gộp giao cần xác nhận theo đơn, không tự hứa miễn phí hay lịch giao."
+      }
+    ]
+  },
+  {
+    "document_id": "guide-payments",
+    "title": "Thanh toán, công nợ, COD và trả sau",
+    "category": "payments hướng dẫn thao tác khách hàng",
+    "content": "Số dư, công nợ, tổng phiếu, đã trả và còn lại phải đọc backend theo khách đã đăng nhập. Mã phiếu dùng để xem dòng phí; trạng thái partial_paid là mới thanh toán một phần, không đồng nghĩa được trả sau. COD là thanh toán khi nhận; trả sau là thời hạn/nghĩa vụ thanh toán theo phê duyệt, hai hình thức khác nhau. Khả dụng không đồng nghĩa đã phê duyệt. Nhận tại kho không tự cấp COD/trả sau. Ví hoặc QR SePay chỉ dùng khi chức năng thực tế khả dụng; kiểm tra trên phiếu, không mặc định mọi tài khoản đều có. Xem Ví & giao dịch tại /tai-khoan/vi/. SePay đối soát giao dịch theo mã tham chiếu và dữ liệu server đã xác minh; lời khách nói chuyển khoản không tự xác nhận đã nhận. Chuyển thiếu/dư/trùng cần kiểm tra reference/chứng từ với nhân viên, không tự ghi ví hoặc sửa phiếu. Khi mạng lỗi, kiểm tra lịch sử/trạng thái trước khi thử lại; không chuyển khoản lại chỉ vì UI báo lỗi.",
+    "source": "/tai-khoan/thanh-toan-don/",
+    "source_version": "586035246bdeea4abdca5811e4f5704c1c3b5ca09eab1aca4bcd80a2b7b36c13",
+    "source_file": "logistics-backend/app/Services/Payments/CustomerFinanceService.php; logistics-backend/app/Services/Payments/SepayWebhookService.php; logistics-backend/app/Http/Controllers/CustomerPaymentCollectionController.php",
+    "visibility": "public",
+    "publication_status": "published",
+    "effective_from": "2026-12-08T00:00:00+07:00",
+    "effective_to": null,
+    "last_verified_at": "2026-12-08",
+    "content_hash": "586035246bdeea4abdca5811e4f5704c1c3b5ca09eab1aca4bcd80a2b7b36c13",
+    "topic": "payments",
+    "passages": [
+      {
+        "id": 0,
+        "text": "Số dư, công nợ, tổng phiếu, đã trả và còn lại phải đọc backend theo khách đã đăng nhập."
+      },
+      {
+        "id": 1,
+        "text": "Mã phiếu dùng để xem dòng phí; trạng thái partial_paid là mới thanh toán một phần, không đồng nghĩa được trả sau."
+      },
+      {
+        "id": 2,
+        "text": "COD là thanh toán khi nhận; trả sau là thời hạn/nghĩa vụ thanh toán theo phê duyệt, hai hình thức khác nhau."
+      },
+      {
+        "id": 3,
+        "text": "Khả dụng không đồng nghĩa đã phê duyệt."
+      },
+      {
+        "id": 4,
+        "text": "Nhận tại kho không tự cấp COD/trả sau."
+      },
+      {
+        "id": 5,
+        "text": "Ví hoặc QR SePay chỉ dùng khi chức năng thực tế khả dụng; kiểm tra trên phiếu, không mặc định mọi tài khoản đều có."
+      },
+      {
+        "id": 6,
+        "text": "Xem Ví & giao dịch tại /tai-khoan/vi/."
+      },
+      {
+        "id": 7,
+        "text": "SePay đối soát giao dịch theo mã tham chiếu và dữ liệu server đã xác minh; lời khách nói chuyển khoản không tự xác nhận đã nhận."
+      },
+      {
+        "id": 8,
+        "text": "Chuyển thiếu/dư/trùng cần kiểm tra reference/chứng từ với nhân viên, không tự ghi ví hoặc sửa phiếu."
+      },
+      {
+        "id": 9,
+        "text": "Khi mạng lỗi, kiểm tra lịch sử/trạng thái trước khi thử lại; không chuyển khoản lại chỉ vì UI báo lỗi."
+      }
+    ]
+  },
+  {
+    "document_id": "guide-support",
+    "title": "Gửi và theo dõi hỗ trợ",
+    "category": "support hướng dẫn thao tác khách hàng",
+    "content": "Mở Hỗ trợ trong tài khoản: xem hồ sơ đang có, chọn tạo yêu cầu mới khi sự việc mới, chọn đơn liên quan, nhập mô tả và chứng cứ rồi tự kiểm tra/xác nhận gửi. Mở form tại /tai-khoan/ho-tro/?create=1. Chatbot chỉ chuẩn bị bản nháp, không tự tạo ticket khi chưa xác nhận. Muốn bổ sung hoặc trả lời: mở hồ sơ hiện có, tab Trao đổi, nhập phản hồi/đính kèm rồi xác nhận; không tạo hồ sơ trùng. File hiện hỗ trợ JPEG/PNG/WEBP/PDF, tối đa 5 file, 5 MB/file; chưa nhận video trực tiếp. Có thể lưu ảnh kiện, tem vận đơn, số lượng thực nhận và ảnh hư hỏng; không coi khuyến nghị chứng cứ là cam kết đền bù. Giữ video và hỏi nhân viên kênh tiếp nhận được xác nhận. Nếu không thấy nút, kiểm tra trạng thái hồ sơ/quyền và nhờ nhân viên. Cùng một lần gửi/retry trên form dùng idempotency key để chống tạo trùng; không đảm bảo hai yêu cầu độc lập có khóa khác nhau tự gộp. Kiểm tra danh sách hồ sơ trước khi gửi lại.",
+    "source": "/tai-khoan/ho-tro/",
+    "source_version": "31ed775310d3cb9a427a5c84642068470a55f0214ff81f5bd1055aa9e1f8fade",
+    "source_file": "customer-web/src/pages/customer/SupportRequestComposer.jsx; customer-web/src/pages/customer/RealSupportRequestsPage.jsx; logistics-backend/app/Http/Controllers/SupportCaseController.php",
+    "visibility": "public",
+    "publication_status": "published",
+    "effective_from": "2026-12-08T00:00:00+07:00",
+    "effective_to": null,
+    "last_verified_at": "2026-12-08",
+    "content_hash": "31ed775310d3cb9a427a5c84642068470a55f0214ff81f5bd1055aa9e1f8fade",
+    "topic": "support",
+    "passages": [
+      {
+        "id": 0,
+        "text": "Mở Hỗ trợ trong tài khoản: xem hồ sơ đang có, chọn tạo yêu cầu mới khi sự việc mới, chọn đơn liên quan, nhập mô tả và chứng cứ rồi tự kiểm tra/xác nhận gửi."
+      },
+      {
+        "id": 1,
+        "text": "Mở form tại /tai-khoan/ho-tro/?create=1."
+      },
+      {
+        "id": 2,
+        "text": "Chatbot chỉ chuẩn bị bản nháp, không tự tạo ticket khi chưa xác nhận."
+      },
+      {
+        "id": 3,
+        "text": "Muốn bổ sung hoặc trả lời: mở hồ sơ hiện có, tab Trao đổi, nhập phản hồi/đính kèm rồi xác nhận; không tạo hồ sơ trùng."
+      },
+      {
+        "id": 4,
+        "text": "File hiện hỗ trợ JPEG/PNG/WEBP/PDF, tối đa 5 file, 5 MB/file; chưa nhận video trực tiếp."
+      },
+      {
+        "id": 5,
+        "text": "Có thể lưu ảnh kiện, tem vận đơn, số lượng thực nhận và ảnh hư hỏng; không coi khuyến nghị chứng cứ là cam kết đền bù."
+      },
+      {
+        "id": 6,
+        "text": "Giữ video và hỏi nhân viên kênh tiếp nhận được xác nhận."
+      },
+      {
+        "id": 7,
+        "text": "Nếu không thấy nút, kiểm tra trạng thái hồ sơ/quyền và nhờ nhân viên."
+      },
+      {
+        "id": 8,
+        "text": "Cùng một lần gửi/retry trên form dùng idempotency key để chống tạo trùng; không đảm bảo hai yêu cầu độc lập có khóa khác nhau tự gộp."
+      },
+      {
+        "id": 9,
+        "text": "Kiểm tra danh sách hồ sơ trước khi gửi lại."
+      }
+    ]
+  },
+  {
+    "document_id": "guide-refunds",
+    "title": "Hủy, hoàn tiền và xem xét lại",
+    "category": "refunds hướng dẫn thao tác khách hàng",
+    "content": "Gửi yêu cầu hủy không đồng nghĩa đơn đã hủy. Cần kiểm tra điều kiện theo mã đơn và trạng thái mua/vận chuyển/tài chính; chatbot không hủy hoặc cam kết hoàn ngay. CSKH tiếp nhận/xác minh/đề xuất; người có thẩm quyền phê duyệt theo quy trình, không tự duyệt theo lời nhắn của khách. Phê duyệt phương án/khoản hoàn khác thực hiện/đối soát/ghi ví; xem phần hoàn tiền và lịch sử giao dịch thật. Không đồng ý phương án: mở hồ sơ/phương án hiện có, dùng Đề nghị xem xét lại và nêu lý do; ưu tiên trao đổi trong hồ sơ cũ, không mở ticket trùng. Không sửa số dư/công nợ bằng lời AI.",
+    "source": "/tai-khoan/ho-tro/",
+    "source_version": "cba7f17a06fbbbd15817d047c3eb0aa4d000eb418d5923109c5e831560bbd910",
+    "source_file": "logistics-backend/app/Services/Support/SupportApproval.php; logistics-backend/app/Services/Support/SupportPublicPlan.php; logistics-backend/app/Services/Support/CaseCustomerProgress.php; customer-web/src/pages/customer/RealSupportRequestsPage.jsx",
+    "visibility": "public",
+    "publication_status": "published",
+    "effective_from": "2026-12-08T00:00:00+07:00",
+    "effective_to": null,
+    "last_verified_at": "2026-12-08",
+    "content_hash": "cba7f17a06fbbbd15817d047c3eb0aa4d000eb418d5923109c5e831560bbd910",
+    "topic": "refunds",
+    "passages": [
+      {
+        "id": 0,
+        "text": "Gửi yêu cầu hủy không đồng nghĩa đơn đã hủy."
+      },
+      {
+        "id": 1,
+        "text": "Cần kiểm tra điều kiện theo mã đơn và trạng thái mua/vận chuyển/tài chính; chatbot không hủy hoặc cam kết hoàn ngay."
+      },
+      {
+        "id": 2,
+        "text": "CSKH tiếp nhận/xác minh/đề xuất; người có thẩm quyền phê duyệt theo quy trình, không tự duyệt theo lời nhắn của khách."
+      },
+      {
+        "id": 3,
+        "text": "Phê duyệt phương án/khoản hoàn khác thực hiện/đối soát/ghi ví; xem phần hoàn tiền và lịch sử giao dịch thật."
+      },
+      {
+        "id": 4,
+        "text": "Không đồng ý phương án: mở hồ sơ/phương án hiện có, dùng Đề nghị xem xét lại và nêu lý do; ưu tiên trao đổi trong hồ sơ cũ, không mở ticket trùng."
+      },
+      {
+        "id": 5,
+        "text": "Không sửa số dư/công nợ bằng lời AI."
+      }
+    ]
+  },
+  {
+    "document_id": "guide-extension",
+    "title": "Website và tiện ích đặt hàng",
+    "category": "extension hướng dẫn thao tác khách hàng",
+    "content": "Customer Web hỗ trợ gửi link Taobao, Tmall, 1688. Phạm vi website khác phiên bản Extension đang cài: không lấy khả năng website để cam kết mọi trang đều hoạt động trong Extension. Hướng dẫn công khai đã nêu Taobao/Tmall; cần kiểm chứng phiên bản khi hỏi nguồn khác. Khi chưa có liên kết cài đặt công khai được xác nhận, không cài từ nguồn không rõ; có thể chuẩn bị link/thuộc tính qua Customer Web. Chưa có video hướng dẫn published để cung cấp; không tự bịa URL video.",
+    "source": "/huong-dan/cong-cu-dat-hang",
+    "source_version": "6a620ac6c9caa1c3159497614a0a4066c34611b790f068e3d1b4ce16035aae55",
+    "source_file": "customer-web/src/data/helpContent.js; customer-web/src/pages/customer/RealPurchasePages.jsx",
+    "visibility": "public",
+    "publication_status": "published",
+    "effective_from": "2026-12-08T00:00:00+07:00",
+    "effective_to": null,
+    "last_verified_at": "2026-12-08",
+    "content_hash": "6a620ac6c9caa1c3159497614a0a4066c34611b790f068e3d1b4ce16035aae55",
+    "topic": "extension",
+    "passages": [
+      {
+        "id": 0,
+        "text": "Customer Web hỗ trợ gửi link Taobao, Tmall, 1688."
+      },
+      {
+        "id": 1,
+        "text": "Phạm vi website khác phiên bản Extension đang cài: không lấy khả năng website để cam kết mọi trang đều hoạt động trong Extension."
+      },
+      {
+        "id": 2,
+        "text": "Hướng dẫn công khai đã nêu Taobao/Tmall; cần kiểm chứng phiên bản khi hỏi nguồn khác."
+      },
+      {
+        "id": 3,
+        "text": "Khi chưa có liên kết cài đặt công khai được xác nhận, không cài từ nguồn không rõ; có thể chuẩn bị link/thuộc tính qua Customer Web."
+      },
+      {
+        "id": 4,
+        "text": "Chưa có video hướng dẫn published để cung cấp; không tự bịa URL video."
+      }
+    ]
+  },
+  {
+    "document_id": "official-contacts",
+    "title": "Liên hệ nhân viên qua Zalo và Telegram",
+    "category": "liên hệ zalo telegram nhân viên hỗ trợ",
+    "content": "Mở VietTrung Support hoặc Liên hệ nhân viên. Zalo chính thức: https://zalo.me/0335832913. Telegram chính thức: https://t.me/viettrungorder. Hai nút mở tab mới an toàn; thiết bị có thể chuyển sang ứng dụng theo hỗ trợ của hệ điều hành. Không thay bằng bản nháp Support Center khi khách muốn nhắn trực tiếp.",
+    "source": "/#ho-tro",
+    "source_version": "2ad177f8cd65417ce26840569587b21ae682af91530b2e9a4eb0174327343efb",
+    "source_file": "config/support-channels.json; customer-web/src/config/supportChannels.js",
+    "visibility": "public",
+    "publication_status": "published",
+    "effective_from": "2026-12-08T00:00:00+07:00",
+    "effective_to": null,
+    "last_verified_at": "2026-12-08",
+    "content_hash": "2ad177f8cd65417ce26840569587b21ae682af91530b2e9a4eb0174327343efb",
+    "topic": "contacts",
+    "passages": [
+      {
+        "id": 0,
+        "text": "Mở VietTrung Support hoặc Liên hệ nhân viên."
+      },
+      {
+        "id": 1,
+        "text": "Zalo chính thức: https://zalo.me/0335832913."
+      },
+      {
+        "id": 2,
+        "text": "Telegram chính thức: https://t.me/viettrungorder."
+      },
+      {
+        "id": 3,
+        "text": "Hai nút mở tab mới an toàn; thiết bị có thể chuyển sang ứng dụng theo hỗ trợ của hệ điều hành."
+      },
+      {
+        "id": 4,
+        "text": "Không thay bằng bản nháp Support Center khi khách muốn nhắn trực tiếp."
+      }
+    ]
+  }
+]

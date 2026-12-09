@@ -40,6 +40,15 @@ return [
 
     'connections' => [
 
+        // Chat data has its own additive schema. Operational MySQL is never migrated by ai-chat:install.
+        'ai_chat' => [
+            'driver' => 'sqlite',
+            'database' => storage_path(env('APP_ENV') === 'testing' ? 'app/ai-chat-qa.sqlite' : 'app/ai-chat.sqlite'),
+            'prefix' => '',
+            'foreign_key_constraints' => true,
+            'busy_timeout' => 5000,
+        ],
+
         'sqlite' => [
             'driver' => 'sqlite',
             'url' => env('DATABASE_URL'),

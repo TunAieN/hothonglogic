@@ -2,12 +2,12 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import OrderQuickView from './OrderQuickView.jsx';
-import { getCustomerOrder, getCustomerOrderShipments } from '../../api/customerPortal.js';
-vi.mock('../../api/customerPortal.js', () => ({ getCustomerOrder: vi.fn(), getCustomerOrderShipments: vi.fn() }));
+import { getCustomerOrder, getCustomerOrderHistory, getCustomerOrderShipments } from '../../api/customerPortal.js';
+vi.mock('../../api/customerPortal.js', () => ({ getCustomerOrder: vi.fn(), getCustomerOrderHistory: vi.fn(), getCustomerOrderShipments: vi.fn() }));
 const routes = { orderDetail: '/tai-khoan/don-mua-ho/chi-tiet', tracking: '/tai-khoan/tra-cuu' };
 const line = (id, platform = 'tmall', product = id, shop = null) => ({ id, product_link: platform === '1688' ? `https://detail.1688.com/offer/${product}.html?eSkuId=${id}` : `https://detail.${platform}.com/item.htm?id=${product}`, product_name: `商品 ${product} 长名称 — sản phẩm`, source_sku_id: `sku-${id}`, variant_label: `Màu ${id} / L`, quantity: 2, price_cny: '30.99', reference_subtotal_cny: '61.98', subtotal_vnd: 200000, reference_price_known: true, shop_id: shop, shop_name: shop ? 'Tên shop giống nhau' : null });
 const makeOrder = (items, extra = {}) => ({ id: 91, order_code: 'REQ-MODAL-QA-91', status: 'purchasing', creation_source: 'customer_portal', created_at: '2026-12-01T10:00:00Z', updated_at: '2026-12-03T10:00:00Z', items, quantity: items.reduce((n, row) => n + row.quantity, 0), item_count: items.length, product_total_cny: '123.96', product_total_vnd: 400000, exchange_rate: '3500', history: [], ...extra });
-beforeEach(() => { vi.resetAllMocks(); getCustomerOrderShipments.mockResolvedValue({ results: [] }); });
+beforeEach(() => { vi.resetAllMocks(); getCustomerOrderShipments.mockResolvedValue({ results: [] }); getCustomerOrderHistory.mockImplementation(id => Promise.resolve({order_id:id,journey:{order_id:id,events:[{id:'created',type:'created',title:'Đã gửi yêu cầu mua hộ',category:'order',occurred_at:'2026-12-01T10:00:00Z',verified:true,important:true}],packages:[]}})); });
 async function open(order, props = {}) {
   getCustomerOrder.mockResolvedValue({ order });
   const rendered = render(<OrderQuickView id={order.id} routes={routes} onClose={vi.fn()} {...props} />);
@@ -87,7 +87,7 @@ it('copies the stored code and shows only real payment costs/history without a f
   expect(within(panel).getByText('0 CNY')).toBeInTheDocument();
   expect(within(panel).getByText('3.500')).toBeInTheDocument();
   await user.click(screen.getByRole('tab', { name: 'Lịch sử xử lý' }));
-  expect(within(screen.getByRole('tabpanel')).getAllByRole('listitem')).toHaveLength(1);
+  expect(await within(screen.getByRole('tabpanel')).findByText('Đã gửi yêu cầu mua hộ', { selector: 'h5' })).toBeInTheDocument();
   expect(getCustomerOrder).toHaveBeenCalledTimes(1);
 });
 it('drops late data even when an unkeyed modal receives a different order id', async () => {
@@ -113,6 +113,7 @@ it('starts with a compact overview and uses full width content in all three non-
 });
 it('shows real shipment references and delivery selection without inventing warehouse arrivals', async () => {
   const user = userEvent.setup();
+  getCustomerOrderHistory.mockResolvedValue({order_id:91,journey:{order_id:91,events:[{id:'tracking:1',type:'tracking_snapshot',title:'Vận đơn có cập nhật tiếp nhận; chưa xác định điểm nhận',category:'purchase',occurred_at:'2026-12-01T10:00:00Z',important:false,snapshot:true,tracking_number:'TRACK-QA',reference:'Vận đơn #1'}],packages:[]}});
   getCustomerOrderShipments.mockResolvedValue({ results: [{ key: 'TRACK-QA', tracking: { number: 'TRACK-QA', carrier: 'ZTO' }, packages: [{ id: 1, display_code: 'PKG-QA', status: { label: 'Đã nhận TQ' }, warehouse: { name: 'Kho CN đã lưu' } }] }] });
   await open(makeOrder([line(1)], { checkout: { delivery_method: 'delivery', address: { full_address: 'Địa chỉ QA đã lưu' } }, history: [{ type: 'tracking', tracking_number: 'TRACK-QA', object_label: 'Kiện PKG-QA', occurred_at: '2026-12-01T10:00:00Z' }] }));
   await user.click(screen.getByRole('tab', { name: 'Vận chuyển' }));
@@ -121,5 +122,8 @@ it('shows real shipment references and delivery selection without inventing ware
   expect(screen.getByRole('link', { name: 'Xem hành trình' })).toHaveAttribute('href', '/tai-khoan/tra-cuu?code=TRACK-QA');
   expect(screen.getByText(/Kho CN đã lưu/)).toBeInTheDocument();
   await user.click(screen.getByRole('tab', { name: 'Lịch sử xử lý' }));
-  expect(screen.getByText('Kiện PKG-QA · TRACK-QA')).toBeInTheDocument();
+  await screen.findByText('Hành trình đơn hàng');
+  await user.click(screen.getByRole('button', {name:'Toàn bộ lịch sử'}));
+  expect(await screen.findByText('Vận đơn có cập nhật tiếp nhận; chưa xác định điểm nhận')).toBeInTheDocument();
+  expect(screen.getByText('Vận đơn #1', {selector:'p'})).toBeInTheDocument();
 });

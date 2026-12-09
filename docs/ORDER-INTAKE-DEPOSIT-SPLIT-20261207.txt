@@ -1,0 +1,72 @@
+TÁCH TIẾP NHẬN ORDER KHỎI THIẾT LẬP CỌC — 07/12/2026
+Workspace: C:/laragon/www/extention
+Nhánh: feature/customer-finance-sepay. Không commit/push.
+
+KẾT QUẢ NGHIỆP VỤ
+Bước1: Xác nhận và tiếp nhận đơn -> POST /api/orders/{id}/receive với duy nhất idempotency_key -> lưu buyer, accepted_at, approver/thời điểm xác nhận và audit -> giữ nguyên pending -> kết thúc. Không mở modal cọc, không đánh giá rủi ro, không lock FX, không tạo policy snapshot hoặc voucher. Nút đổi thành Thiết lập đặt cọc. Có thể refresh hoặc quay lại sau.
+Bước2: Thiết lập đặt cọc -> mới mở OrderConfirmationModal hiện có -> rủi ro/VIP/tỷ lệ/các điều kiện cũ -> updateOrder theo luồng cũ. Có cọc thì awaiting_deposit và một voucher; miễn cọc hợp lệ thì purchasing theo đúng chính sách. Không tự tạo bước mới hoặc enum trạng thái.
+Đóng modal không ảnh hưởng bước1. Lỗi tính/lưu cọc rollback riêng các thay đổi tài chính của bước2; không xóa buyer hay approval đã commit ở bước1. Retry cùng key không tạo chứng từ trùng. Sau thiết lập cọc, các nút/payment workflow dùng trạng thái cũ.
+
+COMPONENT/SERVICE TÁCH TRÁCH NHIỆM
+OrderShow.handlePrimaryAction phân nhánh: pending chưa accepted_at gọi receivePurchaseOrder; pending đã accepted_at mở modal cũ khi có quyền can_setup_deposit. Hai nhánh return độc lập, không tự gọi nhau. Header compact giữ nguyên, không form chọn người/lý do. Legacy layout cũng dùng cùng primary action để không còn đường gộp thao tác trên trang này.
+usePurchaseIntake tiếp tục GET capability/history. receivePurchaseOrder chỉ gửi key, không gửi owner_id, status, risk, tỷ lệ cọc hoặc thông tin người dùng tự chọn. can_confirm và can_setup_deposit do PurchaseOwnershipController trả về từ trạng thái/ownership/quyền thật.
+PurchaseOwnershipService.confirmReceipt tái sử dụng receiveForConfirmation và cơ chế ownership có sẵn; transaction3 attempts khóa Customer -> Order -> Assignment. Actor là User đã xác thực, kiểm tra orders.update/eligibility như cũ, chặn owner khác409, pending bắt buộc, bảo toàn assigner và mốc accepted_at đã có. Retry cùng intake_key trả kết quả không tạo audit trùng. Không viết lại phân công/chuyển giao.
+OrderResolver.update không còn tự nhận owner khi chuyển pending sang awaiting_deposit/purchasing. Backend yêu cầu owner đã accepted và đúng actor đủ điều kiện; thiếu tiếp nhận thì422, owner khác409. Các bước createDepositRequest, pricing lock, depositPolicy assess, tạo voucher, markVoucherIssued và xử lý trạng thái giữ nguyên thuật toán/thứ tự cũ. Approval đã lưu ở bước1 không bị ghi đè bởi bước2. Các đơn cũ đã accepted từ API nhận việc riêng không bị bắt tiếp nhận lại chỉ vì thiếu approval lịch sử; không tự backfill người xác nhận.
+
+DỮ LIỆU/AUDIT
+Tái sử dụng order_purchase_assignments: order_id (PK một owner), owner_id, assigned_by, assigned_at, accepted_at, started_at, version. Tái sử dụng orders.approved_by/approved_at cho xác nhận; created_by/customer account và account_manager_id không đổi.
+purchase_owner_accept vẫn ghi actor/trước-sau, mã Order, pending -> pending khi tiếp nhận độc lập. order_confirmed ở bước1 có origin=order_intake và intake_key, trạng thái trước/sau không đổi. order_deposit_setup ở bước2 ghi actor, trạng thái và key/hash financial request. Receipt lookup của thiết lập cọc vẫn hiểu audit order_confirmed của phiên bản cũ để bảo toàn retry trên đơn đã thiết lập trước thay đổi. Lịch sử nhận vẫn truy xuất từ GET và tab lịch sử đơn.
+Không thêm migration, không đổi schema/enum. Không backfill đơn cũ.
+
+PHẠM VI GIỮ NGUYÊN
+Không sửa thuật toán hoặc biểu mẫu OrderConfirmationModal, OrderDepositPolicyService, OrderPricingService, PaymentVoucherService, VIP, tỷ giá, SePay, ví/ledger/hoàn tiền, shop Taobao/Tmall/1688, kho/vận chuyển, CustomerPurchaseRequestService, Support/Incident, phân quyền hoặc quy trình chuyển giao. Không CSS global/trang khác. Chỉ thêm route intake trong auth/business-write group và capability phục vụ chi tiết Order.
+CustomerOrderCancellation không sửa: vẫn dùng accepted_at/started_at và các blocker cũ. Mốc tiếp nhận nay có thể được lưu trước cọc; eligibility theo policy đang có, không tạo policy tự hủy mới. Tests/races kiểm chứng cùng thứ tự khóa. Dù đã nhận, Order còn pending nên không được ghi nhận mua shop; đã có assertion từ TaobaoPurchaseOrderService ORDER_NOT_PURCHASING. Không cho bước1 nhảy thẳng sang mua hàng.
+
+HỒI QUY CUỐI
+Backend101 tests/867 assertions PASS: PurchaseOrderIntakeTest, PurchaseOrderIntakeConcurrencyTest, OrderCurrencyWorkflowTest, VipDepositPolicyActivationFlowTest, SupportOwnershipCancellationTest, SupportCancellationConcurrencyTest, CustomerOrderJourneyEndpointTest, CustomerOrderJourneyTest.
+Các fixture cọc/VIP được chuẩn bị bằng bước nhận độc lập trước khi gọi tài chính; giữ nguyên assertions tỷ lệ/số tiền/snapshot. Ba bài race sử dụng process PHP độc lập trên MySQL QA: nhận/nhận; nhận/tự hủy; nhận/phân công. Một thao tác thắng; không ghi đè hoặc trạng thái nửa chừng. Fixture race bỏ timestamp FX lock vốn phục vụ luồng gộp cũ; giờ kiểm chứng receipt không lock FX.
+Test mới: POST intake độc lập vẫn thành công khi financial_writes=false và không có tỷ giá active, trạng thái pending,0 voucher/snapshot/lock; GET can_confirm=false/can_setup_deposit=true; retry một audit; owner khác409; không mua tại shop khi mới nhận. Direct financial setup chưa nhận bị422. Đơn đã accepted từ trước không phải lặp intake và không bịa historical approver. Deposit failure giữ receipt nhưng rollback finance.
+Frontend11 component/hook/API tests PASS +2 state/layout tests PASS =13. Tests thêm xác nhận POST chỉ có key, không selected employee/financial fields, lỗi409 và retry payload không đổi. Build Admin tsc/Vite PASS. ESLint scoped PASS không lỗi/cảnh báo. PHP syntax các backend file chính PASS. git diff --check exit0 (Git có cảnh báo LF/CRLF ở working tree).
+
+BẰNG CHỨNG QA THỰC TẾ
+Chromium headless context độc lập, QA5196/API8030, MySQL vật lý127.0.0.1:3311/logistics_system_test; router/inspect guard database/port/CURRENT_USER=runner@127.0.0.1 trước thao tác. Tài khoản seed hợp lệ; không sao chép session/token/cookie cá nhân, không can thiệp Chrome cá nhân. Browser chỉ whitelist receive và updateOrder của năm fixture; mutation khác bị chặn.
+18 browser checks PASS, không pageerror. 11 ảnh nguyên bản; ảnh03 chụp lại sau khi modal tải đủ dữ liệu/risk policy. Toàn bộ ảnh là QA dữ liệu seed qua Laravel API thật, không phải production. Lỗi503 ở ảnh06 là lỗi API được giả lập có chủ đích tại browser; transaction failure sau khi chuẩn bị tài chính được kiểm tra riêng bằng backend test mock voucher. Không dùng ảnh giả thành nghiệm thu production.
+Order19075: trước nhận owner=null/pending; sau nhận accepted/approved thật,pending,0 voucher/snapshot,FX chưa lock; refresh/đóng modal giữ nguyên; bước2 xong awaiting_deposit,1 voucher waiting_payment,1 policy snapshot,1 audit setup, cùng timestamp nhận/approval đầu tiên.
+Order19078: nhận rồi để lại, refresh và mở/đóng modal có đánh giá preview; vẫn pending,0 voucher,0 snapshot,FX chưa lock. Ảnh03 dùng Order này (khác19075), đều đã qua bước1 thật.
+Order19079: nhận thật; giả lập financial API503 -> buyer/mốc nhận giữ nguyên,pending,0 voucher/snapshot; thử lại -> một voucher và một setup audit,không trùng.
+Order19076: Super Admin operations nhận trước; sau bước2 miễn cọc hợp lệ mới purchasing,0 voucher,1 policy snapshot; owner/approver đúng Admin.
+Order19077: đã giao Buyer A; Admin mở không thể ghi đè, vẫn pending/chưa accepted. Không đổi quy tắc transfer.
+File qa-evidence.json chứa các SELECT QA theo từng phase; qa-final.json đối chiếu cuối, vouchers waiting_payment và0 payment_transactions cho mọi fixture. Không thanh toán, không SePay/refund/wallet mutation thật.
+
+ĐỐI CHIẾU10 NHÓM NGHIỆM THU
+01 PASS: nhận mới, lưu actor/thời gian/audit; không modal/cọc/FX/snapshot.
+02 PASS: nút Thiết lập mở modal cũ, finance chạy đúng sau lần bấm riêng.
+03 PASS: nhận rồi để lại, refresh vẫn buyer/nút setup,0 cọc.
+04 PASS: Hủy/Đóng modal giữ receipt và0 cọc.
+05 PASS: API lỗi không xóa buyer/không cọc giả; retry1 voucher; backend failure rollback riêng tài chính.
+06 PASS: 3 race độc lập, chặn owner khác và idempotency receipt.
+07 PASS: đơn cũ awaiting_deposit/deposited/purchasing giữ actions theo state/layout/currency tests; legacy accepted không reopen intake.
+08 PASS: standard/VIP/risk/waiver assertions giữ số tiền và policy formula; browser cọc70%/miễn cọc dùng logic cũ.
+09 PASS: before/after button, compact summary, refresh, đúng actor, không manual assignment.
+10 PASS: regression101 backend và13 frontend/layout; build/lint/diff.
+
+ĐƠN THẬT3315 — CHỈ ĐỌC
+REQ-990F95B582EEBE16BD91 trên MySQL3310 được SELECT trong transaction READ ONLY rồi rollback. Tại thời điểm đối chiếu: pending,customer_portal,created_by=null,account_manager_id=null,owner=null,approved_by/at=null,audit rỗng,unchanged=true trong transaction đọc. Không nhấn xác nhận hoặc phát hành cọc trên đơn này, không DDL/DML nghiệp vụ thật. Không tự triển khai Git/remote hoặc đổi credentials.
+Không tuyên bố đã thử mutation trên production. Không chạy toàn bộ suite mọi module hoặc mọi viewport; browser evidence tập trung desktop1680x960 và các nhánh tách bước. Không sửa chức năng khác để tạo ảnh. QA fixtures giữ lại để đối chiếu, không reset/xóa database.
+
+FILE THAY ĐỔI TRONG TASK (12 SOURCE/TEST)
+1. logistics-backend/app/Services/Orders/PurchaseOwnershipService.php
+2. logistics-backend/app/GraphQL/Resolvers/OrderResolver.php
+3. logistics-backend/app/Http/Controllers/PurchaseOwnershipController.php
+4. logistics-backend/routes/api.php
+5. admin-panel/src/pages/orders/show.tsx
+6. admin-panel/src/pages/orders/usePurchaseIntake.ts
+7. admin-panel/src/pages/orders/components/PurchaseOwnershipPanel.tsx
+8. logistics-backend/tests/Feature/PurchaseOrderIntakeTest.php
+9. logistics-backend/tests/Feature/PurchaseOrderIntakeConcurrencyTest.php
+10. logistics-backend/tests/Feature/OrderCurrencyWorkflowTest.php
+11. logistics-backend/tests/Feature/VipDepositPolicyActivationFlowTest.php
+12. admin-panel/tests/purchaseIntakeSummary.test.tsx
+Tài liệu thêm: docs/ORDER-INTAKE-DEPOSIT-SPLIT-20261207.txt.
+Các thay đổi đã có từ task trước và module tỷ giá được bảo toàn. Không stage,reset,restore,xóa file hoặc commit/push. Không thay OrderDetailWorkspace/OrderConfirmationModal/CSS trong task này.
+Bộ ZIP chỉ chứa báo cáo, ảnh, QA evidence đã chọn lọc, validation và manifest hash. Không chứa qa-private.json,password,token,session,.env,router,SQL/backup hoặc log chẩn đoán. Server QA tạm sẽ dừng sau nghiệm thu; source local hiện tại đã build và dùng được tại5174.

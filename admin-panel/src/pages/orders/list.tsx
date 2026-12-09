@@ -1,3 +1,5 @@
+import { PurchaseOwnershipQueue } from './components/PurchaseOwnershipPanel';
+import { Collapse } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ManagementFilterPanel } from "../../shared/components/ManagementFilterPanel";
 import { countAppliedTableFilters } from "../../shared/components/filter-count";
@@ -149,12 +151,7 @@ const normalizeText = (value?: string | number | null) =>
         .trim()
         .toLowerCase();
 
-const getOrderStaff = (order: IOrder): User | undefined =>
-    order.accountManager?.id
-        ? order.accountManager
-        : order.creator?.id
-          ? order.creator
-          : undefined;
+const getOrderStaff = (order: IOrder): User | undefined => order.purchaseAssignment?.owner ?? undefined;
 
 const getOrderSourceLabel = (order: IOrder) => {
     if (order.creation_source === "customer_portal") return "Khách hàng tự gửi";
@@ -614,6 +611,7 @@ export const OrderList = () => {
     return (
         <List title={false} headerButtons={() => null}>
             <Space direction="vertical" size="large" style={{ width: "100%" }}>
+                <Collapse items={[{key:"purchase-owners",label:"Phân công và tiếp nhận mua hàng",children:<PurchaseOwnershipQueue/>}]} />
                 <PageHeader
                     title="Orders"
                     description="Manage your national logistics order pipeline and track purchasing progress."

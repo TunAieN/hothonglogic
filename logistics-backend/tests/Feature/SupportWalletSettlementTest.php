@@ -217,6 +217,9 @@ class SupportWalletSettlementTest extends TestCase
     public function test_separation_of_duties_and_reconciliation_evidence(): void
     {
         $refund = $this->advance($this->propose(), 'review');
+        // Ordinary employees retain the original separation rule; Super Admin has a separately audited policy.
+        $ordinary = Role::create(['key'=>'qa_ordinary_refund_'.Str::random(10),'name'=>'Admin label without all','permissions'=>['support_cases.read','support_cases.cancel.read','support_cases.refund.read','support_cases.refund.approve']]);
+        $this->s['actors'][0]->update(['role_id'=>$ordinary->id]);$this->s['actors'][0]->unsetRelation('role');
         $this->denied(fn () => $this->advance($refund, 'approve', [], $this->s['actors'][0]), 403);
         $refund = $this->advance($refund, 'approve');
         $this->denied(fn () => $this->advance($refund, 'execute', [], $this->s['actors'][2]), 403);

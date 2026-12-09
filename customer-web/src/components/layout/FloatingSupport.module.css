@@ -5,6 +5,8 @@
 /* The hidden panel still gives the fixed wrapper a 350px box. Let that
    transparent wrapper pass clicks through; only visible controls are targets. */
 .widget{pointer-events:none}
+.widget[data-portal="true"]{--support-nav-offset:0px}
+.panelHeader{background:#062b53}
 .widget>.trigger,.widget>.panelOpen{pointer-events:auto}
 :global(.publicSite) .panelHeader { align-items: flex-start; }
 :global(.publicSite) .panelHeader h2 { font-size: var(--public-h3); }
@@ -13,3 +15,6 @@
 :global(.publicSite) .panelHeader button { width: 44px; height: 44px; }
 :global(.publicSite) .channelCopy strong { font-size: var(--public-control); }
 :global(.publicSite) .channelCopy small { font-size: var(--public-small); white-space: normal; overflow: visible; }
+@media(max-width:767px){.widget[data-portal="true"]{bottom:calc(80px + env(safe-area-inset-bottom))}.widget[data-portal="true"] .panel{max-height:calc(100dvh - 174px - env(safe-area-inset-bottom))}}
+.aiChannel{width:100%;text-align:left;background:#edf5fd;margin-bottom:5px}.aiChannel:hover{background:#e2effc}.chatPanel{width:min(560px,calc(100vw - 48px));height:min(760px,calc(100dvh - 118px));max-height:calc(100dvh - 118px);display:flex;flex-direction:column;overflow:hidden}.chatPanel .panelHeader{flex-shrink:0;align-items:center}.chatPanel .panelHeader h2{font-size:16px}.chatPanel .panelHeader p{font-size:11px;line-height:1.4}.chatPanel .panelHeader>button:first-child{margin-left:0;width:30px;min-width:30px}.chatPanel .headerIcon{width:34px;height:34px}.chatPanel .panelHeader{gap:7px}.chatSlot{display:flex;flex:1;min-height:0}.chatSlot[hidden],.channelList[hidden]{display:none}.channel:focus-visible,.panelHeader button:focus-visible,.trigger:focus-visible{outline:3px solid #489de3;outline-offset:3px}@media(max-width:767px){.chatPanel{width:min(560px,calc(100vw - 32px));height:min(760px,calc(100dvh - 104px - env(safe-area-inset-bottom)));max-height:calc(100dvh - 104px - env(safe-area-inset-bottom))}}@media(max-width:380px){.chatPanel .headerIcon{display:none}.chatPanel .panelHeader h2{font-size:14px}.chatPanel .panelHeader p{font-size:10px}}
+.widget{bottom:calc(24px + var(--support-keyboard-inset,0px))}.widget .panel{max-height:calc(var(--support-viewport-height,100dvh) - 118px)}.widget .chatPanel{height:min(760px,calc(var(--support-viewport-height,100dvh) - 118px))}@media(max-width:767px){.widget{bottom:calc(16px + env(safe-area-inset-bottom) + var(--support-keyboard-inset,0px))}.widget .panel{max-height:calc(var(--support-viewport-height,100dvh) - 104px - env(safe-area-inset-bottom))}.widget .chatPanel{height:min(760px,calc(var(--support-viewport-height,100dvh) - 104px - env(safe-area-inset-bottom)))}.widget[data-portal="true"]{bottom:calc(80px + env(safe-area-inset-bottom) + var(--support-keyboard-inset,0px))}.widget[data-portal="true"] .panel{max-height:calc(var(--support-viewport-height,100dvh) - 174px - env(safe-area-inset-bottom))}}

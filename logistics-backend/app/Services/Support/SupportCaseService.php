@@ -66,6 +66,20 @@ class SupportCaseService
             }
             $record = $data;
             $requestContext = app(SupportRequestContext::class)->validate($data, $customerId);
+            if ($accountId && $data['type'] === 'cancel') {
+                // The order lock serializes even submissions from different accounts
+                // of the same customer. Compare the validated scope, not the reason.
+                $candidates = SupportCase::where('customer_id', $customerId)->where('order_id', $order->id)
+                    ->where('type', 'cancel')->whereNotIn('status', CaseWorkflow::TERMINAL)
+                    ->where(fn ($q) => $q->whereNull('source_key')->orWhere('source_key', 'not like', 'incident:%'))
+                    ->orderBy('id')->get();
+                foreach ($candidates as $candidate) {
+                    if (app(SupportCatalog::class)->context($candidate) == $requestContext) {
+                        return $candidate;
+                    }
+                }
+                abort_unless(app(\App\Services\Orders\CustomerOrderCancellation::class)->canRequest($order), 422, 'Đơn đã kết thúc hoặc không thuộc phạm vi hủy thông thường. Vui lòng gửi yêu cầu hỗ trợ hậu mãi.');
+            }
             unset($record['evidence_hashes'], $record['request_context']);
             $case = SupportCase::create([
                 ...$record, 'code' => 'YC-'.strtoupper((string) Str::ulid()),
@@ -76,6 +90,9 @@ class SupportCaseService
                 },
             ]);
             $createdData = ['request_context' => $requestContext];
+            if (! CaseModuleService::incident($case)) {
+                $createdData['first_response_due_at'] = now()->addMinutes(config('support_center.first_response_minutes.'.$case->priority, 240))->toISOString();
+            }
             if ($order) {
                 $createdData['order_snapshot'] = $order->only(['id', 'order_code', 'status']) + ['captured_at' => now()->toISOString()];
             }
@@ -83,6 +100,35 @@ class SupportCaseService
 
             return $case;
         });
+    }
+
+    public function claim(SupportCase $case, array $data, User $user): SupportCase
+    {
+        \App\Support\BusinessWriteGuard::assertEnabled(__METHOD__);
+        $this->authorize($user, $case);
+        abort_unless($user->status === 'active' && (app(PermissionService::class)->isSuperAdmin($user) || app(SupportWorkAccess::class)->department($user) === 'customer_service') && ! CaseModuleService::incident($case), 403, 'Chỉ CSKH đủ quyền hoặc Super Admin đang hoạt động được tiếp nhận yêu cầu khách hàng.');
+
+        return DB::transaction(function () use ($case, $data, $user) {
+            $case = SupportCase::lockForUpdate()->findOrFail($case->id);
+            abort_if(in_array($case->status, ['resolved', 'closed', 'rejected'], true), 422, 'Hồ sơ đã kết thúc.');
+            if ($case->assigned_to === $user->id) {
+                return $case;
+            }
+            abort_if($case->assigned_to !== null, 409, 'Hồ sơ đã được nhân viên khác tiếp nhận.');
+            abort_unless($case->version === $data['version'], 409, 'Hồ sơ đã thay đổi.');
+            $before = $case->only(['assigned_to', 'status']);
+            $case->fill(collect($data)->only(['priority', 'due_at'])->all());
+            $case->assigned_to = $user->id;
+            $case->status = in_array($case->status, ['open', 'assigned'], true) ? 'verifying' : $case->status;
+            $case->version++;
+            $case->save();
+            $this->record($case, 'case_claimed', ['before' => $before, 'after' => $case->only(['assigned_to', 'status'])], $user->id, null, true);
+            if ($before['status'] !== $case->status) {
+                $this->record($case, 'status_changed', ['status' => $case->status], $user->id);
+            }
+
+            return $case;
+        }, 3);
     }
 
     public function update(SupportCase $case, array $data, User $user): SupportCase
@@ -111,6 +157,9 @@ class SupportCaseService
                 }
             }
             $next = $data['status'] ?? $case->status;
+            if (array_key_exists('assigned_to', $data) && $case->assigned_to && $data['assigned_to'] !== $case->assigned_to && ! CaseModuleService::incident($case)) {
+                abort_unless(mb_strlen(trim($data['transfer_reason'] ?? '')) >= 5, 422, 'Cần lý do chuyển giao người phụ trách.');
+            }
             if ($next !== $case->status) {
                 abort_unless(in_array($next, CaseWorkflow::next($case->type, $case->status), true), 422, 'Chuyển trạng thái không hợp lệ.');
                 if ($case->status === 'pending_approval' && $next === 'in_progress') {
@@ -134,13 +183,15 @@ class SupportCaseService
             }
             $before = $case->only(['status', 'assigned_to', 'department', 'priority', 'result', 'due_at']);
             unset($data['version']);
+            $transferReason = $data['transfer_reason'] ?? null;
+            unset($data['transfer_reason']);
             $case->fill($data);
             $case->version++;
             if ($next === 'resolved') {
                 $case->resolved_at = now();
             }
             $case->save();
-            $this->record($case, 'updated', ['before' => $before, 'after' => $case->only(array_keys($before))], $user->id, null, true);
+            $this->record($case, 'updated', ['before' => $before, 'after' => $case->only(array_keys($before)), 'transfer_reason' => $transferReason], $user->id, null, true);
             if ($before['status'] !== $case->status) {
                 $this->record($case, 'status_changed', ['status' => $case->status, 'result' => $case->result], $user->id);
             }
@@ -153,7 +204,22 @@ class SupportCaseService
     {
         $operational = str_starts_with($case->source_key ?? '', 'incident:');
         $internal = $internal || ($operational && $action !== 'refund_execute');
+        $actor = $userId ? User::find($userId) : null;
+        $auditContext = $actor ? app(SupportQaContext::class)->metadata($actor, $data['department'] ?? null) : [];
+        if ($actor && $this->permissions->isSuperAdmin($actor) && in_array($action, ['case_claimed', 'work_claimed'], true)) {
+            $targetDepartment = $action === 'case_claimed' ? 'customer_service' : ($data['department'] ?? null);
+            if ($targetDepartment !== app(SupportWorkAccess::class)->department($actor)) $auditContext['override_reason'] = 'Super Admin nhận trách nhiệm xuyên bộ phận bằng quyền all.';
+        }
+        $auditContext += ['customer_account_id' => $accountId, 'support_case_id' => $case->id, 'work_item_id' => $data['work_id'] ?? null, 'action' => $action, 'occurred_at' => now()->toISOString()];
+        if ($internal && $actor) $data['audit_context'] = $auditContext;
         $case->touch();
+        if ($actor && !empty($data['super_admin_self_approval']) && app(SupportApprovalPolicy::class)->allowsSelfApproval($actor)) {
+            $auditContext['super_admin_self_approval'] = array_intersect_key($data, array_flip(['super_admin_self_approval','approval_scope','authorization_basis','actor_user_id','actor_role','self_approval_reason','independent_decision']));
+        }
+        if ($actor && !empty($data['qa_approval_override']) && app(SupportApprovalQaOverride::class)->available($actor)) {
+            $auditContext['is_qa_simulation'] = true;
+            $auditContext['approval_qa_override'] = array_intersect_key($data, array_flip(['qa_approval_override','qa_override_reason','actor_user_id','actor_role','qa_database','qa_database_port','independent_decision']));
+        }
         $entry = $case->actions()->create(['action' => $action, 'data' => $data, 'user_id' => $userId, 'customer_account_id' => $accountId, 'internal' => $internal]);
         if (Schema::hasTable('case_staff_notifications')) {
             $recipients = [];
@@ -167,7 +233,7 @@ class SupportCaseService
                 DB::table('case_staff_notifications')->insert(['support_case_id' => $case->id, 'case_action_id' => $entry->id, 'user_id' => $recipient, 'created_at' => now(), 'updated_at' => now()]);
             }
         }
-        AuditLog::create(['user_id' => $userId, 'action' => 'support_case.'.$action, 'entity_type' => 'SupportCase', 'entity_id' => $case->id, 'after_data' => ['action_id' => $entry->id], 'created_at' => now()]);
+        AuditLog::create(['user_id' => $userId, 'action' => 'support_case.'.$action, 'entity_type' => 'SupportCase', 'entity_id' => $case->id, 'before_data' => $data['before'] ?? null, 'after_data' => ['action_id' => $entry->id, 'context' => $auditContext, 'after' => $data['after'] ?? null, 'override_reason' => $data['transfer_reason'] ?? $auditContext['override_reason'] ?? null], 'created_at' => now()]);
         if (! $internal && $case->customer_id) {
             CustomerNotification::create([
                 'customer_id' => $case->customer_id, 'order_id' => $case->order_id, 'sent_by' => $userId,
@@ -191,7 +257,8 @@ class SupportCaseService
         DB::transaction(function () use ($case, $user, $version, $result) {
             $case = $this->lockFinancialContext($case);
             abort_unless($case->version === $version && $case->type === 'cancel' && $case->status === 'pending_approval', 409, 'Cần hồ sơ hủy đang chờ phê duyệt và phiên bản mới nhất.');
-            app(CaseHandlingService::class)->assertCompletable($case, 'resolved', $user);
+            app(SupportApproval::class)->sync($case,$user);
+            app(CaseHandlingService::class)->assertCompletable($case, 'resolved', $user,true);
             $order = Order::lockForUpdate()->findOrFail($case->order_id);
             $vouchers = $order->paymentVouchers()->orderBy('id')->lockForUpdate()->get();
             foreach ($vouchers as $voucher) {
@@ -220,6 +287,8 @@ class SupportCaseService
             $snapshot = $order->only(['status', 'deposit_status', 'deposit_paid_amount_vnd', 'deposit_remaining_amount_vnd']);
             $order->update(['status' => 'cancelled', 'deposit_status' => 'cancelled', 'deposit_remaining_amount_vnd' => 0,
                 'deposit_paid_amount_vnd' => (int) round($order->paymentVouchers()->where('voucher_type', 'deposit')->sum('paid_amount'))]);
+            $case->setRelation('order',$order);
+            app(SupportApproval::class)->sync($case,$user);
             $case->update(['status' => 'resolved', 'result' => $result, 'version' => $case->version + 1, 'resolved_at' => now()]);
             $this->record($case, 'deposit_obligations_settled', ['order_id' => $order->id, 'vouchers' => $settled,
                 'before_order' => $snapshot, 'after_order' => $order->only(array_keys($snapshot)),

@@ -28,6 +28,7 @@ vendor/
 
 # Investigation and generated artifacts
 .tmp-*/
+customer-web/.tmp-ai-qa.vite.config.mjs
 /.codex-artifacts/
 /OUTPUT/
 /PowerPoint_BaoVe_DATN_Logistics/
@@ -100,3 +101,33 @@ Thumbs.db
 *.private.key
 id_rsa
 id_ed25519
+
+# Local QA exports, captures, reports and one-off database inspection scripts.
+/VietTrung_Customer_Support_E2E_QA_20261207.zip
+/VietTrung_Customer_Support_E2E_QA_20261207/
+/VietTrung_Customer_Support_E2E_QA_Retest_20261207.zip
+/VietTrung_Customer_Support_E2E_QA_Retest_20261207.zip.sha256
+/VietTrung_SuperAdmin_RealApproval_QA_20261208.zip
+/VietTrung_Support_Approval_Admin_QA_20261208.zip
+/VietTrung_Support_Approval_Workflow_QA_20261208.zip
+/VietTrung_Support_Proposal_Evidence_QA_20261207.zip
+/docs/ADMIN-PERFORMANCE-AUDIT-20261209.md
+/docs/ADMIN-SUPERUSER-REPORT-20261206.txt
+/docs/PURCHASE-INTAKE-REPORT-20261206.txt
+/docs/PURCHASE-INTAKE-SIMPLIFICATION-20261206.txt
+/docs/SUPER-ADMIN-REAL-APPROVAL-ACCEPTANCE-20261208.md
+/docs/SUPPORT-APPROVAL-ADMIN-QA-ACCEPTANCE-20261208.md
+/docs/SUPPORT-APPROVAL-WORKFLOW-ACCEPTANCE-20261208.md
+/docs/SUPPORT-E2E-QA-REPORT-20261207.md
+/docs/SUPPORT-PROPOSAL-EVIDENCE-ACCEPTANCE-20261207.md
+/docs/SUPPORT-UI-ACCEPTANCE-20261205.txt
+/docs/cancellation-new-order-fix/
+/docs/order-cancellation-20261206/
+/docs/order-cancellation-v2/
+/logistics-backend/scripts/customer-cancellation-5173-qa.php
+/logistics-backend/scripts/customer-cancellation-readonly.php
+/logistics-backend/scripts/customer-support-readonly.php
+/logistics-backend/scripts/support-inspection-qa-fixture.php
+/logistics-backend/scripts/support-investigation-readonly.php
+/logistics-backend/scripts/support-modules-readonly.php
+/logistics-backend/scripts/support-wallet-qa-evidence.php

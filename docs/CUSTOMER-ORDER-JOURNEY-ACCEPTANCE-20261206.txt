@@ -1,0 +1,210 @@
+NGHIỆM THU TAB LỊCH SỬ XỬ LÝ ĐƠN MUA HỘ — 06/12/2026
+
+1. PHẠM VI VÀ KẾT QUẢ
+Trang: http://localhost:5173/tai-khoan/don-mua-ho
+Giữ header, mã đơn/copy, badge sàn/trạng thái, thanh tab, footer/đóng và liên kết trang đầy đủ.
+Thay nội dung lịch sử bằng tổng quan, Tiến độ chính, Theo từng kiện và Toàn bộ lịch sử.
+Tổng quan trình bày trạng thái đơn từ backend, số lần mua đã xác nhận, số kiện được liên kết,
+vị trí xác minh riêng theo kiện, mốc chính gần nhất, cập nhật bản ghi và tình trạng nhân viên tiếp nhận.
+Không suy ra toàn bộ đơn đã tới VN từ một kiện; không suy ra mua đủ hàng từ số lần mua.
+Riêng tab lịch sử trên desktop dùng chiều cao min(900px, viewport - 40px), thay cho giới hạn
+630px trước đây để tổng quan không che hết timeline. Chiều rộng modal và các tab khác giữ nguyên.
+Mobile giữ chiều cao modal cũ, timeline một cột, segmented control có thể cuộn ngang.
+
+2. FILE TRONG PHẠM VI TASK
+Frontend:
+- customer-web/src/pages/customer/OrderQuickView.jsx: tích hợp nội dung mới, giữ state khi chuyển tab;
+  bổ sung select và loại phần hidden khỏi focus trap.
+- customer-web/src/pages/customer/OrderQuickView.module.css: nền trắng và chiều cao riêng tab lịch sử.
+- customer-web/src/pages/customer/OrderJourneyHistory.jsx: tổng quan, ba chế độ, chọn kiện,
+  lọc/sắp xếp, chi tiết mốc, loading/error/empty, retry.
+- customer-web/src/pages/customer/OrderJourneyHistory.module.css: CSS chỉ cho lịch sử.
+- customer-web/src/pages/customer/orderJourneyPresentation.js: giờ VN, chuẩn hóa cảnh báo,
+  xác định mốc có căn cứ, nhóm nhiều kiện, giữ lịch sử từng bản ghi.
+- customer-web/src/api/customerPortal.js: chỉ bổ sung getCustomerOrderHistory(id).
+Test/fixture:
+- customer-web/src/pages/customer/orderJourneyPresentation.test.js
+- customer-web/src/pages/customer/OrderJourneyHistory.test.jsx
+- customer-web/src/pages/customer/OrderQuickView.test.jsx
+- customer-web/src/test/fixtures/orderJourney.js
+Backend:
+- logistics-backend/app/Http/Controllers/CustomerPurchaseController.php: mở rộng response endpoint
+  lịch sử hiện có bằng journey, giữ events cũ để tương thích; truy vấn chỉ đọc và scope theo chủ đơn.
+- logistics-backend/app/Services/Customer/CustomerOrderJourney.php: projection có allowlist, không serialize model.
+- logistics-backend/tests/Unit/CustomerOrderJourneyTest.php
+- logistics-backend/tests/Feature/CustomerOrderJourneyEndpointTest.php
+Không thay các tab sản phẩm, vận chuyển, thanh toán, nghiệp vụ nguồn hay schema.
+Các thay đổi khác có sẵn/được thực hiện đồng thời trong workspace được giữ nguyên.
+Không commit hoặc push.
+
+3. API
+Tái sử dụng GET /customer-portal/orders/{order}/history.
+Response thêm journey.version=1, order_id, generated_at, order_status, staff_status, packages, events, limitations.
+Không thêm endpoint ghi. Header Cache-Control: private, no-store.
+Chỉ tải khi người dùng vào lịch sử; giữ Promise đang tải qua StrictMode và giữ kết quả trong phiên modal.
+Đổi chế độ, chọn kiện, lọc/sắp xếp và quay lại tab không phát sinh request mới khi đã tải hợp lệ.
+Đóng modal/đổi đơn tạo phiên dữ liệu mới; lỗi có nút tải lại, không dùng cache chung giữa tài khoản.
+
+4. NGUỒN DỮ LIỆU VÀ Ý NGHĨA THỜI GIAN
+- orders: submitted_at nếu có, nếu không dùng created_at cho gửi yêu cầu; updated_at chỉ là snapshot cập nhật.
+- order_purchase_assignments: accepted_at xác nhận nhân viên tiếp nhận; bản ghi chưa accepted chỉ xác nhận
+  đã phân công/chờ tiếp nhận. Chỉ dùng khi bảng đã tồn tại, không tự chạy migration.
+- audit_logs: chỉ các action công khai được chọn rõ: purchase_checkout_updated,
+  request_pickup_warehouse_confirmation, customer_self_cancel; created_at là lúc ghi nhận thao tác.
+  Không xuất before_data/after_data, lý do nội bộ, IP hay user agent.
+- taobao_purchase_orders + items + taobao_purchase_order_trackings: chỉ status confirmed;
+  purchased_at là thời điểm mua, created_at/updated_at là thời điểm bản ghi; shop và mã đơn mua được giữ riêng.
+- payment_vouchers: created_at tạo phiếu; updated_at là snapshot trạng thái hiện tại.
+- payment_transactions: chỉ confirmed, received_at là thời điểm khoản thu; không xuất thông tin ngân hàng,
+  verification_details, ảnh chứng từ hay ghi chú.
+- invoices: created_at tạo chứng từ; issued_at phát hành chứng từ. Không coi issued là đã thu tiền.
+- order_trackings: created_at ghi nhận mã, dispatched_at là mốc shop phát hàng;
+  updated_at là snapshot hiện tại. received không xác nhận đơn vị/điểm nhận.
+- cn_packages: created_at tạo hồ sơ; received_at là trường nhận trên hồ sơ; updated_at là snapshot.
+  Nếu status matched, chỉ tạo mốc đối khớp tại thời điểm cập nhật bản ghi, không khẳng định nhận kho.
+  received_at gốc vẫn được giữ trong chi tiết mốc matched để đối chiếu.
+- cn_batch_packages -> cn_batches: tạo liên kết vào lô; departed_at xác nhận lô xuất kho TQ;
+  arrived_at xác nhận lô tới VN, không tự coi là kiện đã nhập kho VN. Không biến ETA thành sự kiện thực tế.
+- vn_packages: scanned_at/received_at là các mốc riêng, ID kiện VN giữ riêng với ID kiện TQ.
+  delivery_status=delivered chỉ là snapshot nếu không có thời điểm giao thực tế.
+- delivery_requests -> shipments -> shipment_tracking_events: occurred_at là mốc giao nội địa;
+  created_at là thời điểm ghi nhận/import; event_key dùng kiểm tra gửi lại theo từng shipment.
+  Không gán mốc phiếu giao sang từng kiện khi không có FK/mapping đủ tin cậy.
+  Các sự kiện simulated/demo/staging bị loại khỏi lịch sử vận chuyển thực tế.
+- case_actions -> support_cases: chỉ refund_execute đã public (internal=false), đúng order/customer,
+  không thuộc source_key incident:*. Chỉ xuất mốc thực hiện hoàn, không xuất payload điều tra/tài chính.
+
+5. ENUM TIẾNG VIỆT THEO THỰC THỂ
+- payment_vouchers.waiting_payment: phiếu chờ thanh toán; partial_paid: trả một phần;
+  paid: phiếu đã thanh toán; cancelled: phiếu đã hủy; các trạng thái này không áp sang đơn/kiện.
+- invoices.issued_at: đã phát hành chứng từ; không suy ra payment_received.
+- payment_transactions.confirmed: khoản thanh toán đã ghi nhận, không suy ra tất toán cả đơn.
+- cn_packages.matched: đã đối khớp, chưa khẳng định nhận kho.
+- order_trackings.received: có cập nhật tiếp nhận, chưa xác định điểm nhận.
+- shipment_tracking_events: diễn giải carrier_status/internal_status trong ngữ cảnh giao nội địa;
+  delivered/returned/delivering có nhãn riêng, trạng thái chưa biết dùng nhãn trung tính.
+- Enum đơn dùng orderStatusMap; enum chưa biết không in raw value ra giao diện.
+
+6. QUAN HỆ, NHÓM VÀ CHỐNG TRÙNG
+Chỉ join Order -> purchase -> pivot tracking -> order_tracking_id -> CN package -> batch link -> VN package.
+Không join theo tên gần giống hay trùng chuỗi mã vận đơn. Một tracking có thể có nhiều kiện.
+Truy vấn kiện tái sử dụng CustomerLogisticsService.ownedPackagesQuery, loại quan hệ mâu thuẫn chủ sở hữu.
+Tiến độ chính chỉ nhóm các mốc kho/lô cùng ý nghĩa, cùng ngày VN, cùng lô nếu có,
+cùng tính chất snapshot và cùng trạng thái cảnh báo, trên các kiện khác nhau.
+Không gộp các lần cập nhật riêng của cùng một kiện hoặc hai lần mua ở hai shop khác nhau.
+Mở rộng nhóm giữ nguyên từng mã bản ghi, kiện, thời điểm và tham chiếu nguồn.
+Toàn bộ lịch sử không bỏ bản ghi khác ID chỉ vì cùng tiêu đề.
+ID nguồn lặp chính xác chỉ hiển thị một lần. Cùng event_key trong cùng shipment được đánh dấu replay;
+giữ các ID replay trong lịch sử đầy đủ nhưng không nhân đôi mốc chính. Không trả event_key gốc ra UI.
+Không xóa hay tạo sự kiện tổng hợp trong database.
+
+7. THỜI GIAN
+Tiến độ chính và từng kiện: sớm -> muộn. Toàn bộ: mặc định mới nhất -> cũ nhất, có thể đổi.
+Nhóm ngày và hiển thị dd/MM/yyyy · HH:mm theo Asia/Ho_Chi_Minh, độc lập timezone trình duyệt.
+Các mốc thiếu thời gian được đưa cuối trong cả hai chiều sắp xếp.
+Mốc trước ngày tạo đơn/ở tương lai được ghi rõ “Mốc cần đối chiếu”, giữ ngày giờ gốc,
+không được dùng xác nhận vị trí hoặc làm mốc xác minh gần nhất.
+Phân biệt thời điểm nghiệp vụ với created_at/updated_at; không đổi giờ để timeline đẹp hơn.
+Ảnh chụp trạng thái hiện tại không được coi là lịch sử chuyển trạng thái.
+
+8. KIỂM TRA DỮ LIỆU HIỆN CÓ — CHỈ ĐỌC
+Script .codex-artifacts/order-journey-20261206/audit-readonly.php thực hiện trong transaction READ ONLY và rollback.
+Đã xác định đúng đơn #3307, mã REQ-B20FACD9ACC4A90644C0:
+- Order tạo: 2026-12-01 13:39 UTC -> 01/12/2026 · 20:39 VN.
+- Tracking #47: dispatched_at 01/12/2026 00:00 UTC -> 07:00 VN, trước khi tạo đơn;
+  bản ghi tạo 13:50:36 UTC -> 20:50:36 VN.
+- Tracking #48: dispatched_at 14/12/2026 00:00 UTC -> 07:00 VN, ở tương lai;
+  bản ghi cũng tạo 01/12 lúc 13:50:36 UTC.
+- Kiện #2291 -> tracking #48 / MVB2; received_at 20:52:14 VN, bản ghi tạo 20:53:07,
+  updated_at 20:53:44, status matched.
+- Kiện #2292 -> tracking #47 / MVB1; received_at 20:58:13 VN, bản ghi tạo 20:58:44,
+  updated_at 20:59:07, status matched.
+Các FK đối chiếu được; không có bằng chứng trong lần đọc này để kết luận đã ghép nhầm tracking.
+Không tự coi các mốc trên là dữ liệu test hay sửa ngày tương lai. Cần người sở hữu nghiệp vụ xác minh dữ liệu nhập.
+Đếm toàn cục tại lần audit: 1 tracking có dispatched_at tương lai; 17 tracking có mốc phát trước ngày tạo đơn;
+34 hồ sơ kiện matched có received_at. Đây là điểm cần đối chiếu, không mặc định tất cả là dữ liệu lỗi.
+App timezone=UTC; MySQL session timezone=SYSTEM, system timezone=SE Asia Standard Time.
+Datetime nguồn không có offset; producer đang nhận chuỗi ngày giờ tùy chọn và Carbon parse,
+nên audit cấu hình không đủ chứng minh mọi dữ liệu lịch sử đã được nhập đúng múi giờ.
+Giữ cách đọc UTC của Laravel hiện có, format sang giờ VN tại UI; không tự bù/trừ lại timestamp.
+Response read model thật của đơn #3307: 19 sự kiện, 2 kiện. Không sửa trạng thái hay dữ liệu nguồn.
+
+9. KIỂM THỬ
+Frontend: 4 file, 79 test PASS.
+- orderJourneyPresentation.test.js
+- OrderJourneyHistory.test.jsx
+- OrderQuickView.test.jsx
+- RealPurchasePages.test.jsx
+Backend: 2 file, 15 test / 64 assertion PASS.
+- CustomerOrderJourneyTest.php: in-memory, không kết nối DB.
+- CustomerOrderJourneyEndpointTest.php: HTTP integration trên DB QA allowlist
+  logistics_system_test / 127.0.0.1:3311, DatabaseTransactions rollback; không dùng DB thật để tạo fixture.
+ESLint các file JS/JSX liên quan: PASS. PHP syntax: PASS.
+Frontend production build: PASS; còn cảnh báo bundle >500kB và thống kê timing của Vite.
+git diff --check trên file liên quan: PASS (cảnh báo chuyển CRLF/LF của Git không phải lỗi whitespace).
+
+Đối chiếu 26 tình huống yêu cầu:
+01 Đơn mới: test mốc created, không tự tạo tiếp nhận.
+02 Phát hành/chờ thanh toán: test invoice/voucher không tự xác nhận thu tiền.
+03 Thanh toán thành công: test chỉ transaction confirmed.
+04 Một kiện: test riêng parcel, không đoán quan hệ bằng tên.
+05 Nhiều kiện: fixture và backend nhiều package.
+06 Hai kiện cùng sự kiện khác giờ: nhóm giữ đủ hai timestamp/ID.
+07 Một kiện cập nhật nhiều lần: không gộp các lần riêng.
+08 Nhiều shop: giữ riêng purchase/ref shop.
+09 Mua nhiều lần: số lần xác nhận mua, không khẳng định mua đủ mọi sản phẩm.
+10 Kiện ở các chặng khác nhau: status từng kiện và tổng hợp vị trí riêng.
+11 Quốc tế: cần batch.departed_at; không dùng ETA.
+12 Về VN một phần: một kiện VN, một kiện đã xuất TQ trong fixture.
+13 Nhiều đợt giao: giữ từng shipment/event; không gán bừa sang kiện.
+14 Hủy/hoàn/trả: trạng thái đơn, audit self-cancel, refund_execute public, carrier returned;
+   giữ private refund/incident khỏi response.
+15 Đến sai thứ tự: sort theo occurred_at.
+16 Thiếu timestamp: cảnh báo, xếp cuối, không xác minh.
+17 Timestamp tương lai: cảnh báo, không tính mốc hoàn tất/vị trí.
+18 Import muộn: giữ thời điểm nghiệp vụ khác thời điểm ghi nhận.
+19 Enum chưa dịch: nhãn trung tính, không in enum kỹ thuật.
+20 Không có lịch sử: empty state.
+21 Không có quyền: frontend 403; endpoint foreign order 404/guest 401;
+   loại cả kiện có FK mâu thuẫn sở hữu.
+22 Trùng nội dung khác kiện: giữ đủ record, chỉ nhóm tầng hiển thị.
+23 Lặp event_key: giữ ID đối chiếu, không nhân đôi mốc chính.
+24 Chuyển tab/mở rộng: test state/cache, filter, sort, details, StrictMode.
+25 Mobile: browser tại 390px và 430px; không mất nút đóng.
+26 Ghi chú nội bộ: allowlist projection + endpoint scope, không serialize model/payload.
+
+10. QA TRÌNH DUYỆT VÀ ẢNH
+Customer Web chạy trên localhost:5173, Chromium, source thật.
+Fixture browser: 6 viewport PASS: 1920×1080, 1440×900, 1366×768, 1024×768, 430×932, 390×844.
+Mỗi viewport kiểm tra 3 chế độ, chọn kiện, filter, sort, details, quay lại tab,
+1 request history/phiên modal, focus trong modal, Escape đóng, không tràn panel, nút đóng nằm trong viewport.
+Không có pageerror, không có request ghi dữ liệu. Test với timezone America/Los_Angeles vẫn hiển thị lịch sử UTC+7.
+Chụp bổ sung trên response lịch sử thật của #3307 do controller trả về trong transaction READ ONLY.
+Để tránh dùng phiên tài khoản thật, browser vẫn mock session/danh sách/API và trả snapshot public đã đọc;
+đây không phải ảnh của một phiên đăng nhập HTTP thật. Endpoint HTTP/auth/scope được kiểm tra riêng trên QA.
+Ảnh trước dùng đúng OrderQuickView tại HEAD, cùng snapshot đơn và viewport với ảnh sau.
+Nguồn modal trước được giữ trong artifact before-modal-source.jsx; file tạm dùng để render đã xóa khỏi src.
+
+Thư mục ảnh/log: .codex-artifacts/order-journey-20261206/
+- real-before.png: trước sửa, đơn #3307.
+- real-main-1440.png: sau sửa, tổng quan và Tiến độ chính.
+- real-timeline-1440.png: các mốc khi cuộn trong timeline.
+- real-parcel-1440.png: Theo từng kiện, #2291 và MVB2 được đối chiếu đúng.
+- real-all-1440.png: Toàn bộ lịch sử, mốc tương lai hiển thị rõ cảnh báo.
+- real-main-390.png, real-timeline-390.png, real-parcel-390.png, real-all-390.png: mobile.
+- main-WIDTH.png / parcel-WIDTH.png / all-WIDTH.png / all-payment-WIDTH.png: bộ sáu viewport fixture.
+- browser-results.json, real-browser-results.json: kết quả browser.
+- source-audit.json: kết quả chỉ đọc; real-order-history.json: response public thật.
+- build.log: build production.
+
+11. GIỚI HẠN NGUỒN
+Không dựng đủ 10 giai đoạn giả khi nguồn thiếu chứng cứ.
+Lịch sử chuyển trạng thái cũ của orders/trackings/packages không có event log đầy đủ;
+snapshot hiện tại được ghi rõ, không dựng lại các trạng thái quá khứ.
+Nguồn phân công chỉ cho biết lần tiếp nhận trong bản ghi hiện tại, không tự dựng toàn bộ lịch sử chuyển nhân viên.
+Mua hàng chỉ xuất các lần đã confirmed; không phỏng đoán hoàn/trả tại shop chưa có nguồn public.
+Refund nội bộ/incident, ghi chú điều tra và sự kiện đối tác chưa có policy public không được công khai.
+Giao nội địa theo phiếu giao/shipments chưa có mapping từng kiện thì giữ cấp phiếu giao.
+Các quan hệ giao qua module khác nhưng không có FK tới delivery_request của đơn chưa được tự ghép.
+Không chuyển toàn bộ đơn sang một trạng thái vị trí duy nhất.
+Không sửa database/schema, workflow mua hàng/kho/thanh toán/vận chuyển hay dữ liệu ngày giờ nguồn.

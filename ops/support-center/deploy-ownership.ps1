@@ -1,0 +1,19 @@
+param([switch] $Apply)
+$ErrorActionPreference='Stop'
+$op=Get-Content -LiteralPath 'C:\ProgramData\VietTrungOrder\MySQL\8.4\secrets\operator-credentials.dpapi.json' -Raw | ConvertFrom-Json
+$secret=ConvertTo-SecureString $op.migration_password_dpapi
+$ptr=[Runtime.InteropServices.Marshal]::SecureStringToBSTR($secret)
+try {
+    $env:SUPPORT_DEPLOY_USER=$op.migration_user
+    $env:SUPPORT_DEPLOY_PASSWORD=[Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr)
+    Push-Location (Join-Path $PSScriptRoot '..\..\logistics-backend')
+    try {
+        $taskArgs = @('scripts/support-ownership-deploy.php')
+        if($Apply){ $taskArgs += '--apply' }
+        & php @taskArgs
+        if($LASTEXITCODE){ throw 'Ownership deployment verification failed' }
+    } finally { Pop-Location }
+} finally {
+    [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr)
+    Remove-Item Env:SUPPORT_DEPLOY_USER,Env:SUPPORT_DEPLOY_PASSWORD -ErrorAction SilentlyContinue
+}

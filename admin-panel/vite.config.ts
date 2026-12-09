@@ -23,6 +23,13 @@ const getPackageName = (id: string) => {
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
+  // Refine and lazy-loaded pages must share the same React Query context.
+  resolve: {
+    dedupe: ['react', 'react-dom', '@tanstack/react-query', '@tanstack/query-core'],
+  },
+  optimizeDeps: {
+    include: ['@tanstack/react-query'],
+  },
   server: ADMIN_PANEL_DEV_SERVER,
   preview: ADMIN_PANEL_DEV_SERVER,
   build: {

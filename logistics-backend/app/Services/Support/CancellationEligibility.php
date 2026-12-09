@@ -70,7 +70,7 @@ class CancellationEligibility
                         || $source->order_id !== $order->id || ! $basis || $basis->support_case_id !== $source->id
                         || ! $validReceipt
                         || ! $refund->reviewed_by || ! $refund->approved_by || ! $refund->executed_by || ! $refund->reconciled_by
-                        || $refund->proposed_by === $refund->approved_by || $refund->approved_by === $refund->executed_by
+                        || ($refund->proposed_by === $refund->approved_by && (!$source || !app(SupportApprovalPolicy::class)->recordedRefundApproval($source,$refund))) || $refund->approved_by === $refund->executed_by
                         || $refund->executed_by === $refund->reconciled_by || ! $refund->executed_at || ! $refund->payment_reference
                         || $refund->amount_vnd <= 0 || $refund->deduction_vnd < 0
                         || $refund->reviewed_eligible_vnd === null || $refund->reviewed_eligible_vnd < $refunds->sum('amount_vnd')

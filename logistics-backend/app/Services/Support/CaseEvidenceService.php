@@ -14,6 +14,35 @@ use Illuminate\Support\Str;
 
 class CaseEvidenceService
 {
+    public function present(SupportCase $case, $files, bool $customer = false): array
+    {
+        $bindings = $case->actions()->where('action', 'work_evidence_selected')->get();
+        $uses = $case->actions()->whereIn('action', ['resolution_propose', 'resolution_approve'])->get();
+        $linked = $case->actions()->where('action', 'case_evidence_linked')->get();
+        return collect($files)->map(function ($file) use ($case, $customer, $bindings, $uses, $linked) {
+            $origin = $file;
+            if ($event = $linked->first(fn ($a) => ($a->data['attachment_id'] ?? null) === $file->id)) {
+                $origin = CaseAttachment::where('support_case_id', $event->data['source_case_id'])->find($event->data['source_attachment_id']) ?? $file;
+            }
+            $data = $file->only(['id', 'name', 'mime', 'size', 'internal', 'created_at']);
+            $data['uploaded_by'] = $origin->customer_account_id ? 'Khách hàng' : ($customer ? 'Nhân viên hỗ trợ' : (User::find($origin->user_id)?->name ?? ($origin->user_id ? 'Nhân viên #'.$origin->user_id : 'Chưa ghi nhận')));
+            $data['created_at'] = $origin->created_at;
+            if (! $customer) {
+                $data['work_ids'] = $bindings->filter(fn ($a) => ($a->data['attachment_id'] ?? null) === $file->id)->pluck('data.work_id')->merge($case->workItems()->where('evidence_attachment_id', $file->id)->pluck('id'))->unique()->values()->all();
+                $data['used_by'] = $uses->filter(fn ($a) => ($a->data['action_evidence_attachment_id'] ?? null) === $file->id)->map(fn ($a) => 'Phương án #'.($a->data['resolution_id'] ?? '—').' · '.$a->created_at->toDateTimeString())->values()->all();
+                $data['origin_attachment_id'] = $origin->id;
+            }
+            return $data;
+        })->values()->all();
+    }
+
+    public function workFiles(\App\Models\CaseWorkItem $work)
+    {
+        $case = $work->supportCase;
+        $ids = $case->actions()->where('action', 'work_evidence_selected')->where('data->work_id', $work->id)->pluck('data')->map(fn ($d) => $d['attachment_id'] ?? null)->push($work->evidence_attachment_id)->filter()->unique();
+        return $case->attachments()->whereIn('id', $ids)->get();
+    }
+
     public function financialIds(SupportCase $case): array
     {
         $ids = $case->refunds()->get(['basis_attachment_id', 'receipt_attachment_id'])->flatMap(fn ($r) => [$r->basis_attachment_id, $r->receipt_attachment_id]);
@@ -22,6 +51,7 @@ class CaseEvidenceService
             $ids = $ids->concat($action->data['attachment_ids'] ?? []);
         }
 
+        foreach ($case->actions()->where('action', 'case_evidence_linked')->where('data->category', 'payment')->get() as $action) $ids = $ids->push($action->data['attachment_id']);
         return $ids->filter()->unique()->values()->all();
     }
 
@@ -31,12 +61,13 @@ class CaseEvidenceService
         app(SupportCaseService::class)->authorize($actor, $case);
         $related = SupportCase::findOrFail($relatedId);
         app(SupportCaseService::class)->authorize($actor, $related, 'read');
-        if (in_array($attachmentId, $this->financialIds($related))) {
+        $financial = in_array($attachmentId, $this->financialIds($related));
+        if ($financial) {
             app(PermissionService::class)->authorize($actor, 'support_cases.refund.read');
         }
         abort_unless(in_array($relatedId, app(CaseModuleService::class)->linkedIds($case)), 404);
 
-        return DB::transaction(function () use ($case, $related, $attachmentId, $actor) {
+        return DB::transaction(function () use ($case, $related, $attachmentId, $actor, $financial) {
             $case = SupportCase::lockForUpdate()->findOrFail($case->id);
             abort_if(in_array($case->status, CaseWorkflow::TERMINAL, true), 422, 'Hồ sơ đã kết thúc.');
             $source = $related->attachments()->findOrFail($attachmentId);
@@ -49,7 +80,7 @@ class CaseEvidenceService
             // reduction in visibility; each case keeps its own access/audit record.
             $attachment = $case->attachments()->create($source->only(['path', 'name', 'mime', 'size']) + ['internal' => true, 'user_id' => $actor->id]);
             $case->increment('version');
-            app(SupportCaseService::class)->record($case, 'case_evidence_linked', ['source_case_id' => $related->id, 'source_attachment_id' => $source->id, 'attachment_id' => $attachment->id, 'category' => 'document'], $actor->id, null, true);
+            app(SupportCaseService::class)->record($case, 'case_evidence_linked', ['source_case_id' => $related->id, 'source_attachment_id' => $source->id, 'attachment_id' => $attachment->id, 'category' => $financial ? 'payment' : 'document'], $actor->id, null, true);
 
             return $attachment;
         });

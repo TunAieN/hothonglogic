@@ -2,13 +2,13 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import MultiplatformOrdersPage, { OrderQuickView } from './MultiplatformOrdersPage.jsx';
-import { getCustomerOrder, getCustomerOrders, getCustomerOrderShipments } from '../../api/customerPortal.js';
-vi.mock('../../api/customerPortal.js', () => ({ getCustomerOrder: vi.fn(), getCustomerOrders: vi.fn(), getCustomerOrderShipments: vi.fn() }));
+import { getCustomerOrder, getCustomerOrders, getCustomerOrderShipments, getCustomerOrderHistory, getSelfCancellation, selfCancelOrder } from '../../api/customerPortal.js';
+vi.mock('../../api/customerPortal.js', () => ({ getCustomerOrder: vi.fn(), getCustomerOrders: vi.fn(), getCustomerOrderShipments: vi.fn(), getCustomerOrderHistory: vi.fn(), getSelfCancellation: vi.fn(), selfCancelOrder: vi.fn() }));
 const routes = { createOrder: '/tai-khoan/tao-don', orderDetail: '/tai-khoan/don-mua-ho/chi-tiet', tracking: '/tai-khoan/tra-cuu' };
 const line = (id, url, variant) => ({ id, product_link: url, product_name: 'Túi đã đặt', product_image: 'https://img.test/product.jpg', source_sku_id: `sku-${id}`, variant_label: variant, quantity: 2, price_cny: '30.99', reference_subtotal_cny: '61.98', reference_price_known: true, shop_name: 'Nhà bán đã lưu' });
-const order = { id: 91, order_code: 'REQ-QA-91', status: 'purchasing', creation_source: 'customer_portal', created_at: '2026-12-01T10:00:00Z', updated_at: '2026-12-03T10:00:00Z', product_total_cny: '123.96', product_total_vnd: 0, exchange_rate: null, item_count: 2, quantity: 4, items: [line(1, 'https://detail.1688.com/offer/1047564809125.html?eSkuId=1', 'Đỏ / L'), line(2, 'https://detail.1688.com/offer/1047564809125.html?eSkuId=2', 'Đen / M')], history: [{ type: 'created', occurred_at: '2026-12-01T10:00:00Z', status: 'pending' }], payment: null };
+const order = { self_cancellation: { can_self_cancel: false, can_request: true }, id: 91, order_code: 'REQ-QA-91', status: 'purchasing', creation_source: 'customer_portal', created_at: '2026-12-01T10:00:00Z', updated_at: '2026-12-03T10:00:00Z', product_total_cny: '123.96', product_total_vnd: 0, exchange_rate: null, item_count: 2, quantity: 4, items: [line(1, 'https://detail.1688.com/offer/1047564809125.html?eSkuId=1', 'Đỏ / L'), line(2, 'https://detail.1688.com/offer/1047564809125.html?eSkuId=2', 'Đen / M')], history: [{ type: 'created', occurred_at: '2026-12-01T10:00:00Z', status: 'pending' }], payment: null };
 const result = { orders: [order], pagination: { total: 21, last_page: 3 }, statistics: { total: 21, by_status: { pending: 8, purchasing: 2, shipped: 11 } }, platform_counts: { '1688': 12, taobao: 4, tmall: 6, mixed: 1 } };
-beforeEach(() => { vi.resetAllMocks(); getCustomerOrders.mockResolvedValue(result); getCustomerOrder.mockResolvedValue({ order }); getCustomerOrderShipments.mockResolvedValue({ results: [] }); });
+beforeEach(() => { vi.resetAllMocks(); getCustomerOrders.mockResolvedValue(result); getCustomerOrderHistory.mockResolvedValue({ order_id: 91, journey: { version: 1, order_id: 91, order_status: order.status, packages: [], events: [{ id: "orders:91:created", type: "created", category: "order", title: "Đã gửi yêu cầu", important: true, verified: true, occurred_at: order.created_at, flags: [], package_ids: [] }] } }); getSelfCancellation.mockResolvedValue({ can_self_cancel: false, can_request: true }); getCustomerOrder.mockResolvedValue({ order }); getCustomerOrderShipments.mockResolvedValue({ results: [] }); });
 it('combines platform, search, status, date and pagination at the server endpoint', async () => {
   const user = userEvent.setup(); render(<MultiplatformOrdersPage routes={routes} />);
   await screen.findByRole('button', { name: /Đa sàn/ });
@@ -59,7 +59,7 @@ it('keeps Tmall compact, uses only recorded history and fetches shipments only o
   expect(screen.getByText('Chưa có yêu cầu thanh toán.')).toBeInTheDocument();
   expect(screen.queryByText('Đã thanh toán cọc')).not.toBeInTheDocument();
   await user.click(screen.getByRole('tab', { name: 'Lịch sử xử lý' }));
-  expect(within(screen.getByRole('tabpanel')).getByText('Đã gửi yêu cầu')).toBeInTheDocument();
+  expect(within(screen.getByRole('tabpanel')).getAllByText('Đã gửi yêu cầu').length).toBeGreaterThan(0);
 });
 it('contains keyboard focus and restores body scrolling on close', async () => {
   const onClose = vi.fn(); const user = userEvent.setup(); const { unmount } = render(<OrderQuickView id={91} routes={routes} onClose={onClose} />);
@@ -111,4 +111,50 @@ it('retains applied filters and pagination when opening and closing a specific o
   expect(screen.getByRole('button', { name: /1688 12/ })).toHaveAttribute('aria-pressed', 'true');
   expect(screen.getByRole('button', { name: 'Trang 2' })).toHaveAttribute('aria-current', 'page');
   expect(getCustomerOrders).toHaveBeenCalledTimes(calls);
+});
+
+it('uses backend eligibility and updates the row before a failed list refresh', async () => {
+  getCustomerOrders.mockResolvedValue({ ...result, orders: [{ ...order, self_cancellation: { can_self_cancel: true, can_request: true } }] });
+  getSelfCancellation.mockResolvedValue({ can_self_cancel: true, can_request: true, order, confirmed_vnd: 0 });
+  selfCancelOrder.mockResolvedValue({ cancelled: true, order: { id: order.id, status: 'cancelled' } });
+  const user = userEvent.setup(); render(<MultiplatformOrdersPage routes={routes} />);
+  const buttons = await screen.findAllByRole('button', { name: `Hủy đơn ${order.order_code}` });
+  await user.click(buttons[0]);
+  expect(selfCancelOrder).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('radio', { name: 'Không còn nhu cầu mua hàng' }));
+  // Refresh may fail; the confirmed local status must still be visible.
+  getCustomerOrders.mockRejectedValue(new Error('Refresh unavailable'));
+  await user.click(screen.getByRole('button', { name: 'Xác nhận hủy' }));
+  expect(await screen.findByText(/Đã hủy đơn hàng thành công/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: `Hủy đơn ${order.order_code}` })).toBeNull();
+  expect(screen.getAllByRole('button', { name: `Chi tiết ${order.order_code}` })).toHaveLength(2);
+});
+it('never presents a cancellation action for a terminal order', async () => {
+  getCustomerOrders.mockResolvedValue({ ...result, orders: [{ ...order, status: 'cancelled', self_cancellation: { can_self_cancel: false, can_request: false } }] });
+  render(<MultiplatformOrdersPage routes={routes} />);
+  await screen.findAllByRole('button', { name: `Chi tiết ${order.order_code}` });
+  expect(getSelfCancellation).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: /Hủy đơn|Yêu cầu hủy/ })).toBeNull();
+});
+
+it('uses batched list eligibility without one request per row and checks only the clicked order', async () => {
+  let resolve; getSelfCancellation.mockReturnValue(new Promise(done => { resolve = done; }));
+  render(<MultiplatformOrdersPage routes={routes} />);
+  const buttons = await screen.findAllByRole('button', { name: `Yêu cầu hủy ${order.order_code}` });
+  expect(getSelfCancellation).not.toHaveBeenCalled();
+  fireEvent.click(buttons[0]); fireEvent.click(buttons[0]);
+  expect(getSelfCancellation).toHaveBeenCalledTimes(1);
+  expect(screen.getAllByRole('button', { name: `Yêu cầu hủy ${order.order_code}` })[0]).toBeDisabled();
+  resolve({ can_self_cancel: true, can_request: true, order });
+  await screen.findByRole('dialog');
+});
+
+it('does not interpret incomplete eligibility as a support decision', async () => {
+  getCustomerOrders.mockResolvedValue({ ...result, orders: [{ ...order, self_cancellation: { can_request: true } }] });
+  getSelfCancellation.mockResolvedValue({ can_request: true });
+  render(<MultiplatformOrdersPage routes={routes} />);
+  const buttons = await screen.findAllByRole('button', { name: `Kiểm tra điều kiện ${order.order_code}` });
+  expect(screen.queryByRole('button', { name: `Yêu cầu hủy ${order.order_code}` })).toBeNull();
+  fireEvent.click(buttons[0]); await screen.findByText('Chưa kiểm tra được điều kiện hủy. Vui lòng thử lại.');
+  expect(screen.queryByRole('dialog')).toBeNull();
 });

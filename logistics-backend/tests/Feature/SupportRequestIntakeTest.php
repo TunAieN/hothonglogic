@@ -81,7 +81,13 @@ class SupportRequestIntakeTest extends TestCase
     {
         $finance = DB::table('payment_transactions')->count();
         $this->order->update(['status' => $status]);
-        $id = $this->postJson('/customer-portal/support-cases', $this->payload())->assertCreated()->assertJsonPath('status', 'open')->json('id');
+        if (in_array($status, ['delivered', 'completed', 'cancelled'], true)) {
+            $this->postJson('/customer-portal/support-cases', $this->payload())->assertUnprocessable();
+            // After-sales support remains available, without an invalid cancel action.
+            $id = $this->postJson('/customer-portal/support-cases', $this->payload(['type' => 'support', 'category' => 'consultation']))->assertCreated()->json('id');
+        } else {
+            $id = $this->postJson('/customer-portal/support-cases', $this->payload())->assertCreated()->assertJsonPath('status', 'open')->json('id');
+        }
         $this->getJson('/customer-portal/support-cases/'.$id)->assertOk()->assertJsonPath('case.order_snapshot.status', $status)->assertJsonPath('case.order.status', $status);
         $this->assertSame($status, $this->order->fresh()->status);
         $this->assertSame($finance, DB::table('payment_transactions')->count());
@@ -176,7 +182,7 @@ class SupportRequestIntakeTest extends TestCase
             $this->getJson('/customer-portal/support-cases')->assertOk();
         }
         for ($i = 0; $i < 10; $i++) {
-            $this->postJson('/customer-portal/support-cases', $this->payload())->assertCreated();
+            $this->postJson('/customer-portal/support-cases', $this->payload(['type' => 'support', 'category' => 'consultation']))->assertCreated();
         }
         $this->postJson('/customer-portal/support-cases', $this->payload())->assertStatus(429);
         $this->assertSame($before + 10, SupportCase::count());

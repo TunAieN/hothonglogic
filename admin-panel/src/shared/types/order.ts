@@ -321,6 +321,10 @@ export interface OrderSummary {
   order_code: string;
   customer_id?: string;
   customer: Pick<Customer, "id" | "name" | "email" | "phone" | "address" | "avatar" | "vip_group" | "vipTier">;
+  purchaseAssignment?: {owner_id:string;assigned_by:string;assigned_at:string;accepted_at?:string|null;started_at?:string|null;version:number;owner?:Pick<User,"id"|"name">|null}|null;
+  approved_by?: string|null;
+  approved_at?: string|null;
+  approver?: Pick<User,"id"|"name">|null;
   creator?: Pick<User, "id" | "name"> | null;
   accountManager?: Pick<User, "id" | "name"> | null;
   creation_source?: "legacy" | "admin_portal" | "customer_portal" | string;

@@ -245,7 +245,8 @@ class SupportCenterTest extends TestCase
     {
         $case = $this->createCase(['type' => 'refund']);
         $transaction = $this->transaction();
-        $proposer = $this->staff();
+        $proposer = $this->staff(['support_cases.read','support_cases.refund.read','support_cases.refund.propose','support_cases.refund.review','support_cases.refund.approve']);
+        $proposer->update(['department' => 'accounting']);
         $approver = $this->staff();
         $accountant = $this->staff();
         $id = $this->proposal($case, $transaction, $proposer);

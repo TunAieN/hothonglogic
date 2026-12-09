@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Models\VnBatchReceipt;
 use App\Models\VnPackage;
 use App\Services\Auth\PermissionService;
+use App\Services\Orders\PurchaseOwnershipService;
 use App\Services\Payments\CustomerLedgerService;
 use App\Services\Support\CancellationEligibility;
 use App\Services\Support\CaseCustomerProgress;
@@ -30,6 +31,7 @@ use App\Services\Support\SupportCatalog;
 use App\Services\Support\SupportPublicPlan;
 use App\Services\Support\SupportRequestContext;
 use App\Services\Support\SupportWorkAccess;
+use App\Services\Support\SupportWorkHandoff;
 use App\Services\Support\WarehouseCaseService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
@@ -72,8 +74,16 @@ class SupportCaseController extends Controller
 
     public function index(Request $r)
     {
-        $data = $r->validate(['type' => ['nullable', Rule::in([...CaseWorkflow::TYPES, 'warehouse'])], 'status' => ['nullable', Rule::in(array_keys(CaseWorkflow::TRANSITIONS))], 'statuses' => 'nullable|array|min:1|max:9', 'statuses.*' => [Rule::in(array_keys(CaseWorkflow::TRANSITIONS))], 'q' => 'nullable|string|max:100', 'department' => 'nullable|string|max:40', 'category' => 'nullable|string|max:80', 'assigned_to' => 'nullable|integer|min:1', 'priority' => 'nullable|in:low,normal,high,urgent', 'page' => 'nullable|integer|min:1']);
+        $data = $r->validate(['case_scope' => 'nullable|in:all,mine,unassigned,resolved', 'type' => ['nullable', Rule::in([...CaseWorkflow::TYPES, 'warehouse'])], 'status' => ['nullable', Rule::in(array_keys(CaseWorkflow::TRANSITIONS))], 'statuses' => 'nullable|array|min:1|max:9', 'statuses.*' => [Rule::in(array_keys(CaseWorkflow::TRANSITIONS))], 'q' => 'nullable|string|max:100', 'department' => 'nullable|string|max:40', 'category' => 'nullable|string|max:80', 'assigned_to' => 'nullable|integer|min:1', 'priority' => 'nullable|in:low,normal,high,urgent', 'page' => 'nullable|integer|min:1']);
         $base = $this->query($r);
+        if (! $this->customer($r) && $r->is('api/customer-support*')) {
+            match ($data['case_scope'] ?? 'all') {
+                'mine' => $base->where('assigned_to', $r->user()->id),
+                'unassigned' => $base->whereNull('assigned_to')->whereNotIn('status', ['resolved', 'closed', 'rejected']),
+                'resolved' => $base->whereIn('status', ['resolved', 'closed', 'rejected']),
+                default => null,
+            };
+        }
         $counts = (clone $base)->selectRaw('status, COUNT(*) AS total')->groupBy('status')->pluck('total', 'status');
         $sum = fn (array $statuses) => array_sum(array_map(fn ($status) => (int) ($counts[$status] ?? 0), $statuses));
         $stats = ['open' => $sum(['open']), 'verifying' => $sum(['assigned', 'verifying', 'in_progress', 'waiting_customer']), 'pending_approval' => $sum(['pending_approval']), 'overdue' => (clone $base)->whereNotIn('status', ['resolved', 'closed', 'rejected'])->where('due_at', '<', now())->count(),
@@ -93,6 +103,8 @@ class SupportCaseController extends Controller
         if (! empty($data['category'])) {
             if (in_array($data['category'], ['cancel', 'refund'], true)) {
                 $base->where('type', $data['category']);
+            } elseif ($data['category'] === 'tracking_mismatch') {
+                $base->where('category', 'tracking_mismatch');
             } else {
                 $aliases = ['consultation' => ['consultation', 'order', 'tracking', 'other'], 'item_claim' => ['item_claim', 'missing', 'damaged', 'wrong_sku'], 'payment_issue' => ['payment_issue', 'payment'], 'account_service' => ['account_service', 'account']];
                 $base->where('type', 'support')->whereIn('category', $aliases[$data['category']] ?? [$data['category']]);
@@ -113,6 +125,9 @@ class SupportCaseController extends Controller
                 }
             });
         }
+        if (! $this->customer($r) && $r->is('api/customer-support*')) {
+            $base->withCount(['workItems as pending_work_count' => fn ($q) => $q->whereNotIn('status', ['completed', 'rejected'])]);
+        }
         $page = $base->with(['customer', 'order', 'assignee', 'cnPackage', 'vnPackage'])->latest('updated_at')->latest('id')->paginate(20);
         $orders = $this->customer($r) || $this->permissions->allows($r->user(), 'orders.read') ? Order::query()->when($this->customer($r), fn ($q) => $q->where('customer_id', $r->user('customer')->customer_id))->latest('id')->limit(100)->get(['id', 'order_code']) : [];
         $customers = ! $this->customer($r) && $this->permissions->allows($r->user(), 'customers.read') ? Customer::latest('id')->limit(100)->get(['id', 'code', 'name'])->map(fn ($c) => $c->only(['id', 'code', 'name'])) : [];
@@ -132,7 +147,9 @@ class SupportCaseController extends Controller
         $result = $c->only(['id', 'code', 'type', 'category', 'title', 'status', 'priority', 'created_at', 'updated_at', 'resolved_at', 'due_at', 'version']);
         $catalog = app(SupportCatalog::class);
         $result['group'] = $catalog->key($c);
-        $result['group_label'] = $catalog->groups()[$result['group']]['label'];
+        if ($c->getAttribute('pending_work_count') !== null) $result['pending_work_count'] = (int) $c->getAttribute('pending_work_count');
+        $result['group_label'] = $catalog->displayGroups()[$result['group']]['label'];
+        $result['withdrawal'] = app(\App\Services\Support\SupportWithdrawal::class)->state($c);
         $result['order'] = $c->order?->only(['id', 'order_code', 'status']);
         if (! $customer) {
             $result += ['customer' => $c->customer?->only(['id', 'name']), 'assignee' => $c->assignee?->only(['id', 'name']), 'department' => $c->department];
@@ -152,6 +169,7 @@ class SupportCaseController extends Controller
         if (! $customer) {
             $result['related_cases'] = app(CaseModuleService::class)->related($c, $r->user());
         }
+        if ($customer) $result['withdrawal'] = app(\App\Services\Support\SupportWithdrawal::class)->inspect($c);
         $result['request_context'] = app(SupportCatalog::class)->context($c);
         $result['public_plan'] = app(SupportPublicPlan::class)->current($c);
         $result['order_snapshot'] = $c->actions()->where('action', 'created')->oldest('id')->first()?->data['order_snapshot'] ?? null;
@@ -164,11 +182,12 @@ class SupportCaseController extends Controller
                 }
             }
         }
-        $result['attachments'] = $c->attachments()->whereNotIn('id', $blockedFiles)->when($customer, fn ($q) => $q->where('internal', false))->orderBy('id')->get(['id', 'name', 'mime', 'size', 'internal', 'created_at'])->map(fn ($a) => $a->toArray() + ['category' => $categories[$a->id] ?? 'other']);
+        $result['attachments'] = collect(app(CaseEvidenceService::class)->present($c, $c->attachments()->whereNotIn('id', $blockedFiles)->when($customer, fn ($q) => $q->where('internal', false))->orderBy('id')->get(), $customer))->map(fn ($a) => $a + ['category' => $categories[$a['id']] ?? 'other']);
         $result['actions'] = $c->actions()->when($customer, fn ($q) => $q->where('internal', false))->with('author')->orderBy('id')->get()->filter(fn ($a) => $customer || $financialRead || ! str_starts_with($a->action, 'refund'))->map(function ($a) use ($customer, $financialRead) {
-            $data = $a->data;
+            $data = $a->action === 'resolution_draft_saved' ? ['draft_owner_id' => $a->user_id] : $a->data;
+            unset($data['approval_snapshot']);
             if ($customer) {
-                foreach (['request_hash', 'idempotency_key', 'finance_signature', 'resolution_id', 'resolution_version'] as $key) {
+                foreach (['request_hash', 'idempotency_key', 'finance_signature', 'resolution_id', 'resolution_version', 'super_admin_self_approval', 'approval_scope', 'authorization_basis', 'actor_user_id', 'actor_role', 'self_approval_reason', 'independent_decision'] as $key) {
                     unset($data[$key]);
                 }
             } if (! $financialRead && (($data['department'] ?? '') === 'accounting' || ($data['kind'] ?? '') === 'financial_verification')) {
@@ -182,8 +201,11 @@ class SupportCaseController extends Controller
             $result['progress'] = app(CaseCustomerProgress::class)->describe($c);
         }
         if (! $customer) {
+            $result['can_self_approve_refund'] = app(\App\Services\Support\SupportApprovalPolicy::class)->allowsSelfApproval($r->user());
+            $result['approval'] = app(\App\Services\Support\SupportApproval::class)->present($c,$r->user());
             $result['investigation'] = DB::transaction(fn () => app(CaseInvestigationService::class)->inspect($c, $r->user()));
-            $workEvents = $c->actions()->where('action', 'work_updated')->orderBy('id')->get()->keyBy(fn ($a) => (string) $a->data['work_id']);
+            if (app(CaseProcedureService::class)->canAct($r->user(), CaseModuleService::incident($c) ? $c->department : 'customer_service')) $result['proposal'] = app(\App\Services\Support\SupportProposal::class)->context($c, $r->user(), $result['investigation']);
+            $workEvents = $c->actions()->whereIn('action', ['work_updated', 'work_withdrawn'])->orderBy('id')->get()->keyBy(fn ($a) => (string) $a->data['work_id']);
             $result['work_items'] = Schema::hasTable('case_work_items') ? CaseWorkItem::where('support_case_id', $c->id)->orderBy('id')->get()->map(function ($work) use ($workEvents, $r) {
                 $event = $workEvents->get((string) $work->id);
 
@@ -194,7 +216,13 @@ class SupportCaseController extends Controller
             $result['ledger_sources'] = $c->customer_id && $this->permissions->allows($r->user(), 'support_cases.refund.propose') ? CustomerBalanceLedger::where('customer_id', $c->customer_id)->where('type', 'debit')->whereNull('transaction_id')
                 ->whereHas('voucher', fn ($q) => $q->where('customer_id', $c->customer_id)->when($c->order_id, fn ($q) => $q->where('order_id', $c->order_id)))->get(['id', 'payment_voucher_id', 'amount', 'description']) : [];
             $result['transitions'] = CaseWorkflow::next($c->type, $c->status);
-            $result['assignees'] = User::with('role')->where('status', 'active')->get()->filter(fn ($u) => ($this->permissions->allows($u, 'support_cases.'.$c->type.'.read') && $this->permissions->allows($u, 'support_cases.update')) || app(SupportWorkAccess::class)->canReceive($u, $u->department))->map(fn ($u) => [...$u->only(['id', 'name']), 'department' => app(SupportWorkAccess::class)->department($u)] + ['can_manage_case' => app(CaseProcedureService::class)->canAct($u, CaseModuleService::incident($c) ? $c->department : 'customer_service')])->values();
+            $result['work_results'] = app(SupportWorkHandoff::class)->signals($c);
+            $result['capabilities'] = [
+                'can_claim' => ! CaseModuleService::incident($c) && ! $c->assigned_to && ! in_array($c->status, ['resolved', 'closed', 'rejected'], true) && $r->user()->status === 'active' && ($this->permissions->isSuperAdmin($r->user()) || app(SupportWorkAccess::class)->department($r->user()) === 'customer_service') && $this->permissions->allows($r->user(), 'support_cases.'.$c->type.'.read') && $this->permissions->allows($r->user(), 'support_cases.update'),
+                'can_coordinate' => ! in_array($c->status, ['resolved', 'closed', 'rejected'], true) && app(CaseProcedureService::class)->canAct($r->user(), CaseModuleService::incident($c) ? $c->department : 'customer_service') && ($c->assigned_to === $r->user()->id || $this->permissions->allows($r->user(), 'support_cases.assign')),
+            ];
+            $result['purchase_assignment'] = $c->order ? app(PurchaseOwnershipService::class)->describe($c->order) : null;
+            $result['assignees'] = User::with('role')->where('status', 'active')->get()->filter(fn ($u) => ($this->permissions->allows($u, 'support_cases.'.$c->type.'.read') && $this->permissions->allows($u, 'support_cases.update')) || app(SupportWorkAccess::class)->canReceive($u, $u->department))->map(fn ($u) => [...$u->only(['id', 'name']), 'department' => app(SupportWorkAccess::class)->department($u), 'is_super_admin' => $this->permissions->isSuperAdmin($u)] + ['can_manage_case' => app(CaseProcedureService::class)->canAct($u, CaseModuleService::incident($c) ? $c->department : 'customer_service')])->values();
             $result['cn_package'] = $c->cnPackage?->only(['id', 'tracking_number', 'status', 'note', 'weight']);
             $result['vn_package'] = $c->vnPackage?->load(['inspectedItems'])->only(['id', 'cn_batch_id', 'tracking_number_snapshot', 'inspection_status', 'physical_condition', 'item_inspection_status', 'error_resolution_status', 'exception_reason', 'actual_weight', 'cn_weight_snapshot', 'resolution_result', 'inspectedItems']);
             $result['vn_receipt'] = $c->vnBatchReceipt?->only(['id', 'cn_batch_id', 'status', 'total_expected_packages', 'total_received_packages', 'total_missing_packages']);
@@ -263,9 +291,17 @@ class SupportCaseController extends Controller
         return response()->json(['id' => $case->id, 'code' => $case->code, 'status' => $case->status], 201);
     }
 
+    public function claim(Request $r, int $case)
+    {
+        $data = $r->validate(['version' => 'required|integer|min:1', 'priority' => 'sometimes|in:low,normal,high,urgent', 'due_at' => 'sometimes|nullable|date', 'assigned_to' => 'prohibited', 'user_id' => 'prohibited']);
+        $this->cases->claim($this->find($r, $case), $data, $r->user());
+
+        return $this->show($r, $case, app(CancellationEligibility::class));
+    }
+
     public function update(Request $r, int $case)
     {
-        $data = $r->validate(['version' => 'required|integer|min:1', 'status' => ['sometimes', Rule::in(array_keys(CaseWorkflow::TRANSITIONS))], 'assigned_to' => 'sometimes|nullable|integer', 'department' => ['sometimes', Rule::in(['customer_service', 'china_warehouse', 'vietnam_warehouse', 'sales', 'accounting', 'operations'])], 'priority' => ['sometimes', Rule::in(['low', 'normal', 'high', 'urgent'])], 'result' => 'sometimes|nullable|string|max:10000', 'due_at' => 'sometimes|nullable|date']);
+        $data = $r->validate(['version' => 'required|integer|min:1', 'status' => ['sometimes', Rule::in(array_keys(CaseWorkflow::TRANSITIONS))], 'assigned_to' => 'sometimes|nullable|integer', 'transfer_reason' => 'sometimes|string|min:5|max:2000', 'department' => ['sometimes', Rule::in(['customer_service', 'china_warehouse', 'vietnam_warehouse', 'sales', 'accounting', 'operations'])], 'priority' => ['sometimes', Rule::in(['low', 'normal', 'high', 'urgent'])], 'result' => 'sometimes|nullable|string|max:10000', 'due_at' => 'sometimes|nullable|date']);
         $this->cases->update($this->find($r, $case), $data, $r->user());
 
         return $this->show($r, $case, app(CancellationEligibility::class));
@@ -338,7 +374,7 @@ class SupportCaseController extends Controller
             throw $e;
         }
 
-        return response()->json(['ok' => true, 'attachments' => $c->attachments()->whereIn('id', $attachmentIds)->get(['id', 'name', 'mime', 'size', 'internal'])], 201);
+        return response()->json(['ok' => true, 'attachments' => app(CaseEvidenceService::class)->present($c, $c->attachments()->whereIn('id', $attachmentIds)->get(), $this->customer($r))], 201);
     }
 
     public function assignedUpload(Request $r, int $work)
@@ -354,6 +390,9 @@ class SupportCaseController extends Controller
         try {
             $ids = DB::transaction(function () use ($record, $data, $r, &$stored) {
                 $case = SupportCase::lockForUpdate()->findOrFail($record->support_case_id);
+                $currentWork = $record->newQuery()->lockForUpdate()->findOrFail($record->id);
+                abort_unless($currentWork->assigned_to === $r->user()->id && $r->user()->status === 'active' && app(SupportWorkAccess::class)->canReceive($r->user(), $currentWork->department), 403, 'Công việc đã chuyển người xử lý.');
+                abort_if(in_array($currentWork->status, ['completed', 'rejected'], true) || in_array($case->status, ['closed', 'resolved', 'rejected'], true), 422, 'Kết quả đã hoàn tất; cần công việc bổ sung.');
                 $ids = $this->storeEvidence($case, $data, false, $r, $stored);
                 foreach ($ids as $id) {
                     $this->cases->record($case, 'work_evidence_selected', ['work_id' => $record->id, 'attachment_id' => $id], $r->user()->id, null, true);
@@ -368,7 +407,15 @@ class SupportCaseController extends Controller
             throw $error;
         }
 
-        return response()->json(['attachments' => SupportCase::findOrFail($record->support_case_id)->attachments()->whereIn('id', $ids)->get(['id', 'name', 'internal'])], 201);
+        return response()->json(['attachments' => app(CaseEvidenceService::class)->present($record->supportCase, $record->supportCase->attachments()->whereIn('id', $ids)->get())], 201);
+    }
+
+    public function reviewWorkResult(Request $r, int $case, SupportWorkHandoff $handoff)
+    {
+        $data = $r->validate(['version' => 'required|integer|min:1', 'result_action_id' => 'required|integer|min:1', 'decision' => 'required|in:review,clarify', 'note' => 'required|string|min:5|max:3000', 'idempotency_key' => 'required|uuid']);
+        $handoff->review($this->find($r, $case), $data, $r->user());
+
+        return response()->json(['ok' => true]);
     }
 
     public function publishPlan(Request $r, int $case, SupportPublicPlan $plans)
@@ -425,6 +472,14 @@ class SupportCaseController extends Controller
         });
 
         return response()->json(['ok' => true]);
+    }
+
+    public function withdraw(Request $r, int $case, \App\Services\Support\SupportWithdrawal $withdrawal)
+    {
+        abort_unless($this->customer($r), 403);
+        $data = $r->validate(['version' => 'required|integer|min:1', 'reason' => 'nullable|string|max:1000', 'idempotency_key' => 'required|uuid', 'customer_account_id' => 'prohibited', 'actor_user_id' => 'prohibited', 'status' => 'prohibited']);
+        $withdrawal->withdraw($this->find($r, $case), $r->user('customer'), $data);
+        return $this->show($r, $case, app(CancellationEligibility::class));
     }
 
     public function decidePlan(Request $r, int $case, SupportPublicPlan $plans)
@@ -514,6 +569,7 @@ class SupportCaseController extends Controller
             $this->permissions->authorize($r->user(), 'support_cases.refund.read');
         }
         $file = $c->attachments()->when($this->customer($r), fn ($q) => $q->where('internal', false))->findOrFail($attachment);
+        abort_unless(Storage::disk('local')->exists($file->path), 404, 'Không tìm thấy tệp chứng cứ trong kho lưu trữ.');
 
         return Storage::disk('local')->download($file->path, $file->name, ['Content-Type' => $file->mime, 'X-Content-Type-Options' => 'nosniff', 'Cache-Control' => 'private, no-store']);
     }
@@ -533,7 +589,10 @@ class SupportCaseController extends Controller
     {
         abort_unless(config('business.financial_writes_enabled'), 423, 'Chức năng ghi tài chính đang khóa.');
         $data = $r->validate(['action' => 'required|in:review,approve,execute,reconcile,reject,request_reversal,approve_reversal,reverse', 'note' => 'required|string|min:10|max:4000', 'receipt_attachment_id' => 'nullable|integer', 'payment_reference' => 'nullable|string|max:150', 'reviewed_eligible_vnd' => 'nullable|integer|min:1|max:999999999999', 'basis_attachment_id' => 'nullable|integer']);
-        $refunds->advance($this->find($r, $case), $refund, $data, $r->user());
+        DB::transaction(function()use($r,$case,$refund,$data,$refunds){
+            $record=$this->cases->lockFinancialContext($this->find($r,$case));if($data['action']==='execute'){$this->cases->authorize($r->user(),$record,'refund.execute');app(\App\Services\Support\SupportApproval::class)->assertFinancialExecution($record);}$refunds->advance($record,$refund,$data,$r->user());
+            app(\App\Services\Support\SupportApproval::class)->sync($record->fresh(),$r->user());
+        });
 
         return response()->json(['ok' => true]);
     }
@@ -544,8 +603,8 @@ class SupportCaseController extends Controller
             'idempotency_key' => ($work ? 'sometimes' : 'required').'|uuid', 'version' => ($work ? 'required' : 'sometimes').'|integer|min:1',
             'kind' => ($work ? 'sometimes' : 'required').'|in:customer_verification,shop_verification,warehouse_verification,partner_claim,reshipment,return,exchange,damage,missing_items,missing_package,financial_verification,source_update',
             'title' => ($work ? 'sometimes' : 'required').'|string|min:5|max:255', 'department' => ($work ? 'sometimes' : 'required').'|in:customer_service,china_warehouse,vietnam_warehouse,sales,accounting,operations',
-            'assigned_to' => 'nullable|integer|min:1', 'required' => 'sometimes|boolean',
-            'status' => 'sometimes|in:pending,verifying,waiting_shop,waiting_partner,accepted,rejected,reshipping,received,returned,completed',
+            'assigned_to' => 'nullable|integer|min:1', 'required' => 'sometimes|boolean', 'priority' => 'sometimes|in:low,normal,high,urgent',
+            'transfer_reason' => 'sometimes|string|min:5|max:2000', 'assignment_mode' => 'sometimes|in:owner,queue,person', 'status' => 'sometimes|in:pending,verifying,waiting_shop,waiting_partner,waiting_information,accepted,rejected,reshipping,received,returned,completed',
             'external_party' => 'nullable|string|max:255', 'external_reference' => 'nullable|string|max:255', 'due_at' => 'nullable|date',
             'result' => 'nullable|string|max:10000', 'evidence_attachment_id' => 'nullable|integer|min:1',
             'details' => 'nullable|array:procedure_step,expected_quantity,received_quantity,missing_quantity,damaged_quantity,order_item_id,sku,claim_amount_vnd,accepted_amount_vnd,tracking_number,reason',
@@ -561,13 +620,25 @@ class SupportCaseController extends Controller
 
     public function resolution(Request $r, int $case, CaseHandlingService $handling)
     {
+        if ($r->input('action') === 'draft') {
+            $data = $r->validate([
+                'draft_version' => 'required|integer|min:0', 'idempotency_key' => 'required|uuid',
+                'values' => 'required|array:root_cause,responsible_party,plan,findings,compensation_limit_vnd,evidence_attachment_id,handling_direction',
+                'values.root_cause' => 'nullable|string|max:80', 'values.responsible_party' => 'nullable|string|max:80',
+                'values.plan' => 'nullable|string|max:80', 'values.handling_direction' => 'nullable|string|max:80',
+                'values.findings' => 'nullable|string|max:10000', 'values.compensation_limit_vnd' => 'nullable|integer|min:0|max:999999999999',
+                'values.evidence_attachment_id' => 'nullable|integer|min:1', 'actor_user_id' => 'prohibited',
+            ]);
+            return response()->json(['draft' => app(\App\Services\Support\SupportProposal::class)->draft($this->find($r, $case), $r->user(), $data)]);
+        }
         $approval = $r->input('action') === 'approve';
         $data = $r->validate([
-            'action' => 'required|in:propose,approve', 'version' => 'required|integer|min:0',
+            'idempotency_key' => 'sometimes|uuid', 'actor_user_id' => 'prohibited', 'handling_direction'=>'sometimes|in:cancel,cancel_refund,refund_full,refund_partial,return,exchange,reship,compensate,source_update,investigate,explain,reject_claim,continue_delivery', 'action' => 'required|in:propose,approve', 'version' => 'required|integer|min:0',
             'root_cause' => ($approval ? 'sometimes' : 'required').'|in:unknown,shop_shortage,cn_inspection,packing,transport_loss,wrong_receipt,damage,customer_request,shop_cancel_accepted,shop_cancel_rejected',
             'responsible_party' => ($approval ? 'sometimes' : 'required').'|in:unknown,shop,china_warehouse,carrier,vietnam_warehouse,domestic_delivery,customer,viettrung',
             'plan' => ($approval ? 'sometimes' : 'required').'|in:investigate,cancel,reship,exchange,return,refund,compensate,reject_claim,continue_delivery,explain,source_update',
             'findings' => ($approval ? 'sometimes' : 'required').'|string|min:10|max:10000',
+            'decision_note'=>'sometimes|string|min:10|max:4000',
             'compensation_limit_vnd' => ($approval ? 'sometimes' : 'required').'|integer|min:0|max:999999999999',
             'evidence_attachment_id' => ($approval ? 'sometimes' : 'required').'|integer|min:1',
         ], ['findings.required' => 'Vui lòng nhập kết quả xác minh và căn cứ.', 'findings.min' => 'Kết quả xác minh cần ít nhất 10 ký tự.', 'evidence_attachment_id.required' => 'Vui lòng chọn chứng cứ cho phương án xử lý.']);
@@ -594,7 +665,7 @@ class SupportCaseController extends Controller
 
     public function warehouse(Request $r, WarehouseCaseService $warehouse)
     {
-        $data = $r->validate(['type' => 'required|in:cn_warehouse,vn_warehouse', 'package_id' => 'required|integer|min:1']);
+        $data = $r->validate(['case_scope' => 'nullable|in:all,mine,unassigned,resolved', 'type' => 'required|in:cn_warehouse,vn_warehouse', 'package_id' => 'required|integer|min:1']);
         $this->permissions->authorize($r->user(), 'support_cases.'.$data['type'].'.read');
         $this->permissions->authorize($r->user(), 'support_cases.update');
         $case = $warehouse->sync($data['type'], $data['package_id']);

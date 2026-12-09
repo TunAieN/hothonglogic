@@ -33,6 +33,7 @@ class VipDepositPolicyActivationFlowTest extends TestCase
         ]);
         $user = User::query()->create([
             'name' => 'VIP activation QA',
+            'department' => 'sales',
             'email' => 'vip-activation@example.test',
             'password' => Hash::make('not-used'),
             'role_id' => $role->id,
@@ -108,6 +109,7 @@ class VipDepositPolicyActivationFlowTest extends TestCase
         $this->assertSame(65.0, $preview['recommended_percent']);
         $this->assertSame(117000, $preview['deposit_amount_vnd']);
 
+        app(\App\Services\Orders\PurchaseOwnershipService::class)->confirmReceipt($order,$user,(string)\Illuminate\Support\Str::uuid());
         $updated = $resolver->update(null, [
             'id' => $order->id,
             'input' => [

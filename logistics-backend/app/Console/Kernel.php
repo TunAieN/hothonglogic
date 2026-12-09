@@ -12,8 +12,10 @@ class Kernel extends ConsoleKernel
      */
     protected function schedule(Schedule $schedule): void
     {
+        if (config('ai_chat.enabled')) $schedule->command('ai-chat:prune')->daily()->withoutOverlapping();
         if (config('business.writes_enabled')) {
             $schedule->command('exchange-rates:sync')->hourly()->withoutOverlapping(5);
+            $schedule->command('support-center:check-sla')->everyFiveMinutes()->withoutOverlapping();
         }
         if (config('sepay.enabled') && config('business.writes_enabled') && config('business.financial_writes_enabled')) {
             $schedule->command('sepay:expire-intents --limit=500')->everyMinute()->withoutOverlapping();

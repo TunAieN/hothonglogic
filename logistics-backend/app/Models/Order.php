@@ -63,6 +63,11 @@ class Order extends Model
         return $this->hasOne(OrderCrossBorderService::class, 'order_id');
     }
 
+    public function purchaseAssignment(): HasOne
+    {
+        return $this->hasOne(OrderPurchaseAssignment::class, 'order_id');
+    }
+
     public function items()
     {
         return $this->hasMany(OrderItem::class);

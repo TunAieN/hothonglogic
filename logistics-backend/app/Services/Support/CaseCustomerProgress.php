@@ -36,6 +36,7 @@ class CaseCustomerProgress
         $steps = $approvalNeeded ? ['Tiếp nhận', 'Xác minh', 'Phê duyệt và thực hiện', 'Kết quả'] : ['Tiếp nhận', 'CSKH xác minh và phản hồi', 'Kết quả'];
         $current = in_array($case->status, ['resolved', 'closed', 'rejected'], true) ? count($steps) - 1 : ($case->status === 'open' ? 0 : ($approvalNeeded && in_array($case->status, ['pending_approval', 'in_progress'], true) ? 2 : 1));
 
+        if (app(SupportWithdrawal::class)->state($case)['withdrawn']) { $state = 'withdrawn'; $label = 'Bạn đã rút yêu cầu hỗ trợ'; }
         return ['state' => $state, 'label' => $label, 'steps' => $steps, 'current_step' => $current, 'approved_plan' => $resolution ? ($plans[$resolution->plan] ?? null) : null, 'can_supplement' => ! in_array($case->status, CaseWorkflow::TERMINAL, true)];
     }
 }

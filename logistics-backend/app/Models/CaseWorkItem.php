@@ -6,6 +6,11 @@ use Illuminate\Database\Eloquent\Model;
 
 class CaseWorkItem extends Model
 {
+    public function supportCase()
+    {
+        return $this->belongsTo(SupportCase::class, 'support_case_id');
+    }
+
     public function assignee()
     {
         return $this->belongsTo(User::class, 'assigned_to');

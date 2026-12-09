@@ -137,6 +137,7 @@ const menuSections: SidebarGroupConfig[] = [
     title: "Hỗ trợ & vận hành",
     items: [
       { key: "/customer-support", icon: <CustomerServiceOutlined />, label: "Hỗ trợ khách hàng", permission: "support_cases.read" },
+      { key: "/assigned-work", icon: <InboxOutlined />, label: "Công việc được giao", permission: "support_cases.read" },
       { key: "/incident-management", icon: <SafetyCertificateOutlined />, label: "Xử lý sự cố", permission: "support_cases.read" },
     ],
   },
@@ -419,8 +420,8 @@ export const CustomSider: React.FC<SidebarProps> = ({
     () => menuSections
       .map((section) => ({
         ...section,
-        items: section.items.filter((item) => !item.permission || hasPermission(identity, item.permission)
-          || (item.key === "/cn-batches" && identity?.role?.key === "china_warehouse_partner" && hasPermission(identity, "cn_batches.create"))),
+        items: section.items.filter((item) => (item.key !== "/assigned-work" || ["support_cases.update", "support_cases.assign", "support_cases.work.manage_all"].some(permission => hasPermission(identity, permission))) && (!item.permission || hasPermission(identity, item.permission)
+          || (item.key === "/cn-batches" && identity?.role?.key === "china_warehouse_partner" && hasPermission(identity, "cn_batches.create")))),
       }))
       .filter((section) => section.items.length > 0),
     [identity],
