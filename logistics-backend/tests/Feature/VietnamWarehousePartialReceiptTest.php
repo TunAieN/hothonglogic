@@ -17,6 +17,26 @@ class VietnamWarehousePartialReceiptTest extends TestCase
 {
     use DatabaseTransactions;
 
+    public function test_vietnam_overview_uses_native_read_permission_and_keeps_batch_scope(): void
+    {
+        $this->assertApprovedMysqlTestConnection();
+        [$batch] = $this->createReceiptScenario(['inspected']);
+        $role = \App\Models\Role::create(['name' => 'QA native VN read only', 'permissions' => ['vn_warehouse.read']]);
+        $actor = \App\Models\User::factory()->create(['role_id' => $role->id, 'status' => 'active', 'department' => 'vietnam_warehouse']);
+        \Laravel\Sanctum\Sanctum::actingAs($actor, ['*'], 'api');
+        config(['cn_warehouse.batch_warehouse_assignments' => [$actor->id => [$batch->warehouse_id]]]);
+        $query = '{ vietnamWarehouseBatches(first: 20, page: 1) { data { id batch_code vn_batch_receipt { id status } } paginatorInfo { total } } }';
+        $response = $this->postJson('/graphql', ['query' => $query])->assertOk()->assertJsonMissingPath('errors');
+        $this->assertContains((string) $batch->id, array_column($response->json('data.vietnamWarehouseBatches.data'), 'id'));
+        $this->postJson('/graphql', ['query' => '{ cnBatches(first: 1) { data { id } } }'])->assertOk()
+            ->assertJsonPath('errors.0.message', 'Bạn không có quyền thực hiện thao tác này.');
+        config(['cn_warehouse.batch_warehouse_assignments' => [$actor->id => []]]);
+        $this->postJson('/graphql', ['query' => $query])->assertOk()->assertJsonPath('data.vietnamWarehouseBatches.paginatorInfo.total', 0);
+        $role->update(['permissions' => ['cn_batches.read']]);
+        \Laravel\Sanctum\Sanctum::actingAs($actor->fresh(), ['*'], 'api');
+        $this->postJson('/graphql', ['query' => $query])->assertOk()->assertJsonPath('errors.0.message', 'Bạn không có quyền thực hiện thao tác này.');
+    }
+
     public function test_three_matched_packages_are_stored_and_batch_is_completed(): void
     {
         [$batch, $receipt, $packages] = $this->createReceiptScenario(['inspected', 'inspected', 'inspected']);
@@ -26,6 +46,27 @@ class VietnamWarehousePartialReceiptTest extends TestCase
         $this->assertSame(3, VnPackage::query()->whereIn('id', $packages->pluck('id'))->whereNotNull('received_at')->count());
         $this->assertSame(VnBatchReceipt::STATUS_CONFIRMED, $receipt->fresh()->status);
         $this->assertSame(CnBatch::STATUS_ARRIVED_VN, $batch->fresh()->status);
+    }
+
+    public function test_future_receipt_time_is_rejected_without_creating_or_changing_receipt(): void
+    {
+        [$batch, $receipt] = $this->createReceiptScenario(['inspected']);
+        $before = $receipt->fresh()->getAttributes();
+        foreach ([now()->addHours(7)->toDateTimeString(), 'not-a-valid-date'] as $time) {
+            try {
+                app(VietnamWarehouseReceiptService::class)->startReceipt(['batch_code' => $batch->batch_code,
+                    'vn_warehouse_id' => $receipt->vn_warehouse_id, 'received_at' => $time]);
+                $this->fail('Invalid or future received_at must not be accepted.');
+            } catch (\Symfony\Component\HttpKernel\Exception\HttpException $error) {
+                $this->assertSame(422, $error->getStatusCode());
+            }
+            $this->assertSame($before, $receipt->fresh()->getAttributes());
+        }
+        $past = now()->subMinute()->utc()->toDateTimeString();
+        $updated = app(VietnamWarehouseReceiptService::class)->startReceipt(['batch_code' => $batch->batch_code,
+            'vn_warehouse_id' => $receipt->vn_warehouse_id, 'received_at' => $past]);
+        $this->assertSame($receipt->id, $updated->id);
+        $this->assertSame($past, $updated->received_at->utc()->toDateTimeString());
     }
 
     public function test_valid_packages_are_stored_while_error_package_stays_pending(): void

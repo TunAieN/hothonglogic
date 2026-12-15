@@ -1,7 +1,10 @@
+import { ContextMessageButton } from '../customer-notifications/context';
+import { useMessageContext } from '../customer-notifications/useMessageContext';
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ManagementFilterPanel } from "../../shared/components/ManagementFilterPanel";
 import { countAppliedFilters } from "../../shared/components/filter-count";
 import type { Key } from "react";
+import { Navigate } from "react-router";
 import { useDelete, useGetIdentity, useInvalidate, useList, useOne, useUpdate } from "@refinedev/core";
 import {
   Alert,
@@ -47,7 +50,7 @@ import type { ColumnsType } from "antd/es/table";
 import type { UploadProps } from "antd";
 import dayjs from "dayjs";
 import { client, getGraphqlAuthHeaders, syncGraphqlAuthToken } from "../../providers/graphqlClient";
-import { CN_PACKAGE_TRACKING_VALIDATION_QUERY, CN_RECEIVING_OPTIONS_QUERY, RECEIVE_CN_PACKAGE_MUTATION } from "../../graphql/cnPackages";
+import { CN_PACKAGE_FIELDS, CN_PACKAGE_TRACKING_VALIDATION_QUERY, CN_RECEIVING_OPTIONS_QUERY, RECEIVE_CN_PACKAGE_MUTATION } from "../../graphql/cnPackages";
 import { isCnReceivedAtInFuture } from "./receivedAt";
 import { DUPLICATE_CN_TRACKING, getReceivingError, getReceivingFormError, type ReceivingFeedback } from "./receivingFeedback";
 import {
@@ -65,6 +68,13 @@ import {
 } from "./helpers";
 import { AddPackagesToBatchModal } from "./components/AddPackagesToBatchModal";
 import { ConfirmPackageItemsModal } from "./components/ConfirmPackageItemsModal";
+import { ConsignmentReceivingDetails } from "./components/ConsignmentReceivingDetails";
+import { ConsignmentWarehouseAddresses } from "./components/ConsignmentWarehouseAddresses";
+import { ConsignmentWarehouseWork } from "./components/ConsignmentWarehouseWork";
+import { ConsignmentPackageModal } from "./components/ConsignmentPackageModal";
+import { packageStatus } from "./components/consignmentPackageStatus";
+import { consignmentApi } from "../consignments/api";
+import type { ConsignmentItemDetails, Detail } from "../consignments/api";
 import { ExpectedInboundModal } from "./components/ExpectedInboundModal";
 import type { ExpectedInboundRow } from "./components/ExpectedInboundModal";
 import { ReconcilePackageModal } from "./components/ReconcilePackageModal";
@@ -72,7 +82,7 @@ import type { ItemQuantity } from "./components/packageInspectionSave";
 import type { ReconciliationInput } from "./components/ReconcilePackageModal";
 import { hasPermission } from "../../shared/auth/permissions";
 import type { User } from "../../shared/types";
-import { AdminTableSkeleton, LoadingOverlay, SkeletonStatCard } from "../../shared/components/admin-loading";
+import { AdminTableSkeleton, LoadingOverlay, RouteLoadingFallback, SkeletonStatCard } from "../../shared/components/admin-loading";
 import { PageHeader, StatCard, StatsGrid } from "../../shared/components/admin-page-summary";
 import type {
   ChinaWarehouseApiRecord,
@@ -161,18 +171,33 @@ const packageMatchesFilters = (
   return true;
 };
 
-export const ChinaWarehousePage = () => {
+export function ChinaWarehousePage() {
+  const { data: identity, isLoading } = useGetIdentity<User>();
+  const [addressesOpen, setAddressesOpen] = useState(false);
+  if (isLoading) return <RouteLoadingFallback />;
+  if (hasPermission(identity, "cn_packages.read")) return <ChinaWarehousePackagesPage identity={identity} />;
+  if (!hasPermission(identity, "cn_warehouses.read")) return <Navigate to="/403" replace />;
+  return <>
+    <PageHeader title="Kho hàng Trung Quốc"
+      actions={<Button onClick={() => setAddressesOpen(true)}>Địa chỉ nhận hàng ký gửi</Button>} />
+    {addressesOpen && <ConsignmentWarehouseAddresses editable={hasPermission(identity, "cn_warehouses.update")}
+      onClose={() => setAddressesOpen(false)} />}
+  </>;
+}
+
+const ChinaWarehousePackagesPage = ({ identity }: { identity?: User }) => {
   const [sourcePackageId, setSourcePackageId] = useState(() => new URLSearchParams(location.search).get('package'));
   const { query: sourcePackageQuery } = useOne<ChinaWarehouseApiRecord>({ resource: 'cnPackages', id: sourcePackageId || '', queryOptions: { enabled: !!sourcePackageId } });
   const sourcePackage = sourcePackageQuery.data?.data ? mapApiRecordToPackage(sourcePackageQuery.data.data) : null;
   const { message: receivingMessage } = AntdApp.useApp();
-  const { data: identity } = useGetIdentity<User>();
   const canReceive = hasPermission(identity, "cn_packages.create");
   const canCreateBatch = hasPermission(identity, "cn_batches.create");
   const canReadBatches = hasPermission(identity, "cn_batches.read");
   const invalidate = useInvalidate();
   const canReconcile = hasPermission(identity, "cn_packages.update");
   const canReadOrders = hasPermission(identity, "orders.read");
+  const canReadAddresses = hasPermission(identity, "cn_warehouses.read");
+  const canEditAddresses = hasPermission(identity, "cn_warehouses.update");
   const canVerifyPurchases = canReadOrders && hasPermission(identity, "orders.update");
   const canInspect = hasPermission(identity, "cn_packages.inspect");
   const [filters, setFilters] = useState<ChinaWarehouseFilters>(defaultFilterValues);
@@ -184,10 +209,18 @@ export const ChinaWarehousePage = () => {
   const [reconciling, setReconciling] = useState<ChinaWarehousePackage>();
   const [trackingCheck, setTrackingCheck] = useState<{ number: string; result: TrackingValidation }>();
   const [duplicatePackage, setDuplicatePackage] = useState<ChinaWarehousePackage>();
+  const [addressesOpen, setAddressesOpen] = useState(false);
+  const [workPackage, setWorkPackage] = useState<ChinaWarehousePackage>();
+  const linkedWork = canReadOrders && sourcePackage?.orderId && new URLSearchParams(location.search).get('work') === '1';
+  const currentWork = workPackage ?? (linkedWork ? sourcePackage : undefined);
   const [selectedRowKeys, setSelectedRowKeys] = useState<Key[]>([]);
   const [selectedRows, setSelectedRows] = useState<ChinaWarehousePackage[]>([]);
+  useMessageContext(selectedRows.length === 1 ? {kind:'cn_packages',id:String(selectedRows[0].id)} : null);
   const [excelModalOpen, setExcelModalOpen] = useState(false);
   const [batchModalOpen, setBatchModalOpen] = useState(false);
+  const [checkingConsignmentBatch, setCheckingConsignmentBatch] = useState(false);
+  const [warehousePage, setWarehousePage] = useState(1);
+  const [consignmentReadiness, setConsignmentReadiness] = useState<Record<string, Detail["readiness"]>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitFeedback, setSubmitFeedback] = useState<ReceivingFeedback>();
   const packageSubmitLock = useRef(false);
@@ -247,6 +280,18 @@ export const ChinaWarehousePage = () => {
     () => packages.filter((item) => packageMatchesFilters(item, filters)),
     [filters, packages],
   );
+
+  useEffect(() => {
+    if (!canReadOrders) return;
+    const ids = [...new Set(filteredPackages.slice((warehousePage - 1) * 8, warehousePage * 8)
+      .filter(row => row.orderKind === "consignment" && row.orderId).map(row => String(row.orderId)))];
+    let active = true;
+    void Promise.allSettled(ids.map(async id => [id, (await consignmentApi<Detail>(`/orders/${id}`)).readiness] as const))
+      .then(results => {
+        if (active) setConsignmentReadiness(Object.fromEntries(results.flatMap(result => result.status === "fulfilled" ? [result.value] : [])));
+      });
+    return () => { active = false; };
+  }, [canReadOrders, filteredPackages, packageListQuery.dataUpdatedAt, warehousePage]);
 
   const stats = useMemo(
     () => ({
@@ -342,7 +387,8 @@ export const ChinaWarehousePage = () => {
   }, [editingRecord, receivingOptions.receivers]);
 
   const openConfirmItemsModal = (record: ChinaWarehousePackage) => {
-    setConfirmingPackage(record);
+    if (record.orderKind === "consignment") setWorkPackage(record);
+    else setConfirmingPackage(record);
   };
 
   const hasReceivedTracking = (record: ChinaWarehousePackage) =>
@@ -555,7 +601,8 @@ export const ChinaWarehousePage = () => {
     setExcelModalOpen(true);
   };
 
-  const openBatchModal = () => {
+  const openBatchModal = async () => {
+    if (checkingConsignmentBatch) return;
     if (!selectedRows.length) {
       message.warning("Vui lòng chọn ít nhất một kiện hàng.");
       return;
@@ -573,7 +620,37 @@ export const ChinaWarehousePage = () => {
       return;
     }
 
-    setBatchModalOpen(true);
+    if (!selectedRows.some(row => row.orderKind === "consignment")) {
+      setBatchModalOpen(true);
+      return;
+    }
+    setCheckingConsignmentBatch(true);
+    try {
+      const groupIds = [...new Set(selectedRows.filter(row => row.orderKind === "consignment").map(row => row.orderId))];
+      const groups = await Promise.all(groupIds.map(id => consignmentApi<Detail & ConsignmentItemDetails>(`/orders/${id}?batch_check=1`)));
+      const blocked = groups.find(group => group.batch_block_reason || !group.readiness?.ready_for_deposit);
+      if (blocked) {
+        message.error(blocked.batch_block_reason || blocked.readiness?.reasons.join(' ') || "Đơn ký gửi chưa đủ điều kiện.");
+        return;
+      }
+      const selectedIds = new Set(selectedRows.map(row => String(row.id)));
+      const missing = groups.flatMap(group => group.order.cn_packages).filter(row => !selectedIds.has(String(row.id)));
+      const rows = await Promise.all(missing.map(async row => {
+        const result = await client.request<{ cnPackage: ChinaWarehouseApiRecord }>(
+          `query ($id: ID!) { cnPackage(id: $id) { ${CN_PACKAGE_FIELDS.detail} } }`,
+          { id: String(row.id) }, getGraphqlAuthHeaders());
+        return mapApiRecordToPackage(result.cnPackage);
+      }));
+      if (rows.length) {
+        setSelectedRows(current => [...current, ...rows]);
+        setSelectedRowKeys(current => [...current, ...rows.map(row => row.id)]);
+      }
+      setBatchModalOpen(true);
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "Không thể kiểm tra nhóm kiện ký gửi.");
+    } finally {
+      setCheckingConsignmentBatch(false);
+    }
   };
 
   const handleConfirmPackageItems = async (
@@ -721,20 +798,28 @@ export const ChinaWarehousePage = () => {
       dataIndex: "status",
       key: "status",
       width: 120,
-      render: (_, record) => getStatusTag(record.status),
+      render: (_, record) => {
+        const parcel = record.orderKind === "consignment" && consignmentReadiness[String(record.orderId)]?.assembly?.packages
+          .find(item => String(item.id) === String(record.id));
+        return <>{getStatusTag(record.status)}{parcel && <div><Text type={parcel.status === "incident" ? "danger" : "secondary"}>
+          {packageStatus[parcel.status]}</Text></div>}</>;
+      },
     },
     {
       title: "Thao tác",
       key: "actions",
       fixed: "right",
-      width: 120,
+      width: canReadOrders ? 156 : 120,
       render: (_, record) => {
         const deleteState = canDeletePackage(record);
 
         return (
           <Space size="small">
+            {canReadOrders && record.orderId && <Tooltip title="Xác minh, cân đo và dịch vụ tại kho">
+              <Button type="text" icon={<FileSearchOutlined />} aria-label="Nghiệp vụ kiện tại kho" onClick={() => setWorkPackage(record)} />
+            </Tooltip>}
             <Tooltip title="Sửa kiện hàng">
-              <Button type="text" icon={<EditOutlined />} onClick={() => openEditDrawer(record)} />
+              <Button type="text" icon={<EditOutlined />} onClick={() => openEditDrawer(record)} /><ContextMessageButton kind="cn_packages" id={String(record.id)} />
             </Tooltip>
             {deleteState.canDelete ? (
               <Popconfirm
@@ -781,7 +866,9 @@ export const ChinaWarehousePage = () => {
           width: 180,
           render: (_: unknown, record: ChinaWarehousePackage) => {
             const deleteState = canDeletePackage(record);
-            const canOpenInspection = canInspectPackage(record) || (canVerifyPurchases && hasReceivedTracking(record));
+            const canOpenInspection = record.orderKind === "consignment"
+              ? canReadOrders && Boolean(record.orderId)
+              : canInspectPackage(record) || (canVerifyPurchases && hasReceivedTracking(record));
 
             return (
               <Space size="small">
@@ -791,21 +878,22 @@ export const ChinaWarehousePage = () => {
                 <Tooltip
                   title={
                     canOpenInspection
-                      ? "Xác nhận item trong kiện"
+                      ? record.orderKind === "consignment" ? "Xử lý kiện ký gửi" : "Xác nhận item trong kiện"
                       : "Kiện hoặc quyền hiện tại chưa cho phép kiểm hàng"
                   }
                 >
                   <Button
                     type="text"
-                    aria-label="Xác nhận item trong kiện"
+                    aria-label={record.orderKind === "consignment" ? "Xử lý kiện ký gửi" : "Xác nhận item trong kiện"}
                     icon={<FileSearchOutlined />}
                     disabled={!canOpenInspection}
                     onClick={() => openConfirmItemsModal(record)}
                   />
                 </Tooltip>
                 <Tooltip title="Sửa kiện hàng">
-                  <Button type="text" icon={<EditOutlined />} onClick={() => openEditDrawer(record)} />
+                  <Button type="text" icon={<EditOutlined />} onClick={() => openEditDrawer(record)} /><ContextMessageButton kind="cn_packages" id={String(record.id)} />
                 </Tooltip>
+                {canReadOrders && record.orderId && record.orderKind !== "consignment" && <Button size="small" type="link" onClick={() => setWorkPackage(record)}>Nghiệp vụ tại kho</Button>}
                 {deleteState.canDelete ? (
                   <Popconfirm
                     title="Xóa kiện hàng?"
@@ -849,7 +937,16 @@ export const ChinaWarehousePage = () => {
       <PageHeader
         title="Kho hàng Trung Quốc"
         description="Quản lý kiện hàng đã về kho Trung Quốc, đối chiếu mã vận đơn và gom kiện vào lô vận chuyển về Việt Nam."
+        actions={canReadAddresses && <Button onClick={() => setAddressesOpen(true)}>Địa chỉ nhận hàng ký gửi</Button>}
       />
+      {addressesOpen && canReadAddresses && <ConsignmentWarehouseAddresses editable={canEditAddresses} onClose={() => setAddressesOpen(false)} />}
+      {currentWork?.orderId && canReadOrders && (() => {
+        const Work = currentWork.orderKind === 'consignment' ? ConsignmentPackageModal : ConsignmentWarehouseWork;
+        return <Work key={currentWork.id}
+        orderId={String(currentWork.orderId)} packageId={String(currentWork.id)}
+        onClose={() => { setWorkPackage(undefined); if (linkedWork) setSourcePackageId(null); }}
+        onChanged={() => { setExpectedInboundRefreshKey(value => value + 1); void packageListQuery.refetch(); }} />;
+      })()}
 
       {isInitialLoading ? (
         <ChinaWarehouseStatsSkeleton />
@@ -945,6 +1042,7 @@ export const ChinaWarehousePage = () => {
                 ghost
                 icon={<PlusCircleOutlined />}
                 disabled={!canCreateBatch || !selectedRowKeys.length}
+                loading={checkingConsignmentBatch}
                 onClick={openBatchModal}
               >
                 Thêm vào lô hàng
@@ -971,7 +1069,7 @@ export const ChinaWarehousePage = () => {
                 columns={tableColumns}
                 dataSource={filteredPackages}
                 scroll={{ x: 1280 }}
-                pagination={{ pageSize: 8, showSizeChanger: false }}
+                pagination={{ pageSize: 8, showSizeChanger: false, onChange: setWarehousePage }}
                 rowSelection={{
                   selectedRowKeys,
                   onChange: (keys, rows) => {
@@ -1021,8 +1119,8 @@ export const ChinaWarehousePage = () => {
         </Space>
       </Modal>}
 
-      <Drawer title={`Kiện nguồn #${sourcePackageId || ''}`} open={!!sourcePackageId} onClose={() => setSourcePackageId(null)} width={520}>
-        {sourcePackageQuery.isLoading ? <LoadingOverlay spinning><div style={{ minHeight: 100 }} /></LoadingOverlay> : sourcePackage ? <Space direction="vertical" style={{ width: '100%' }}><strong>{sourcePackage.trackingCode}</strong><p>Kho: {sourcePackage.warehouseName} · {sourcePackage.status}</p><p>Người nhận: {sourcePackage.receiverName} · Ngày nhận: {sourcePackage.receivedAt || sourcePackage.receivedDate}</p><p>Lô: {sourcePackage.batchCode || 'Chưa ghép lô'} · Đơn #{sourcePackage.orderId || 'Chưa khớp'}</p><p>{sourcePackage.note}</p>{canReconcile && <Button onClick={() => { setReconciling(sourcePackage); setSourcePackageId(null); }}>Mở đối khớp kiện tại kho</Button>}</Space> : <Alert type="error" title="Không đọc được kiện nguồn hoặc bạn chưa có quyền truy cập." />}
+      <Drawer title={`Kiện nguồn #${sourcePackageId || ''}`} open={!!sourcePackageId && !linkedWork} onClose={() => setSourcePackageId(null)} width={520}>
+        {sourcePackageQuery.isLoading ? <LoadingOverlay spinning><div style={{ minHeight: 100 }} /></LoadingOverlay> : sourcePackage ? <Space direction="vertical" style={{ width: '100%' }}><strong>{sourcePackage.trackingCode}</strong><p>Kho: {sourcePackage.warehouseName} · {sourcePackage.status}</p><p>Người nhận: {sourcePackage.receiverName} · Ngày nhận: {sourcePackage.receivedAt || sourcePackage.receivedDate}</p><p>Lô: {sourcePackage.batchCode || 'Chưa ghép lô'} · Đơn #{sourcePackage.orderId || 'Chưa khớp'}</p><p>{sourcePackage.note}</p>{canReadOrders && sourcePackage.orderId && <Button onClick={() => { setWorkPackage(sourcePackage); setSourcePackageId(null); }}>Nghiệp vụ tại kho</Button>}{canReconcile && <Button onClick={() => { setReconciling(sourcePackage); setSourcePackageId(null); }}>Mở đối khớp kiện tại kho</Button>}</Space> : <Alert type="error" title="Không đọc được kiện nguồn hoặc bạn chưa có quyền truy cập." />}
       </Drawer>
       <Drawer
         title={editingRecord ? "Sửa thông tin kiện hàng" : "Nhập hàng / Thêm kiện hàng"}
@@ -1053,7 +1151,10 @@ export const ChinaWarehousePage = () => {
           />
 
           {expectedReceipt && <Alert showIcon type="info" message="Tracking đã được khai báo"
-            description={<div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 2 }}>
+            description={expectedReceipt.order?.order_kind === "consignment"
+              ? <ConsignmentReceivingDetails orderId={expectedReceipt.order.id} orderCode={expectedReceipt.order.order_code}
+                  customerCode={expectedReceipt.order.customer?.code} products={expectedReceipt.products} />
+              : <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 2 }}>
               <Text>Đơn VietTrung: {expectedReceipt.order?.order_code || "Chưa xác định"}</Text>
               {expectedReceipt.purchase_orders.map((purchase) => <Text
                 key={purchase.id} style={{ display: "block" }}
@@ -1077,7 +1178,10 @@ export const ChinaWarehousePage = () => {
           />}
           {!expectedReceipt && activeTrackingCheck?.valid && activeTrackingCheck.matched && <Alert type="info" showIcon
             message={activeTrackingCheck.order_code ? `Khớp đơn VietTrung ${activeTrackingCheck.order_code}` : "Đã khớp tracking"}
-            description={activeTrackingCheck.purchase_orders
+            description={activeTrackingCheck.consignment
+              ? <ConsignmentReceivingDetails orderId={activeTrackingCheck.consignment.order_id} orderCode={activeTrackingCheck.order_code}
+                  customerCode={activeTrackingCheck.consignment.customer_code} products={activeTrackingCheck.consignment.products} />
+              : activeTrackingCheck.purchase_orders
               ? activeTrackingCheck.purchase_orders.map(({ external_order_code }) => external_order_code).join(", ")
                 || "Tracking đã thuộc đơn VietTrung. Chưa xác định đơn mua Taobao liên quan."
               : "Có thể tiếp nhận và kiểm sản phẩm theo quyền được cấp."}

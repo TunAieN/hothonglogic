@@ -1,0 +1,178 @@
+.scrollLocked {
+  overflow-anchor: none;
+  overflow: hidden;
+}
+.scrollLocked body { padding-inline-end: var(--auth-scrollbar, 0px); }
+
+.dialog {
+  position: fixed;
+  inset: var(--auth-top, 50%) auto auto 50%;
+  translate: -50% -50%;
+  width: min(548px, 94vw);
+  max-width: none;
+  max-height: 92dvh;
+  max-height: calc(var(--auth-height, 100dvh) * .92);
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 24px;
+  background: #0644a1;
+  color: #15233c;
+  box-shadow: 0 28px 85px #010e26a6;
+}
+
+.dialog[open] {
+  display: flex;
+  flex-direction: column;
+  animation: appear 220ms ease-out both;
+}
+
+.dialog::backdrop {
+  background: rgba(3, 15, 32, .72);
+  backdrop-filter: blur(4px);
+  animation: fade 220ms ease-out both;
+}
+
+.brandHeader {
+  position: relative;
+  display: grid;
+  flex: none;
+  min-height: 134px;
+  place-items: center;
+  padding: 22px 51px 39px;
+  background: linear-gradient(155deg, #075cca 0%, #0649ad 48%, #062f7d 100%);
+  color: #fff;
+}
+
+.pattern {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.brand {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  line-height: 1.2;
+}
+
+.brand strong {
+  display: block;
+  font-size: clamp(17px, 4.4vw, 27px);
+  font-weight: 800;
+  letter-spacing: -.035em;
+}
+
+.brand small {
+  display: block;
+  margin-top: 5px;
+  font-size: clamp(9px, 2.4vw, 12px);
+  font-weight: 600;
+  letter-spacing: .09em;
+}
+
+.mark {
+  display: grid;
+  flex: none;
+  width: 49px;
+  height: 49px;
+  place-items: center;
+  border-radius: 12px;
+  background: linear-gradient(145deg, #9acbff, #5da8fc);
+  color: #063880;
+  font-size: 30px;
+  font-weight: 800;
+  font-style: italic;
+  box-shadow: 0 3px 12px #07296840, inset 0 0 0 1px #fff3;
+}
+
+.close {
+  position: absolute;
+  z-index: 1;
+  top: 14px;
+  right: 15px;
+  display: grid;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid #dbeaffb0;
+  border-radius: 50%;
+  background: #ffffff0a;
+  color: #fff;
+}
+
+.close:hover { background: #ffffff2b; }
+.close:focus-visible { outline: 2px solid #fff; }
+.close[aria-disabled="true"] { opacity: .55; cursor: wait; }
+
+.body {
+  position: relative;
+  min-height: 0;
+  margin-top: -21px;
+  padding: 0 clamp(16px, 5.4vw, 32px) 23px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 12px;
+  border-radius: 43px 43px 0 0;
+  background: #fff;
+}
+
+.tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-inline: clamp(0px, 5vw, 42px);
+  border-bottom: 1px solid #e6ebf4;
+}
+
+.tabs button {
+  min-height: 57px;
+  margin-bottom: -1px;
+  padding: 5px;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: #505c71;
+  font-size: clamp(18px, 4.5vw, 23px);
+  font-weight: 750;
+}
+
+.tabs button[aria-selected="true"] {
+  border-color: #0752ce;
+  color: #0748b4;
+}
+
+.tabs button[aria-disabled="true"] { cursor: wait; }
+.panel { padding-top: 19px; }
+.panel:not([hidden]) { animation: fade 170ms ease-out both; }
+.dialog :is(a, button, input[type="checkbox"]):focus-visible { outline-offset: 2px; }
+
+@keyframes appear {
+  from { opacity: 0; scale: .982; }
+  to { opacity: 1; scale: 1; }
+}
+@keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+
+@media (max-height: 800px) and (min-width: 461px) {
+  .brandHeader { min-height: 107px; padding-block: 13px 31px; }
+  .body { padding-bottom: 16px; }
+  .tabs button { min-height: 49px; }
+  .panel { padding-top: 15px; }
+}
+@media (max-width: 460px), (max-height: 560px) {
+  .brandHeader { min-height: 100px; padding-block: 16px 29px; }
+  .brand { gap: 10px; }
+  .mark { width: 40px; height: 40px; border-radius: 9px; font-size: 24px; }
+  .close { top: 9px; right: 10px; }
+  .body { margin-top: -15px; border-radius: 31px 31px 0 0; }
+  .tabs button { min-height: 45px; }
+  .panel { padding-top: 13px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dialog[open], .dialog::backdrop, .panel:not([hidden]) { animation: none; }
+}

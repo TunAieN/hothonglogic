@@ -82,7 +82,7 @@ export const BatchInfoModal = ({ batch, open, initialValues, loading, onCancel, 
           </div>
         </section>
 
-        <Form<BatchInfoFormValues> form={form} layout="vertical" requiredMark className="vn-batch-info-form">
+        <Form<BatchInfoFormValues> name="vnBatchReceipt" form={form} layout="vertical" requiredMark className="vn-batch-info-form">
           <Form.Item className="vn-batch-info-code" label="Mã lô hàng" name="batchCode"><Input readOnly /></Form.Item>
           <Form.Item name="warehouseId" hidden><Input /></Form.Item>
           <Form.Item name="confirmWarehouse" valuePropName="checked" rules={[{ validator: (_, confirmed) =>

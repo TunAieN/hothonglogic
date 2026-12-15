@@ -65,7 +65,7 @@ const pageSize = 5;
 function getSaveError(error: unknown) {
   const response = (error as { response?: { status?: number; errors?: { message?: string; extensions?: { code?: string } }[] } })?.response;
   const detail = response?.errors?.[0];
-  if (detail?.extensions?.code === "CN_PACKAGE_INVALID_INPUT" || detail?.extensions?.code === "CN_BATCH_FORBIDDEN") {
+  if (detail?.extensions?.code === "CN_PACKAGE_INVALID_INPUT" || detail?.extensions?.code === "CN_BATCH_FORBIDDEN" || detail?.extensions?.code === "CONSIGNMENT_DISPATCH_BLOCKED") {
     return detail.message || "Vui lòng kiểm tra thông tin lô hàng.";
   }
   if (response?.status === 401 || detail?.message === "Unauthenticated.") return "Phiên đăng nhập đã hết hạn.";

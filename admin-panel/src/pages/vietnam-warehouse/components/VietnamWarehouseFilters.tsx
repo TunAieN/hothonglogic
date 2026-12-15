@@ -32,7 +32,7 @@ export const VietnamWarehouseFilters = ({
 }: Props) => {
   return (
     <ManagementFilterPanel activeFilterCount={activeFilterCount}>
-      <Form<VietnamWarehouseFilterValues> form={form} layout="vertical" onFinish={onSearch}>
+      <Form<VietnamWarehouseFilterValues> name="vnWarehouseFilters" form={form} layout="vertical" onFinish={onSearch}>
         <Row gutter={[16, 0]}>
           <Col xs={24} md={12} xl={8}>
             <Form.Item label="Mã lô hàng" name="batchCode">

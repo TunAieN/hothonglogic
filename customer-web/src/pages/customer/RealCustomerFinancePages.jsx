@@ -5,7 +5,7 @@ import { AlertCircle, ArrowLeft, ArrowRight, Calculator, CalendarDays, CheckCirc
 import {
   createCustomerTopupIntent, createVoucherSepayIntent,
   getCustomerFinanceSummary, getCustomerPaymentIntent, getCustomerPaymentIntents,
-  getCustomerPaymentVouchers, payVoucherFromWallet, payVouchersFromWallet,
+  getCustomerPaymentVouchers, getCustomerPaymentVoucher, payVoucherFromWallet, payVouchersFromWallet,
 } from "../../api/customerPortal.js";
 import { EmptyState, LoadingState, Modal, PageHeader } from "../../components/customer/PortalComponents.jsx";
 import { formatDateTime, formatVnd } from "../../utils/customerFormatters.js";
@@ -13,6 +13,7 @@ import styles from "../../components/customer/CustomerPortal.module.css";
 import feature from "../../components/customer/CustomerPortalFeatures.module.css";
 import { CustomerPaymentCollection } from "./CustomerPaymentCollection.jsx";
 import WalletLedger from './WalletLedger.jsx';
+import FinancialPositionSummary from '../../components/customer/FinancialPositionSummary.jsx';
 
 const idempotencyKey = () => globalThis.crypto?.randomUUID?.() || `portal-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 const TOPUP_AMOUNTS = [50000, 100000, 200000, 500000, 1000000];
@@ -22,8 +23,10 @@ const PAYMENT_POLL_INTERVAL_MS = 8000;
 const TERMINAL_PAYMENT_STATES = new Set(["completed", "failed", "cancelled", "reconciliation_needed"]);
 const VOUCHER_TYPE_META = {
   deposit: ["Đặt cọc", "deposit"], shipping: ["Phí vận chuyển", "shipping"],
+  shipping_deposit: ["Cọc vận chuyển ký gửi", "deposit"],
   order: ["Thanh toán đơn hàng", "order"], order_payment: ["Thanh toán đơn hàng", "order"],
   surcharge: ["Phí phát sinh", "surcharge"],
+  financial_settlement: ["Quyết toán hủy đơn", "order"],
 };
 const voucherTypeMeta = (type) => VOUCHER_TYPE_META[type] || ["Phiếu thanh toán", "other"];
 const formatRemaining = (milliseconds) => {
@@ -63,6 +66,8 @@ export function PaymentQr({ intent, voucher = null, onCompleted, onUpdated, webh
   const [remainingMs, setRemainingMs] = useState(null);
   const [refreshNonce, setRefreshNonce] = useState(0);
   const completionReported = useRef(false);
+  const callbacks = useRef({ onCompleted, onUpdated });
+  useEffect(() => { callbacks.current = { onCompleted, onUpdated }; }, [onCompleted, onUpdated]);
   useEffect(() => {
     if (!current?.expires_at || current.status !== "pending") return undefined;
     let interval = null;
@@ -82,22 +87,26 @@ export function PaymentQr({ intent, voucher = null, onCompleted, onUpdated, webh
     let disposed = false;
     let timer = null;
     let controller = null;
+    let inFlight = false;
     const schedule = (delay = PAYMENT_POLL_INTERVAL_MS) => {
+      if (timer) window.clearTimeout(timer);
       if (!disposed) timer = window.setTimeout(poll, delay);
     };
     const poll = async () => {
+      if (disposed || inFlight) return;
       if (document.visibilityState === "hidden") { schedule(); return; }
+      inFlight = true;
       controller = new AbortController();
       try {
         const { intent: next } = await getCustomerPaymentIntent(intent.reference, { signal: controller.signal });
         if (disposed) return;
         setCurrent(next);
-        onUpdated?.(next);
+        callbacks.current.onUpdated?.(next);
         setPollNotice("");
         const state = next.display_status || next.status;
         if (next.status === "completed" && !completionReported.current) {
           completionReported.current = true;
-          onCompleted?.(next);
+          callbacks.current.onCompleted?.(next);
         }
         if (!TERMINAL_PAYMENT_STATES.has(state) && ["pending", "expired"].includes(next.status)) schedule();
       } catch (reason) {
@@ -107,15 +116,22 @@ export function PaymentQr({ intent, voucher = null, onCompleted, onUpdated, webh
           : PAYMENT_POLL_INTERVAL_MS;
         setPollNotice(reason?.status === 429 ? "Tạm dừng kiểm tra trạng thái do giới hạn truy cập." : "Chưa thể cập nhật trạng thái. Hệ thống sẽ thử lại sau.");
         schedule(retryDelay);
+      } finally {
+        inFlight = false;
       }
     };
+    const recover = () => { if (document.visibilityState !== "hidden") schedule(0); };
+    window.addEventListener("online", recover);
+    document.addEventListener("visibilitychange", recover);
     schedule(refreshNonce ? 0 : PAYMENT_POLL_INTERVAL_MS);
     return () => {
       disposed = true;
       if (timer) window.clearTimeout(timer);
       controller?.abort();
+      window.removeEventListener("online", recover);
+      document.removeEventListener("visibilitychange", recover);
     };
-  }, [intent?.reference, intent?.status, onCompleted, onUpdated, refreshNonce]);
+  }, [intent?.reference, intent?.status, refreshNonce]);
   if (!current) return null;
   const displayStatus = current.display_status || current.status;
   const status = {
@@ -172,8 +188,8 @@ function VoucherPaymentChoice({ action, summary, method, setMethod, busy, intent
   const balance = Number(summary?.balance_vnd) || 0;
   const shortage = Math.max(0, amount - balance);
   const bankEnabled = summary?.sepay_available === true && summary?.sepay_webhook_enabled === true
-    && (voucher.type === "deposit" ? summary?.deposit_auto_confirmation_enabled === true : summary?.direct_voucher_payment_enabled === true);
-  if (intent) return <div className={feature.voucherPaymentFlow}><button type="button" className={feature.paymentBack} onClick={onBack}><ArrowLeft /> Chọn phương thức khác</button><PaymentQr intent={intent} voucher={voucher} onCompleted={onCompleted} onUpdated={onUpdated} webhookEnabled={summary?.sepay_webhook_enabled === true} /></div>;
+    && (['deposit', 'shipping_deposit'].includes(voucher.type) ? summary?.deposit_auto_confirmation_enabled === true : summary?.direct_voucher_payment_enabled === true);
+  if (intent) return <div className={feature.voucherPaymentFlow}><button type="button" className={feature.paymentBack} onClick={onBack}><ArrowLeft /> Chọn phương thức khác</button><PaymentQr key={intent.reference} intent={intent} voucher={voucher} onCompleted={onCompleted} onUpdated={onUpdated} webhookEnabled={summary?.sepay_webhook_enabled === true} /></div>;
   return <div className={feature.voucherPaymentFlow}>
     <section className={feature.paymentVoucherSummary}><div><small>Mã phiếu</small><strong>{voucher.code}</strong></div><div><small>Loại hóa đơn</small><strong>{voucherTypeMeta(voucher.type)[0]}</strong></div><div><small>Số tiền cần thanh toán</small><strong>{formatVnd(amount)}</strong></div></section>
     <div className={feature.paymentMethodCards} role="radiogroup" aria-label="Phương thức thanh toán"><button type="button" role="radio" aria-checked={method === "wallet"} data-active={method === "wallet"} onClick={() => setMethod("wallet")}><span><WalletCards /></span><div><strong>Ví VietTrung</strong><small>Thanh toán ngay từ số dư khả dụng</small></div></button><button type="button" role="radio" aria-checked={method === "bank"} data-active={method === "bank"} onClick={() => setMethod("bank")}><span><QrCode /></span><div><strong>Chuyển khoản VietQR</strong><small>SePay tự động đối soát khi tiền đến</small></div></button></div>
@@ -190,10 +206,22 @@ export function RealWalletPage() {
   const [appliedFilters, setAppliedFilters] = useState(EMPTY_INTENT_FILTERS);
   const [pagination, setPagination] = useState({ current_page: 1, last_page: 1, total: 0, per_page: DEFAULT_PAGE_SIZE });
   const createLock = useRef(false); const requestState = useRef(null); const listRequestId = useRef(0); const completedIntents = useRef(new Set());
+  const pendingReferences = useRef(new Set());
+  const summaryRequestId = useRef(0);
+  const acceptIntents = useCallback((rows) => {
+    for (const row of rows) {
+      if (row.status === "pending") pendingReferences.current.add(row.reference);
+      if (row.status === "completed" && pendingReferences.current.has(row.reference) && !completedIntents.current.has(row.reference)) {
+        completedIntents.current.add(row.reference);
+        setSuccessNotice({ reference: row.reference, amount_vnd: Number(row.amount_vnd), type: row.type });
+        pendingReferences.current.delete(row.reference);
+      }
+    }
+    setIntents(rows);
+  }, []);
   const loadTransactions = useCallback(async ({ intentFilters, page, perPage }) => {
     const requestId = ++listRequestId.current;
     setLoading(true);
-    setError("");
     try {
       let payments = await getCustomerPaymentIntents({ ...intentFilters, page, per_page: perPage });
       if (requestId !== listRequestId.current) return null;
@@ -210,7 +238,7 @@ export function RealWalletPage() {
         total: Math.max(0, Number(meta.total) || 0),
         per_page: perPage,
       };
-      setIntents(payments.data || []);
+      acceptIntents(payments.data || []);
       setPagination(nextPagination);
       return nextPagination;
     } catch (reason) {
@@ -219,14 +247,16 @@ export function RealWalletPage() {
     } finally {
       if (requestId === listRequestId.current) setLoading(false);
     }
-  }, []);
+  }, [acceptIntents]);
   const loadSummary = useCallback(async () => {
+    const requestId = ++summaryRequestId.current;
     try {
       const nextSummary = await getCustomerFinanceSummary();
+      if (requestId !== summaryRequestId.current) return null;
       setSummary(nextSummary);
       return nextSummary;
     } catch (reason) {
-      setError(reason.message || "Không thể tải dữ liệu ví.");
+      if (requestId === summaryRequestId.current) setError(reason.message || "Không thể tải dữ liệu ví.");
       return null;
     }
   }, []);
@@ -240,7 +270,7 @@ export function RealWalletPage() {
       if (!active || requestId !== listRequestId.current) return;
       const meta = payments.meta || {};
       setSummary(nextSummary);
-      setIntents(payments.data || []);
+      acceptIntents(payments.data || []);
       setPagination({
         current_page: Math.max(1, Number(meta.current_page) || 1),
         last_page: Math.max(1, Number(meta.last_page) || 1),
@@ -254,7 +284,7 @@ export function RealWalletPage() {
       setLoading(false);
     });
     return () => { active = false; listRequestId.current += 1; };
-  }, []);
+  }, [acceptIntents]);
   useEffect(() => {
     if (!retryUntil) return undefined;
     const remaining = retryUntil - Date.now();
@@ -331,9 +361,10 @@ export function RealWalletPage() {
   const refreshWalletData = useCallback(async () => {
     const [nextSummary, nextPagination] = await Promise.all([loadSummary(), refreshTransactions()]);
     if (!nextSummary || !nextPagination) {
-      setError("Giao dịch đã hoàn tất nhưng chưa thể làm mới đầy đủ số dư và lịch sử. Vui lòng thử lại.");
+      setError("Hiện chưa thể làm mới đầy đủ số dư và lịch sử. Dữ liệu đang hiển thị chưa được đồng bộ; vui lòng thử lại.");
       return false;
     }
+    setError("");
     return true;
   }, [loadSummary, refreshTransactions]);
   const handlePaymentCompleted = useCallback((completedIntent) => {
@@ -345,6 +376,24 @@ export function RealWalletPage() {
     setSuccessNotice({ reference: completedIntent.reference, amount_vnd: Number(completedIntent.amount_vnd), type: completedIntent.type });
     refreshWalletData();
   }, [refreshWalletData]);
+  useEffect(() => {
+    if (qrOpen) return undefined;
+    let disposed = false; let timer = null; let running = false;
+    const refresh = async () => {
+      if (disposed || running) return;
+      if (timer) window.clearTimeout(timer);
+      if (document.visibilityState !== "hidden") {
+        running = true;
+        try { await refreshWalletData(); } finally { running = false; }
+      }
+      if (!disposed) timer = window.setTimeout(refresh, 15000);
+    };
+    const recover = () => { void refresh(); };
+    timer = window.setTimeout(refresh, 15000);
+    window.addEventListener("online", recover);
+    document.addEventListener("visibilitychange", recover);
+    return () => { disposed = true; window.clearTimeout(timer); window.removeEventListener("online", recover); document.removeEventListener("visibilitychange", recover); };
+  }, [qrOpen, refreshWalletData]);
   const openIntent = (item) => { setSelectedIntent(item); setQrOpen(true); };
   const updateSelectedIntent = useCallback((next) => {
     setSelectedIntent(next);
@@ -390,23 +439,74 @@ export function RealOrderPaymentsPage() {
   const [paymentSuccess, setPaymentSuccess] = useState("");
   const [filters, setFilters] = useState({ tab: "all", search: "", type: "", status: "", from: "", to: "" });
   const [selected, setSelected] = useState([]); const [page, setPage] = useState(1); const [perPage, setPerPage] = useState(10); const [checkout, setCheckout] = useState(null); const [detail, setDetail] = useState(null);
-  const [referenceTime] = useState(() => Date.now());
-  const load = useCallback(async () => { await Promise.resolve(); setError(""); try { const [s, v] = await Promise.all([getCustomerFinanceSummary(), getCustomerPaymentVouchers({ per_page: 100 })]); setSummary(s); setVouchers(v.data); } catch (reason) { setError(reason.message || "Không thể tải phiếu thanh toán."); } }, []);
+  const [linkedVoucherId] = useState(() => new URLSearchParams(window.location.search).get('voucher'));
+  const invalidVoucherLink = Boolean(linkedVoucherId && !/^[1-9]\d*$/.test(linkedVoucherId));
+  const [linkedError, setLinkedError] = useState(invalidVoucherLink ? 'Liên kết phiếu thanh toán không hợp lệ.' : '');
   useEffect(() => {
-    const initial = window.setTimeout(() => { void load(); }, 0);
-    const timer = window.setInterval(() => { if (document.visibilityState === "visible") void load(); }, 15000);
-    return () => { window.clearTimeout(initial); window.clearInterval(timer); };
+    if (!linkedVoucherId || invalidVoucherLink) return;
+    const controller = new AbortController();
+    getCustomerPaymentVoucher(linkedVoucherId, { signal: controller.signal })
+      .then(({ voucher }) => { if (!controller.signal.aborted) setDetail(voucher); })
+      .catch(reason => { if (!controller.signal.aborted) setLinkedError(reason.message || 'Không tìm thấy phiếu thanh toán thuộc tài khoản của bạn.'); });
+    return () => controller.abort();
+  }, [linkedVoucherId, invalidVoucherLink]);
+  const [referenceTime] = useState(() => Date.now());
+  const loadRequest = useRef({ id: 0, controller: null });
+  const load = useCallback(async () => {
+    const id = ++loadRequest.current.id;
+    loadRequest.current.controller?.abort();
+    const controller = new AbortController(); loadRequest.current.controller = controller;
+    try {
+      const [s, v] = await Promise.all([getCustomerFinanceSummary({ signal: controller.signal }), getCustomerPaymentVouchers({ per_page: 100 }, { signal: controller.signal })]);
+      if (id !== loadRequest.current.id || controller.signal.aborted) return false;
+      setSummary(s); setVouchers(v.data); setError(""); return { summary: s, vouchers: v.data };
+    } catch (reason) {
+      if (id === loadRequest.current.id && !controller.signal.aborted) setError(reason.message || "Chưa thể đồng bộ phiếu thanh toán. Dữ liệu đang hiển thị có thể chưa cập nhật.");
+      return false;
+    }
+  }, []);
+  useEffect(() => {
+    const requests = loadRequest.current;
+    let disposed = false; let timer = null; let running = false;
+    const refresh = async () => {
+      if (disposed || running) return;
+      if (timer) window.clearTimeout(timer);
+      if (document.visibilityState !== "hidden") { running = true; try { await load(); } finally { running = false; } }
+      if (!disposed) timer = window.setTimeout(refresh, 15000);
+    };
+    const recover = () => { void refresh(); };
+    timer = window.setTimeout(refresh, 0);
+    window.addEventListener("online", recover); document.addEventListener("visibilitychange", recover);
+    return () => { disposed = true; window.clearTimeout(timer); requests.controller?.abort(); window.removeEventListener("online", recover); document.removeEventListener("visibilitychange", recover); };
   }, [load]);
   const openPayment = (voucher, vipCodPrepaymentVnd = null) => { setPaymentSuccess(""); setIntent(null); setPaymentMethod("wallet"); setPaymentAction({ voucher, vipCodPrepaymentVnd, idempotencyKey: idempotencyKey() }); };
   const paymentInput = (action) => ({ idempotency_key: action.idempotencyKey, ...(action.vipCodPrepaymentVnd != null ? { vip_cod_prepayment_vnd: action.vipCodPrepaymentVnd } : {}) });
-  const walletPay = async () => { const action = paymentAction; if (!action) return; setBusy(`wallet-${action.voucher.id}`); setError(""); try { await payVoucherFromWallet(action.voucher.id, paymentInput(action)); setPaymentAction(null); setIntent(null); await load(); } catch (reason) { setError(reason.message); } finally { setBusy(null); } };
+  const walletPay = async () => {
+    const action = paymentAction; if (!action) return;
+    setBusy(`wallet-${action.voucher.id}`); setError("");
+    try {
+      const result = await payVoucherFromWallet(action.voucher.id, paymentInput(action));
+      setPaymentAction(null); setIntent(null);
+      if (result?.intent?.status === "completed") setPaymentSuccess(`Thanh toán phiếu ${action.voucher.code} đã được xác nhận thành công.`);
+      await load();
+      if (result?.intent?.status !== "completed") setError("Yêu cầu đang chờ backend xác nhận. Chưa thể thông báo thanh toán thành công.");
+    } catch (reason) {
+      setError(reason.message);
+      if (reason?.outcomeUnknown) {
+        const state = await load();
+        if (state?.vouchers.some((row) => row.id === action.voucher.id && row.status === "paid")) {
+          setPaymentSuccess(`Backend xác nhận phiếu ${action.voucher.code} đã được thanh toán.`); setPaymentAction(null); setIntent(null);
+        } else if (state) setError("Chưa có xác nhận thanh toán cho phiếu này. Yêu cầu sẽ không tự gửi lại; hãy theo dõi trạng thái hiện có.");
+      }
+    } finally { setBusy(null); }
+  };
   const sepayPay = async () => { const action = paymentAction; if (!action) return; setBusy(`sepay-${action.voucher.id}`); setError(""); try { const result = await createVoucherSepayIntent(action.voucher.id, paymentInput(action)); setIntent(result.intent); } catch (reason) { setError(reason.message); } finally { setBusy(null); } };
   const isExpired = (voucher) => voucher.status !== "paid" && voucher.status !== "cancelled" && voucher.expires_at && new Date(voucher.expires_at).getTime() <= referenceTime;
   const isEligible = (voucher) => !voucher.direct_payment_held && voucher.checkout_method !== "pickup"
     && (voucher.checkout_method !== "cod" || voucher.can_pay_checkout_cod_directly)
     && ["waiting_payment", "partial_paid"].includes(voucher.status) && !isExpired(voucher) && Number(voucher.remaining_vnd) > 0;
   const statusKey = (voucher) => isExpired(voucher) ? "expired" : voucher.status;
-  const typeMeta = (type) => ({ deposit: ["Đặt cọc", "deposit"], shipping: ["Phí vận chuyển", "shipping"], order: ["Thanh toán đơn hàng", "order"], order_payment: ["Thanh toán đơn hàng", "order"], surcharge: ["Phí phát sinh", "surcharge"] }[type] || [type || "Loại khác", "other"]);
+  const typeMeta = voucherTypeMeta;
   const statusMeta = (voucher) => ["collected", "transferred"].includes(voucher.carrier_collection_status)
     ? ["GHN Staging đã thu hộ", "success"]
     : ({ waiting_payment: ["Chờ thanh toán", "pending"], partial_paid: ["Thanh toán một phần", "pending"], paid: ["Đã thanh toán", "success"], cancelled: ["Đã hủy", "cancelled"], expired: ["Hết hạn", "expired"], draft: ["Bản nháp", "muted"] }[statusKey(voucher)] || [voucher.status, "muted"]);
@@ -425,7 +525,26 @@ export function RealOrderPaymentsPage() {
   const selectedRows = vouchers.filter((voucher) => selected.includes(voucher.id) && isEligible(voucher)); const selectedTotal = selectedRows.reduce((sum, voucher) => sum + Number(voucher.remaining_vnd), 0); const pageEligible = pageRows.filter(isEligible); const allPageSelected = pageEligible.length > 0 && pageEligible.every((voucher) => selected.includes(voucher.id));
   const updateFilters = (next) => { setFilters((value) => ({ ...value, ...next })); setPage(1); };
   const togglePage = () => setSelected((current) => allPageSelected ? current.filter((id) => !pageEligible.some((voucher) => voucher.id === id)) : [...new Set([...current, ...pageEligible.map((voucher) => voucher.id)])]);
-  const batchPay = async () => { if (!checkout) return; setBusy("checkout"); setError(""); try { await payVouchersFromWallet({ voucher_ids: checkout.voucherIds, idempotency_key: checkout.idempotencyKey }); setCheckout(null); setSelected([]); await load(); } catch (reason) { setError(reason.message || "Không thể thanh toán các phiếu đã chọn."); } finally { setBusy(null); } };
+  const batchPay = async () => {
+    if (!checkout) return;
+    setBusy("checkout"); setError("");
+    try {
+      const result = await payVouchersFromWallet({ voucher_ids: checkout.voucherIds, idempotency_key: checkout.idempotencyKey });
+      const completed = result?.intents?.length === checkout.voucherIds.length && result.intents.every((row) => row.status === "completed");
+      setCheckout(null); setSelected([]);
+      if (completed) setPaymentSuccess("Thanh toán các phiếu đã chọn đã được backend xác nhận thành công.");
+      await load();
+      if (!completed) setError("Yêu cầu đang chờ backend xác nhận. Chưa thể thông báo thanh toán thành công.");
+    } catch (reason) {
+      setError(reason.message || "Không thể thanh toán các phiếu đã chọn.");
+      if (reason?.outcomeUnknown) {
+        const state = await load();
+        if (state && checkout.voucherIds.every((id) => state.vouchers.some((row) => row.id === id && row.status === "paid"))) {
+          setPaymentSuccess("Backend xác nhận các phiếu đã chọn đã được thanh toán."); setCheckout(null); setSelected([]);
+        } else if (state) setError("Chưa có xác nhận thanh toán đầy đủ. Yêu cầu sẽ không tự gửi lại; hãy theo dõi trạng thái hiện có.");
+      }
+    } finally { setBusy(null); }
+  };
   const cards = [
     { label: "Số dư ví", value: summary?.balance_vnd, note: "Số dư khả dụng", icon: WalletCards, tone: "wallet" },
     { label: "Tổng phải thanh toán", value: summary?.outstanding_vnd, note: `${stats.pendingCount} phiếu còn công nợ`, icon: FileText, tone: "total" },
@@ -437,17 +556,19 @@ export function RealOrderPaymentsPage() {
     <div className={feature.paymentStats}>{cards.map(({ label, value, note, icon: Icon, tone }) => <article key={label} data-tone={tone}><span><Icon /></span><div><small>{label}</small><strong>{formatVnd(value)}</strong><p>{note}</p></div></article>)}</div>
     {paymentSuccess && <p role="status" className={feature.notice}><CheckCircle2 /> {paymentSuccess}</p>}
     <ErrorMessage message={error} retry={load} />
+    <ErrorMessage message={linkedError} />
     <section className={feature.voucherFilters}><div className={feature.voucherTabs}>{[["all", "Tất cả", counts.all], ["pending", "Chờ thanh toán", counts.pending], ["paid", "Đã thanh toán", counts.paid], ["expired", "Hết hạn", counts.expired], ["cancelled", "Đã hủy", counts.cancelled]].map(([key, label, count]) => <button type="button" key={key} aria-selected={filters.tab === key} onClick={() => updateFilters({ tab: key })}>{label} <b>({count})</b></button>)}</div><div className={feature.voucherFilterGrid}><label className={feature.voucherSearch}><Search /><input aria-label="Tìm phiếu thanh toán" value={filters.search} onChange={(event) => updateFilters({ search: event.target.value })} placeholder="Tìm mã phiếu, mã đơn, nội dung..." /></label><label><span>Loại phiếu</span><select aria-label="Loại phiếu" value={filters.type} onChange={(event) => updateFilters({ type: event.target.value })}><option value="">Tất cả</option>{[...new Set(vouchers.map((item) => item.type).filter(Boolean))].map((type) => <option key={type} value={type}>{typeMeta(type)[0]}</option>)}</select></label><label><span>Trạng thái</span><select aria-label="Trạng thái phiếu" value={filters.status} onChange={(event) => updateFilters({ status: event.target.value })}><option value="">Tất cả</option><option value="pending">Chờ thanh toán</option><option value="paid">Đã thanh toán</option><option value="expired">Hết hạn</option><option value="cancelled">Đã hủy</option></select></label><div className={feature.voucherDates}><CalendarDays /><input aria-label="Từ ngày" type="date" value={filters.from} onChange={(event) => updateFilters({ from: event.target.value })} /><ArrowRight /><input aria-label="Đến ngày" type="date" value={filters.to} onChange={(event) => updateFilters({ to: event.target.value })} /></div></div></section>
     {selectedRows.length > 0 && <section className={feature.checkoutBar}><div><CheckCircle2 /><span>Đã chọn <b>{selectedRows.length} phiếu</b></span><i /><span>Tổng tiền: <strong>{formatVnd(selectedTotal)}</strong></span></div><button type="button" onClick={() => setCheckout({ voucherIds: selectedRows.map((item) => item.id), idempotencyKey: idempotencyKey() })}><CreditCard /> Thanh toán (Checkout)</button></section>}
-    <section className={feature.voucherPanel}>{!summary && !error ? <LoadingState /> : pageRows.length ? <><div className={feature.voucherTableWrap}><table><thead><tr><th><input type="checkbox" aria-label="Chọn tất cả phiếu hợp lệ trên trang" checked={allPageSelected} onChange={togglePage} /></th><th>Mã phiếu</th><th>Loại phiếu</th><th>Ngày tạo</th><th>Nội dung</th><th>Số tiền</th><th>Trạng thái</th><th>Còn lại</th><th>Thao tác</th></tr></thead><tbody>{pageRows.map((voucher) => { const [typeLabel, typeTone] = typeMeta(voucher.type); const [statusLabel, statusTone] = statusMeta(voucher); const eligible = isEligible(voucher); return <tr key={voucher.id} className={selected.includes(voucher.id) ? feature.voucherSelected : ""}><td><input type="checkbox" aria-label={`Chọn phiếu ${voucher.code}`} disabled={!eligible} checked={selected.includes(voucher.id)} onChange={() => setSelected((current) => current.includes(voucher.id) ? current.filter((id) => id !== voucher.id) : [...current, voucher.id])} /></td><td><strong>{voucher.code}</strong></td><td><span className={`${feature.voucherType} ${feature[`voucherType_${typeTone}`]}`}>{typeLabel}</span></td><td>{formatDateTime(voucher.created_at)}</td><td>{voucher.content || voucher.order_code || "—"}</td><td><strong>{formatVnd(voucher.total_vnd)}</strong></td><td><span className={`${feature.voucherStatus} ${feature[`voucherStatus_${statusTone}`]}`}>{statusLabel}</span></td><td><strong>{formatVnd(voucher.remaining_vnd)}</strong></td><td><div className={feature.voucherActions}>{eligible && <button type="button" disabled={busy} onClick={() => openPayment(voucher)}>Thanh toán</button>}<button type="button" aria-label={`Xem chi tiết ${voucher.code}`} onClick={() => setDetail(voucher)}><Eye /></button></div></td></tr>; })}</tbody></table></div><footer className={feature.voucherPagination}><span>Hiển thị {(safePage - 1) * perPage + 1}–{Math.min(safePage * perPage, filtered.length)} trong {filtered.length} phiếu</span><label>Số dòng/trang <select aria-label="Số phiếu mỗi trang" value={perPage} onChange={(event) => { setPerPage(Number(event.target.value)); setPage(1); }}><option value="10">10</option><option value="20">20</option><option value="50">50</option></select></label><div><button type="button" aria-label="Trang trước" disabled={safePage === 1} onClick={() => setPage(safePage - 1)}><ArrowLeft /></button>{Array.from({ length: lastPage }, (_, index) => index + 1).map((value) => <button type="button" key={value} aria-current={safePage === value ? "page" : undefined} onClick={() => setPage(value)}>{value}</button>)}<button type="button" aria-label="Trang sau" disabled={safePage === lastPage} onClick={() => setPage(safePage + 1)}><ArrowRight /></button></div></footer></> : <EmptyState title="Không có phiếu phù hợp" description="Thử thay đổi bộ lọc để xem các phiếu khác." />}</section>
+    <section className={feature.voucherPanel}>{!summary && !error ? <LoadingState /> : pageRows.length ? <><div className={feature.voucherTableWrap}><table><thead><tr><th><input type="checkbox" aria-label="Chọn tất cả phiếu hợp lệ trên trang" checked={allPageSelected} onChange={togglePage} /></th><th>Mã phiếu</th><th>Loại phiếu</th><th>Ngày tạo</th><th>Nội dung</th><th>Số tiền</th><th>Trạng thái</th><th>Còn lại</th><th>Thao tác</th></tr></thead><tbody>{pageRows.map((voucher) => { const [typeLabel, typeTone] = typeMeta(voucher.type); const [statusLabel, statusTone] = statusMeta(voucher); const eligible = isEligible(voucher); return <tr key={voucher.id} className={selected.includes(voucher.id) ? feature.voucherSelected : ""}><td><input type="checkbox" aria-label={`Chọn phiếu ${voucher.code}`} disabled={!eligible} checked={selected.includes(voucher.id)} onChange={() => setSelected((current) => current.includes(voucher.id) ? current.filter((id) => id !== voucher.id) : [...current, voucher.id])} /></td><td><strong>{voucher.code}</strong></td><td><span className={`${feature.voucherType} ${feature[`voucherType_${typeTone}`]}`}>{typeLabel}</span></td><td>{formatDateTime(voucher.created_at)}</td><td>{voucher.content || voucher.order_code || "—"}</td><td><strong>{formatVnd(voucher.financial_position?.net_payable_vnd ?? voucher.total_vnd)}</strong>{voucher.financial_position && <small>Phiếu gốc {formatVnd(voucher.total_vnd)}</small>}</td><td><span className={`${feature.voucherStatus} ${feature[`voucherStatus_${statusTone}`]}`}>{statusLabel}</span></td><td><strong>{formatVnd(voucher.remaining_vnd)}</strong></td><td><div className={feature.voucherActions}>{eligible && <button type="button" disabled={busy} onClick={() => openPayment(voucher)}>Thanh toán</button>}<button type="button" aria-label={`Xem chi tiết ${voucher.code}`} onClick={() => setDetail(voucher)}><Eye /></button></div></td></tr>; })}</tbody></table></div><footer className={feature.voucherPagination}><span>Hiển thị {(safePage - 1) * perPage + 1}–{Math.min(safePage * perPage, filtered.length)} trong {filtered.length} phiếu</span><label>Số dòng/trang <select aria-label="Số phiếu mỗi trang" value={perPage} onChange={(event) => { setPerPage(Number(event.target.value)); setPage(1); }}><option value="10">10</option><option value="20">20</option><option value="50">50</option></select></label><div><button type="button" aria-label="Trang trước" disabled={safePage === 1} onClick={() => setPage(safePage - 1)}><ArrowLeft /></button>{Array.from({ length: lastPage }, (_, index) => index + 1).map((value) => <button type="button" key={value} aria-current={safePage === value ? "page" : undefined} onClick={() => setPage(value)}>{value}</button>)}<button type="button" aria-label="Trang sau" disabled={safePage === lastPage} onClick={() => setPage(safePage + 1)}><ArrowRight /></button></div></footer></> : <EmptyState title="Không có phiếu phù hợp" description="Thử thay đổi bộ lọc để xem các phiếu khác." />}</section>
     <Modal open={Boolean(paymentAction)} onClose={() => { if (!busy) { setPaymentAction(null); setIntent(null); } }} title={intent ? "Thanh toán qua VietQR" : "Chọn phương thức thanh toán"} description={intent ? "Theo dõi trạng thái thanh toán và chờ SePay đối soát tự động." : "Thanh toán bằng Ví VietTrung hoặc chuyển khoản trực tiếp qua VietQR/SePay."} className={`${feature.paymentChoiceModal} ${intent ? `${feature.paymentModal} ${feature.vietqrModal}` : ""}`} icon={CreditCard}>{paymentAction && <VoucherPaymentChoice action={paymentAction} summary={summary} method={paymentMethod} setMethod={setPaymentMethod} busy={busy} intent={intent} onWalletPay={walletPay} onBankPay={sepayPay} onBack={() => setIntent(null)} onUpdated={setIntent} onCompleted={() => { setPaymentSuccess(`Thanh toán phiếu ${paymentAction.voucher.code} đã được xác nhận thành công.`); setPaymentAction(null); setIntent(null); load(); }} />}</Modal>
     <Modal open={Boolean(checkout)} onClose={() => { if (!busy) setCheckout(null); }} title="Xác nhận checkout nhiều phiếu" description="Các phiếu được thanh toán nguyên tử bằng số dư ví; nếu một phiếu lỗi, toàn bộ checkout được hoàn tác.">{checkout && <div className={feature.batchCheckout}><div className={feature.batchVoucherList}>{selectedRows.map((voucher) => <div key={voucher.id}><span><b>{voucher.code}</b><small>{typeMeta(voucher.type)[0]}</small></span><strong>{formatVnd(voucher.remaining_vnd)}</strong></div>)}</div><dl><div><dt>Tổng thanh toán</dt><dd>{formatVnd(selectedTotal)}</dd></div><div><dt>Số dư ví</dt><dd>{formatVnd(summary.balance_vnd)}</dd></div><div><dt>Số dư sau thanh toán</dt><dd>{formatVnd(summary.balance_vnd - selectedTotal)}</dd></div></dl><p><Info /> SePay hiện chỉ liên kết một intent với một phiếu. Checkout nhiều phiếu dùng phương thức ví để không làm sai quan hệ đối soát.</p><div className={feature.actions}><button type="button" className={feature.secondary} disabled={busy} onClick={() => setCheckout(null)}>Hủy</button><button type="button" className={feature.primary} disabled={busy || summary.balance_vnd < selectedTotal} onClick={batchPay}>{busy === "checkout" ? "Đang thanh toán..." : "Thanh toán bằng số dư ví"}</button></div></div>}</Modal>
     <Modal open={Boolean(detail)} onClose={() => setDetail(null)} title="Chi tiết phiếu thanh toán" description={detail?.code}>{detail && <>
+      <FinancialPositionSummary voucher={detail} />
       {detail.charge_breakdown?.length > 0 && <div className={feature.confirmPayment}><dl>
         {detail.charge_breakdown.map((item) => <div key={item.id}><dt>{item.description}</dt><dd>{formatVnd(item.amount_vnd)}</dd></div>)}
       </dl></div>}
-      <div className={feature.confirmPayment}><dl><div><dt>Loại phiếu</dt><dd>{typeMeta(detail.type)[0]}</dd></div><div><dt>Nội dung</dt><dd>{detail.content || "—"}</dd></div><div><dt>Tổng tiền</dt><dd>{formatVnd(detail.total_vnd)}</dd></div><div><dt>Đã thanh toán</dt><dd>{formatVnd(detail.paid_vnd)}</dd></div><div><dt>Còn lại</dt><dd>{formatVnd(detail.remaining_vnd)}</dd></div></dl></div>
-      {detail.type !== "deposit" && (detail.checkout_method || (summary?.collection_installed ?? summary?.collection_available)) && <CustomerPaymentCollection
+      <div className={feature.confirmPayment}><dl><div><dt>Loại phiếu</dt><dd>{typeMeta(detail.type)[0]}</dd></div><div><dt>Nội dung</dt><dd>{detail.content || "—"}</dd></div>{detail.charge_breakdown?.length > 0 && <div><dt>Tổng trước khấu trừ</dt><dd>{formatVnd(detail.gross_before_deductions_vnd)}</dd></div>}<div><dt>{detail.financial_position ? 'Tổng phiếu gốc' : detail.charge_breakdown?.length ? 'Tổng phải trả' : 'Tổng tiền'}</dt><dd>{formatVnd(detail.total_vnd)}</dd></div><div><dt>Đã thanh toán</dt><dd>{formatVnd(detail.paid_vnd)}</dd></div><div><dt>Còn lại</dt><dd>{formatVnd(detail.remaining_vnd)}</dd></div></dl></div>
+      {!['deposit', 'shipping_deposit', 'financial_settlement'].includes(detail.type) && (detail.checkout_method || (summary?.collection_installed ?? summary?.collection_available)) && <CustomerPaymentCollection
         key={detail.id} voucherId={detail.id}
         onVipCodPrepay={(amount) => { setDetail(null); openPayment(detail, amount); }}
         onPrepay={isEligible(vouchers.find((voucher) => voucher.id === detail.id) ?? detail) || detail.checkout_method === "cod"

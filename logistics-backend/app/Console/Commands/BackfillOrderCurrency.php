@@ -7,6 +7,7 @@ use App\Services\Orders\OrderPricingService;
 use App\Support\BusinessWriteGuard;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Throwable;
 
 class BackfillOrderCurrency extends Command
@@ -88,6 +89,7 @@ class BackfillOrderCurrency extends Command
 
         $query = Order::query()
             ->with('items')
+            ->when(Schema::hasColumn('orders', 'service_order_kind'), fn ($query) => $query->where(fn ($kinds) => $kinds->whereNull('service_order_kind')->orWhere('service_order_kind', 'purchase')))
             ->when($orderIds !== [], fn ($query) => $query->whereIn('id', $orderIds))
             ->orderBy('id');
 

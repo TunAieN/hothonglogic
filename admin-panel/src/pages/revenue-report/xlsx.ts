@@ -3,7 +3,10 @@ import type { FinancialReport, FinancialRow, RevenueReportInput } from './api';
 type Cell = string | number | boolean | null | undefined;
 type Sheet = { name: string; rows: Cell[][] };
 const encoder = new TextEncoder();
-const xml = (value: Cell) => String(value ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '')
+const xml = (value: Cell) => Array.from(String(value ?? '')).filter(character => {
+  const code = character.charCodeAt(0);
+  return code > 31 || code === 9 || code === 10 || code === 13;
+}).join('')
   .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 const column = (n: number): string => n < 26 ? String.fromCharCode(65 + n) : column(Math.floor(n / 26) - 1) + column(n % 26);
 const crc32 = (bytes: Uint8Array) => {

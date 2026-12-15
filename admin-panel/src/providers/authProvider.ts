@@ -1,3 +1,4 @@
+import { onAuthSessionReset, publishAuthSession } from "../shared/data/authSession";
 import type { AuthProvider } from "@refinedev/core";
 import { ClientError, GraphQLClient } from "graphql-request";
 import {
@@ -79,17 +80,26 @@ const LOGOUT_MUTATION = `
 let authUserMemoryCache: LoginUser | null = null;
 let authUserRequest: Promise<LoginUser | null> | null = null;
 
+onAuthSessionReset((reason) => {
+  authUserMemoryCache = null;
+  authUserRequest = null;
+  if (reason === 'credential') localStorage.removeItem(AUTH_USER_STORAGE_KEY);
+  removeTtlCache(AUTH_IDENTITY_CACHE_KEY);
+});
+
 const setCachedUser = (user: LoginUser | null) => {
   authUserMemoryCache = user;
 
   if (user) {
     localStorage.setItem(AUTH_USER_STORAGE_KEY, JSON.stringify(user));
+    publishAuthSession();
     setTtlCache(AUTH_IDENTITY_CACHE_KEY, user, AUTH_IDENTITY_TTL_MS);
     return;
   }
 
   localStorage.removeItem(AUTH_USER_STORAGE_KEY);
   removeTtlCache(AUTH_IDENTITY_CACHE_KEY);
+  publishAuthSession();
 };
 
 const clearStoredAuth = () => {
@@ -157,15 +167,21 @@ const fetchCurrentUser = async () => {
       Authorization: `Bearer ${token}`,
     },
   });
-  authUserRequest = authClient
+  const request = authClient
     .request<MeResponse>(ME_QUERY)
     .then((response) => {
+      if (getGraphqlAuthToken() !== token) return null;
       setCachedUser(response.me);
       return response.me;
     })
+    .catch((error: unknown) => {
+      if (getGraphqlAuthToken() !== token) return null;
+      throw error;
+    })
     .finally(() => {
-      authUserRequest = null;
+      if (authUserRequest === request) authUserRequest = null;
     });
+  authUserRequest = request;
 
   return authUserRequest;
 };
@@ -239,7 +255,7 @@ export const authProvider: AuthProvider = {
         throw new Error("Máy chủ chưa xác nhận thu hồi phiên đăng nhập.");
       }
 
-      clearStoredAuth();
+      if (getGraphqlAuthToken() === token) clearStoredAuth();
 
       return {
         success: true,
@@ -285,6 +301,8 @@ export const authProvider: AuthProvider = {
       }
     }
 
+    // An old Me request must not revoke a newer login that completed while it waited.
+    if (getGraphqlAuthToken() !== token) return authProvider.check();
     clearStoredAuth();
 
     return {

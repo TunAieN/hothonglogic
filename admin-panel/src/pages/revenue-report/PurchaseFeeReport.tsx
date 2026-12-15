@@ -1,0 +1,25 @@
+import {useEffect,useState} from 'react';
+import {Alert,Button,Card,Input,Space,Statistic,Table} from 'antd';
+import {feeRequest} from '../shipping-rates/purchaseFeeApi';
+type Row={id:number;order_code:string;customer:string;status:string;base_amount_vnd:number;percentage:string;final_amount_vnd:number;active_voucher_id:number|null;net_vnd?:number;reduced_vnd?:number;allocated_vnd?:number|null;refunded_vnd?:number|null;remaining_vnd?:number|null};
+type Report={notice:string;totals:{incurred:number;billed:number;orders:number;discounts:number;cancelled:number;waived:number;net_fee_vnd?:number;reductions_vnd?:number;net_billed_vnd?:number;performed_vnd?:number|null;allocated_vnd?:number|null;external_vnd?:number|null;wallet_vnd?:number|null;refunded_vnd?:number|null;remaining_vnd?:number|null}|null;timeline:{period:string;amount:number}[];details:{data:Row[];total:number;current_page:number;per_page:number};};
+export function PurchaseFeeReport({dateFrom,dateTo,customerId}:{dateFrom:string;dateTo:string;customerId?:string}) {
+  const [data,setData]=useState<Report>();const [error,setError]=useState('');const [page,setPage]=useState(1);const [customer,setCustomer]=useState(customerId || '');const [reload,setReload]=useState(0);
+  useEffect(()=>{let live=true;const query=new URLSearchParams({dateFrom:dateFrom.slice(0,10),dateTo:dateTo.slice(0,10),page:String(page),...(customer?{customerId:customer}:{})});feeRequest<Report>(`report?${query}`).then(r=>{if(live){setData(r);setError('');}}).catch(e=>{if(live)setError(e.message);});return()=>{live=false;};},[dateFrom,dateTo,page,customer,reload]);
+  const money=(v:unknown)=>v==null?'Chưa đủ dữ liệu':`${Number(v).toLocaleString('vi-VN')} đ`;
+  const max=Math.max(1,...(data?.timeline.map(t=>Number(t.amount)) || []));
+  return <section style={{padding:'20px 0'}}><h2>Doanh thu phí mua hộ</h2><p>Tập phí theo ngày xác nhận; áp dụng khoảng ngày phía trên và mã khách hàng bên dưới. Bộ lọc vận chuyển không áp dụng cho khoản phí toàn đơn.</p>
+    <Space wrap><Input aria-label="Mã ID khách hàng báo cáo phí" placeholder="ID khách hàng (tất cả nếu trống)" value={customer} onChange={e=>{setCustomer(e.target.value);setPage(1);}}/><Button onClick={()=>setReload(n=>n+1)}>Tải lại</Button></Space>
+    {error && <Alert type="error" title={error}/>}
+    <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:16,margin:'20px 0'}}>{[['Phí phát sinh',data?.totals?.incurred],['Phí đã lập phiếu',data?.totals?.billed],['Số đơn áp dụng',data?.totals?.orders],['Giảm phí',data?.totals?.discounts],['Phí đã hủy',data?.totals?.cancelled],['Phí được miễn',data?.totals?.waived]].map(([title,value])=><Card key={String(title)}><Statistic title={title} value={value ?? 'Chưa có dữ liệu'}/></Card>)}</div>
+    <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:16,margin:'20px 0'}}>{[
+      ['Công mua thực hiện (trước giảm)',data?.totals?.performed_vnd],['Giảm phí đã ghi sổ (sau đảo)',data?.totals?.reductions_vnd],
+      ['Nghĩa vụ phí ròng',data?.totals?.net_fee_vnd],['Doanh số phí ròng đã lập phiếu',data?.totals?.net_billed_vnd],
+      ['Tiền đang phân bổ cho phí',data?.totals?.allocated_vnd],['Phân bổ từ nguồn thu ngoài ví',data?.totals?.external_vnd],
+      ['Phân bổ từ số dư ví',data?.totals?.wallet_vnd],['Phí đã hoàn',data?.totals?.refunded_vnd],['Phí còn phải thu',data?.totals?.remaining_vnd],
+    ].map(([title,value])=><Card key={String(title)}><Statistic title={title} value={value ?? 'Chưa đủ dữ liệu'}/></Card>)}</div>
+    <Alert type="info" title={data?.notice || 'Chưa có dữ liệu phí mua hộ.'} description="Dòng tiền thực nhận theo ngày nhận nằm trong báo cáo thu tiền. Lợi nhuận: chưa đủ dữ liệu giá vốn."/>
+    <Card title="Phí phát sinh theo ngày" style={{margin:'20px 0'}}>{data?.timeline.map(t=><div key={t.period} style={{display:'grid',gridTemplateColumns:'100px 1fr 120px',gap:12,margin:'8px 0'}}><span>{t.period}</span><div><div style={{width:`${Number(t.amount)/max*100}%`,minWidth:2,height:20,background:'#173459'}}/></div><strong>{money(t.amount)}</strong></div>)}</Card>
+    <Table rowKey="id" scroll={{x:1000}} dataSource={data?.details?.data || []} pagination={{current:page,total:data?.details?.total || 0,pageSize:50,onChange:setPage}} columns={[{title:'Đơn hàng',dataIndex:'order_code'},{title:'Khách hàng',dataIndex:'customer'},{title:'Trạng thái',dataIndex:'status'},{title:'Cơ sở tính',dataIndex:'base_amount_vnd',render:money},{title:'Tỷ lệ %',dataIndex:'percentage'},{title:'Phí mua hộ gốc',dataIndex:'final_amount_vnd',render:money},{title:'Giảm đã ghi sổ',dataIndex:'reduced_vnd',render:money},{title:'Phí còn hiệu lực',dataIndex:'net_vnd',render:money},{title:'Tiền đang phân bổ',dataIndex:'allocated_vnd',render:money},{title:'Phí đã hoàn',dataIndex:'refunded_vnd',render:money},{title:'Phí còn phải thu',dataIndex:'remaining_vnd',render:money},{title:'Phiếu #',dataIndex:'active_voucher_id',render:v=>v || 'Chưa lập'}]}/>
+  </section>;
+}

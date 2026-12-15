@@ -19,6 +19,7 @@ class CaseProcedureService
         $tasks = CaseWorkItem::whereIn('support_case_id', $caseIds)->with('assignee')->get();
         $workEvents = $case->actions()->whereIn('action', ['work_updated', 'work_withdrawn'])->with('author')->orderBy('id')->get()->keyBy(fn ($a) => (string) $a->data['work_id']);
         $resolution = CaseResolution::where('support_case_id', $case->id)->first();
+        $financialState=app(SupportApproval::class)->financialCaseSettled($case);
         $definitions = $this->verificationSteps($case, $stage);
         $steps = [['key' => 'intake', 'title' => 'CSKH tiếp nhận', 'department' => 'customer_service', 'kind' => null, 'instruction' => 'Nhân viên CSKH đủ quyền tiếp nhận bằng tài khoản đăng nhập; tạo công việc phối hợp độc lập khi cần.', 'evidence' => 'Yêu cầu của khách và đơn/kiện nguồn', 'completion' => 'Có người quản lý và đã tiếp nhận; chưa phải đã giải quyết.']];
         foreach ($definitions as $definition) {
@@ -50,7 +51,7 @@ class CaseProcedureService
         if ($case->type === 'support' && ! $incident && $resolution?->plan === 'explain') {
             $steps = array_values(array_filter($steps, fn ($s) => ! in_array($s['key'], ['approval', 'finance'], true)));
         }
-        if ($case->type === 'refund') {
+        if ($case->type === 'refund' && $financialState===null) {
             $steps = [$steps[0],
                 ['key' => 'refund_proposal', 'title' => 'CSKH đề xuất khoản hoàn', 'department' => 'customer_service', 'kind' => null, 'instruction' => 'Chọn nguồn thu thật, khoản đề xuất và căn cứ; không mặc định hoàn toàn bộ.', 'evidence' => 'Chứng từ và căn cứ phần đủ điều kiện', 'completion' => 'Có đề xuất hoàn được lưu.'],
                 ['key' => 'refund_review', 'title' => 'Kế toán kiểm tra tài chính', 'department' => 'accounting', 'kind' => null, 'instruction' => 'Xác minh hạn mức, khấu trừ và bằng chứng trên đề xuất hiện có.', 'evidence' => 'Nguồn thu, số đủ điều kiện và chứng cứ review', 'completion' => 'Đã review có người thực hiện và căn cứ.'],
@@ -79,7 +80,7 @@ class CaseProcedureService
                 'intake' => $case->assigned_to && $case->status !== 'open',
                 'proposal' => $resolution && $resolution->plan !== 'investigate',
                 'approval' => (bool) $resolution?->approved_by,
-                'finance' => ($case->refunds()->exists() || ($resolution?->approved_by && ! in_array($resolution->plan, ['refund', 'compensate'], true))) && ! $case->refunds()->whereNotIn('status', ['reconciled', 'rejected'])->exists() && (! $resolution || ! in_array($resolution->plan, ['refund', 'compensate'], true) || $case->refunds()->where('status', 'reconciled')->exists()),
+                'finance' => $financialState ?? (($case->refunds()->exists() || ($resolution?->approved_by && ! in_array($resolution->plan, ['refund', 'compensate'], true))) && ! $case->refunds()->whereNotIn('status', ['reconciled', 'rejected'])->exists() && (! $resolution || ! in_array($resolution->plan, ['refund', 'compensate'], true) || $case->refunds()->where('status', 'reconciled')->exists())),
                 'conclusion' => in_array($case->status, ['resolved', 'closed', 'rejected'], true),
                 'order_execution' => $case->order?->status === 'cancelled',
                 'customer_confirmation' => ($publicPlan['state'] ?? '') === 'accept',

@@ -7,6 +7,7 @@ use App\Support\BusinessWriteGuard;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class CustomerPurchaseRequestService
@@ -22,6 +23,7 @@ class CustomerPurchaseRequestService
     public function submit(int $customerId, int $customerAccountId, array $input): array
     {
         BusinessWriteGuard::assertEnabled(__METHOD__);
+        self::assertReferenceInput($input);
         $key = strtolower($input['idempotency_key']);
         $fingerprint = $this->fingerprint($input);
         $orderCode = 'REQ-'.strtoupper(substr(hash('sha256', $customerId.'|'.$key), 0, 20));
@@ -54,6 +56,7 @@ class CustomerPurchaseRequestService
                     'account_manager_id' => null,
                 ]);
 
+                app(\App\Services\Fees\PurchaseFeeService::class)->enrollPurchase($order);
                 foreach ($input['items'] as $item) {
                     $created = $order->items()->create([
                         'product_name' => trim($item['title']),
@@ -75,6 +78,7 @@ class CustomerPurchaseRequestService
 
                 $this->checkout->save($order, $customerAccountId, $input);
                 $this->crossBorder->requestSelection($order, $customerAccountId, $input);
+                app(\App\Services\Fees\ValueAddedService::class)->enroll($order, $input, $customerAccountId, null);
 
                 return $this->pricing->recalculateOrderTotals($order->fresh('items'));
             }, 3);
@@ -99,6 +103,28 @@ class CustomerPurchaseRequestService
         $public = trim((string) $public);
 
         return $public !== '' ? $public : null;
+    }
+
+    /** Browser/Extension provenance is a claim, never authority to charge. */
+    public static function assertReferenceInput(array $input): void
+    {
+        $errors = [];
+        $official = ['status', 'approved_by', 'approved_at', 'exchange_rate', 'exchange_rate_locked_at',
+            'deposit_percent', 'deposit_amount_vnd', 'total_amount', 'product_total_cny', 'product_total_vnd',
+            'purchase_fee', 'purchase_fee_amount_vnd', 'price_authority', 'reference_price_verification'];
+        foreach ($official as $field) {
+            if (array_key_exists($field, $input)) $errors[$field] = 'Khách hàng chỉ được gửi giá tham khảo; nhân viên xác nhận khoản thu chính thức.';
+        }
+        foreach (is_array($input['items'] ?? null) ? $input['items'] : [] as $index => $item) {
+            if (!is_array($item)) continue;
+            foreach ([...$official, 'price_cny', 'unit_price_vnd', 'subtotal_cny', 'subtotal_vnd', 'official_price_cny', 'price_verified', 'price_confirmed_at'] as $field) {
+                if (array_key_exists($field, $item)) $errors["items.$index.$field"] = 'Không chấp nhận giá chính thức hoặc trạng thái xác nhận do client cung cấp.';
+            }
+            if (isset($item['reference_price_source']) && !in_array($item['reference_price_source'], ['extension', 'customer', 'unknown'], true)) {
+                $errors["items.$index.reference_price_source"] = 'Nguồn giá tham khảo không hợp lệ.';
+            }
+        }
+        if ($errors) throw ValidationException::withMessages($errors);
     }
 
     private function assertProvenanceSchemaReady(): void
@@ -137,6 +163,7 @@ class CustomerPurchaseRequestService
                 'title' => trim($item['title']), 'main_image' => $item['main_image'] ?? null, 'sku_id' => $item['sku_id'] ?? null,
                 'selected_attributes' => $attributes, 'variant_label' => $item['variant_label'] ?? null,
                 'quantity' => (int) $item['quantity'], 'reference_price_cny' => $item['reference_price_cny'] ?? null,
+                ...(isset($item['reference_price_source']) ? ['reference_price_source' => $item['reference_price_source']] : []),
                 'product_note' => $item['product_note'] ?? null, 'seller' => $item['seller'] ?? null,
                 ...(!empty($item['seller_url']) ? ['seller_url' => $item['seller_url']] : []),
                 ...(!empty($item['shop_source']) ? ['shop_source' => $item['shop_source']] : []),
@@ -156,6 +183,7 @@ class CustomerPurchaseRequestService
             $snapshot['cross_border'] = [(int) ($input['cross_border_service_id'] ?? 0), (int) ($input['cross_border_route_id'] ?? 0)];
         }
 
+        if (! empty($input['services'])) $snapshot['value_added_services'] = $input['services'];
         return hash('sha256', json_encode($snapshot, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
     }
 
@@ -177,6 +205,9 @@ class CustomerPurchaseRequestService
         if (! empty($item['product_note'])) {
             $parts[] = trim($item['product_note']);
         }
+        // Append server-generated metadata last, after any untrusted note lines.
+        $parts[] = 'Giá tham khảo - nguồn khai báo: '.($item['reference_price_source'] ?? 'unknown');
+        $parts[] = 'Giá từ trình duyệt chưa được nhân viên xác nhận.';
 
         return ShopSourceSnapshot::append($parts === [] ? null : implode("\n", $parts), ShopSourceSnapshot::fromInput($item));
     }

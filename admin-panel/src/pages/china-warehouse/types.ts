@@ -16,6 +16,7 @@ export type ChinaWarehousePackage = {
   warehouseCode?: string;
   warehouseName: string;
   orderId?: string;
+  orderKind?: "purchase" | "consignment";
   orderTrackingId?: string;
   receiverName: string;
   receiverUserId?: string;
@@ -64,12 +65,26 @@ export type PackageFormValues = {
   note?: string;
 };
 
+export type ExpectedProduct = {
+  id: string;
+  name: string;
+  image?: string | null;
+  sku?: string | null;
+  color?: string | null;
+  size?: string | null;
+  category?: string | null;
+  has_image?: boolean | null;
+  services?: string[] | null;
+  quantity: number;
+};
+
 export type TrackingValidation = {
   valid: boolean;
   matched: boolean;
   message?: string | null;
   existing_package_id?: string | null;
   order_code?: string | null;
+  consignment?: { order_id: string; customer_code?: string | null; products: ExpectedProduct[] } | null;
   purchase_orders?: Array<{ id: string; external_order_code: string; shop_name?: string | null }> | null;
 };
 

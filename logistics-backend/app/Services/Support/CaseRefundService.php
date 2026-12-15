@@ -20,9 +20,9 @@ class CaseRefundService
 {
     public function __construct(private SupportCaseService $cases, private PermissionService $permissions) {}
 
-    public function budget(PaymentTransaction $transaction): array
+    public function budget(PaymentTransaction $transaction, ?int $orderId = null): array
     {
-        $refunds = RefundRequest::where('payment_transaction_id', $transaction->id)->where('status', '!=', 'rejected')->get();
+        $refunds = $this->sourceRequests($transaction)->get();
         $received = app(CustomerLedgerService::class)->vnd($transaction->amount);
         $eligible = $refunds->whereNotNull('reviewed_eligible_vnd')->min('reviewed_eligible_vnd') ?? $received;
 
@@ -31,22 +31,27 @@ class CaseRefundService
             ? ! CustomerBalanceLedger::where('transaction_id', $transaction->id)->exists()
             : ($transaction->payment_method === 'customer_balance' && $debit && (int) $debit->customer_id === (int) $transaction->voucher->customer_id && (int) $debit->payment_voucher_id === (int) $transaction->payment_voucher_id && (int) $debit->amount === $received);
 
+        $available=$supported ? max(0, min($received - $refunds->sum(fn ($r) => $r->amount_vnd + $r->deduction_vnd), $eligible - $refunds->sum('amount_vnd'))) : 0;
+        if($transaction->voucher->financial_version && \App\Services\Finance\FinancialSchema::installed()){
+            $available=min($available,app(\App\Services\Finance\FinancialRefundService::class)->sourceCapacity($transaction,$orderId));
+        }
         return $transaction->only(['id', 'transaction_code', 'amount', 'payment_method']) + [
             'source_type' => $transaction->payment_method === 'customer_balance' ? 'wallet' : 'receipt',
             'source_ledger_id' => $debit?->id,
             'refunded_vnd' => (int) $refunds->whereIn('status', ['executed', 'reconciled'])->sum('amount_vnd'),
             'reserved_vnd' => (int) $refunds->whereIn('status', ['proposed', 'reviewed', 'approved'])->sum(fn ($r) => $r->amount_vnd + $r->deduction_vnd),
-            'available_vnd' => $supported ? max(0, min($received - $refunds->sum(fn ($r) => $r->amount_vnd + $r->deduction_vnd), $eligible - $refunds->sum('amount_vnd'))) : 0,
+            'available_vnd' => $available,
         ];
     }
 
-    private function funding(SupportCase $case, ?int $transactionId, string $sourceType = 'receipt', ?int $sourceLedgerId = null): PaymentTransaction|CustomerBalanceLedger
+    private function funding(SupportCase $case, ?int $transactionId, string $sourceType = 'receipt', ?int $sourceLedgerId = null, ?int $adjustmentId = null): PaymentTransaction|CustomerBalanceLedger
     {
         if ($sourceType === 'wallet' && ! $transactionId) {
             $debit = CustomerBalanceLedger::lockForUpdate()->findOrFail($sourceLedgerId);
             $voucher = PaymentVoucher::findOrFail($debit->payment_voucher_id);
+            $allocated=$this->assertAllocationFunding($case,$voucher,$debit,$adjustmentId);
             abort_unless($debit->type === 'debit' && ! $debit->transaction_id && (int) $debit->customer_id === (int) $case->customer_id
-                && (int) $voucher->customer_id === (int) $case->customer_id && (! $case->order_id || $voucher->order_id === $case->order_id)
+                && (int) $voucher->customer_id === (int) $case->customer_id && ($allocated || ! $case->order_id || $voucher->order_id === $case->order_id)
                 && app(CustomerLedgerService::class)->vnd($voucher->customer_credit_applied) === app(CustomerLedgerService::class)->vnd($debit->amount)
                 && CustomerBalanceLedger::where('payment_voucher_id', $voucher->id)->where('type', 'debit')->whereNull('transaction_id')->count() === 1, 422, 'Không khớp khoản số dư đã áp dụng cho phiếu.');
             abort_if(CustomerBalanceLedger::where('payment_voucher_id', $voucher->id)->whereIn('type', ['credit', 'refund', 'wallet_refund', 'compensation'])
@@ -56,7 +61,8 @@ class CaseRefundService
         }
         $transaction = PaymentTransaction::lockForUpdate()->findOrFail($transactionId);
         $voucher = PaymentVoucher::findOrFail($transaction->payment_voucher_id);
-        abort_unless($transaction->status === 'confirmed' && $voucher->customer_id === $case->customer_id && (! $case->order_id || $voucher->order_id === $case->order_id), 422, 'Giao dịch thu không thuộc khách/đơn hoặc chưa xác nhận.');
+        $allocated=$this->assertAllocationFunding($case,$voucher,$transaction,$adjustmentId);
+        abort_unless($transaction->status === 'confirmed' && $voucher->customer_id === $case->customer_id && ($allocated || ! $case->order_id || $voucher->order_id === $case->order_id), 422, 'Giao dịch thu không thuộc khách/đơn hoặc chưa xác nhận.');
         if ($sourceType === 'wallet') {
             $debit = CustomerBalanceLedger::lockForUpdate()->findOrFail($sourceLedgerId);
             abort_unless($transaction->payment_method === 'customer_balance' && $debit->type === 'debit'
@@ -71,9 +77,20 @@ class CaseRefundService
         return $transaction;
     }
 
+    private function assertAllocationFunding(SupportCase $case, PaymentVoucher $voucher, PaymentTransaction|CustomerBalanceLedger $source, ?int $adjustmentId): bool
+    {
+        if($adjustmentId){
+            app(\App\Services\Finance\FinancialRefundService::class)->funding($case,$adjustmentId,$source);
+            return true;
+        }
+        abort_if($voucher->financial_version || $voucher->items()->where('item_type','purchase_fee')->exists(),409,
+            'Nguồn có phí/phân bổ tài chính cần chứng từ giảm đã duyệt, ghi sổ và tiền thừa thực tế. Nguồn lịch sử chưa phân bổ vẫn giữ guard.');
+        return false;
+    }
+
     private function sourceRequests(PaymentTransaction|CustomerBalanceLedger $transaction)
     {
-        return RefundRequest::where($transaction instanceof CustomerBalanceLedger ? 'source_ledger_id' : 'payment_transaction_id', $transaction->id)->where('status', '!=', 'rejected');
+        return RefundRequest::where($transaction instanceof CustomerBalanceLedger ? 'source_ledger_id' : 'payment_transaction_id', $transaction->id)->where('status', '!=', 'rejected')->whereNull('reversal_ledger_id');
     }
 
     private function capacity(PaymentTransaction|CustomerBalanceLedger $transaction): void
@@ -88,6 +105,22 @@ class CaseRefundService
     public function propose(SupportCase $case, array $data, User $user): RefundRequest
     {
         BusinessWriteGuard::assertFinancialEnabled(__METHOD__);
+        $this->cases->authorize($user,$case,'refund.propose');
+        if(empty($data['financial_adjustment_id']))return $this->proposeState($case,$data,$user);
+        abort_unless(\App\Services\Finance\FinancialSchema::installed(),503,'Chưa cài cấu trúc điều chỉnh tài chính.');
+        $document=\App\Models\FinancialAdjustment::where('support_case_id',$case->id)->where('customer_id',$case->customer_id)->findOrFail($data['financial_adjustment_id']);
+        $orders=$document->items()->pluck('order_id')->unique()->all();
+        $result=app(\App\Services\Finance\FinancialCommandService::class)->run($user,(int)$case->customer_id,$orders,'refund.propose',$data['idempotency_key']??'',
+            ['case_id'=>$case->id,'input'=>$data],function()use($case,$data,$user){
+                $refund=$this->proposeState($case,$data,$user);
+                return ['refund_request_id'=>$refund->id,'status'=>$refund->status];
+            });
+        return RefundRequest::findOrFail($result['refund_request_id']);
+    }
+
+    private function proposeState(SupportCase $case, array $data, User $user): RefundRequest
+    {
+        BusinessWriteGuard::assertFinancialEnabled(__METHOD__);
         abort_if($case->type === 'support' && in_array($case->category, ['consultation', 'account_service'], true), 422, 'Câu hỏi tư vấn/tài khoản không phải căn cứ hoàn tiền. Cần yêu cầu tài chính và nguồn phù hợp.');
         $this->cases->authorize($user, $case, 'refund.propose');
 
@@ -95,6 +128,8 @@ class CaseRefundService
             $case = $this->cases->lockFinancialContext($case);
             $this->assertOperationalBasis($case, $user);
             $data += ['settlement_method' => 'manual', 'source_type' => 'receipt', 'deduction_vnd' => 0, 'payment_transaction_id' => null, 'source_ledger_id' => null, 'resolution_id' => null];
+            if(\App\Services\Finance\FinancialSchema::installed())$data+=['financial_adjustment_id'=>null];
+            else abort_if(!empty($data['financial_adjustment_id']),503,'Chưa cài cấu trúc điều chỉnh tài chính.');
             abort_unless(in_array($data['settlement_method'], ['manual', 'wallet'], true) && in_array($data['source_type'], ['receipt', 'wallet', 'compensation'], true), 422);
             abort_unless(is_int($data['amount_vnd']) && $data['amount_vnd'] > 0 && $data['amount_vnd'] <= CustomerLedgerService::MAX_VND && is_int($data['deduction_vnd']) && $data['deduction_vnd'] >= 0, 422, 'Số tiền không hợp lệ.');
             $proposalEvidence = $data['evidence_attachment_id'] ?? null;
@@ -103,7 +138,7 @@ class CaseRefundService
             }
             unset($data['evidence_attachment_id']);
             if ($existing = RefundRequest::where('idempotency_key', $data['idempotency_key'])->first()) {
-                foreach (['payment_transaction_id', 'source_ledger_id', 'resolution_id', 'amount_vnd', 'deduction_vnd', 'reason', 'settlement_method', 'source_type'] as $field) {
+                foreach (array_merge(['payment_transaction_id', 'source_ledger_id', 'resolution_id', 'amount_vnd', 'deduction_vnd', 'reason', 'settlement_method', 'source_type'], array_key_exists('financial_adjustment_id',$data)?['financial_adjustment_id']:[]) as $field) {
                     abort_unless($existing->{$field} === $data[$field], 409, 'Mã đề xuất đã dùng cho nội dung khác.');
                 }
                 abort_unless($existing->support_case_id === $case->id && $existing->proposed_by === $user->id, 409);
@@ -114,7 +149,8 @@ class CaseRefundService
                 abort_if(Order::findOrFail($case->order_id)->status === 'cancelled', 422, 'Đơn đã hủy và khoản thu đã được quyết toán.');
             }
             abort_if(in_array($case->status, ['resolved', 'closed', 'rejected'], true), 422, 'Hồ sơ đã có kết quả.');
-            $transaction = $data['source_type'] === 'compensation' ? null : $this->funding($case, $data['payment_transaction_id'] ?? 0, $data['source_type'], $data['source_ledger_id']);
+            abort_if($data['source_type']==='compensation' && !empty($data['financial_adjustment_id']),422,'Không tạo ngân sách bồi thường từ chứng từ giảm.');
+            $transaction = $data['source_type'] === 'compensation' ? null : $this->funding($case, $data['payment_transaction_id'] ?? 0, $data['source_type'], $data['source_ledger_id'], $data['financial_adjustment_id'] ?? null);
             abort_if($data['source_type'] !== 'wallet' && $data['source_ledger_id'] !== null, 422);
             abort_if($data['source_type'] !== 'compensation' && $data['resolution_id'] !== null, 422);
             if (! $transaction) {
@@ -122,6 +158,7 @@ class CaseRefundService
                 $this->compensation($case, $data['resolution_id'] ?? 0);
             }
             $refund = RefundRequest::create([...$data, 'support_case_id' => $case->id, 'proposed_by' => $user->id]);
+            if($refund->financial_adjustment_id)app(\App\Services\Finance\FinancialRefundService::class)->reserve($refund,$case,$transaction);
             if ($proposalEvidence) {
                 $this->cases->record($case, 'refund_proposal_evidence', ['refund_id' => $refund->id, 'attachment_id' => $proposalEvidence], $user->id, null, true);
             }
@@ -133,6 +170,23 @@ class CaseRefundService
     }
 
     public function advance(SupportCase $case, int $id, array $data, User $user): RefundRequest
+    {
+        $action=$data['action'] ?? '';
+        abort_unless(in_array($action,['review','approve','execute','reconcile','reject','request_reversal','approve_reversal','reverse'],true),422,'Thao tác hoàn tiền không hợp lệ.');
+        $permission=['request_reversal'=>'propose','approve_reversal'=>'approve','reverse'=>'execute'][$action] ?? $action;
+        $this->cases->authorize($user,$case,'refund.'.$permission);
+        $refund=RefundRequest::where('support_case_id',$case->id)->findOrFail($id);
+        if(!$refund->financial_adjustment_id)return $this->advanceState($case,$id,$data,$user);
+        $orders=\App\Models\FinancialAdjustmentItem::where('adjustment_id',$refund->financial_adjustment_id)->pluck('order_id')->unique()->all();
+        $result=app(\App\Services\Finance\FinancialCommandService::class)->run($user,(int)$case->customer_id,$orders,'refund.'.$action,$data['idempotency_key'] ?? '',
+            ['case_id'=>$case->id,'refund_id'=>$id,'input'=>$data],function()use($case,$id,$data,$user){
+                $refund=$this->advanceState($case,$id,$data,$user);
+                return ['refund_request_id'=>$refund->id,'status'=>$refund->status];
+            });
+        return RefundRequest::findOrFail($result['refund_request_id']);
+    }
+
+    private function advanceState(SupportCase $case, int $id, array $data, User $user): RefundRequest
     {
         BusinessWriteGuard::assertFinancialEnabled(__METHOD__);
         $action = $data['action'];
@@ -148,7 +202,7 @@ class CaseRefundService
                 $case->attachments()->findOrFail($data['basis_attachment_id']);
             }
             $refund = RefundRequest::where('support_case_id', $case->id)->lockForUpdate()->findOrFail($id);
-            $transaction = $refund->source_type === 'compensation' ? null : $this->funding($case, $refund->payment_transaction_id, $refund->source_type, $refund->source_ledger_id);
+            $transaction = $refund->source_type === 'compensation' ? null : $this->funding($case, $refund->payment_transaction_id, $refund->source_type, $refund->source_ledger_id, $refund->financial_adjustment_id);
             $limit = $transaction ? app(CustomerLedgerService::class)->vnd($transaction->amount) : $this->compensation($case, $refund->resolution_id)->compensation_limit_vnd;
             if ($transaction) {
                 $this->capacity($transaction);
@@ -234,6 +288,7 @@ class CaseRefundService
                 $refund->{$actor} = $user->id;
             }
             $refund->save();
+            if($refund->financial_adjustment_id && in_array($action,['execute','reconcile','reject'],true))app(\App\Services\Finance\FinancialRefundService::class)->transition($refund,$action);
             $this->cases->record($case, 'refund_audit', ['refund_id' => $refund->id, 'action' => $action, 'note' => $data['note'], 'reviewed_eligible_vnd' => $refund->reviewed_eligible_vnd, 'basis_attachment_id' => $refund->basis_attachment_id, 'receipt_attachment_id' => $refund->receipt_attachment_id, 'action_evidence_attachment_id' => $data['basis_attachment_id'] ?? null,...$selfApproval], $user->id, null, true);
             $this->cases->record($case, 'refund_'.$action, ['refund_id' => $refund->id, 'status' => $refund->status, 'amount_vnd' => $refund->amount_vnd, 'settlement_method' => $refund->settlement_method, 'ledger_id' => $refund->credited_ledger_id, 'reference' => $refund->payment_reference,...$selfApproval], $user->id);
 
@@ -288,6 +343,8 @@ class CaseRefundService
 
     private function reverse(SupportCase $case, RefundRequest $refund, array $data, User $user): RefundRequest
     {
+        // The customer, order and case locks also serialize consignment scope changes.
+        app(ConsignmentAdvanceRevision::class)->assertRefundNotUsedForRevision($refund);
         abort_unless($refund->status === 'reconciled' && $refund->settlement_method === 'wallet', 422, 'Chỉ điều chỉnh khoản ghi có đã đối soát.');
         $this->verifyCredit($case, $refund);
         if ($data['action'] === 'request_reversal') {
@@ -310,6 +367,7 @@ class CaseRefundService
             abort_if(app(CustomerLedgerService::class)->balance($case->customer_id, true) < $refund->amount_vnd, 422, 'Khách đã dùng số dư; chuyển xử lý công nợ riêng.');
             $ledger = app(CustomerLedgerService::class)->debit($case->customer_id, $refund->amount_vnd, 'debit', 'Điều chỉnh được duyệt cho '.$refund->payment_reference, null, null, $user->id);
             $refund->reversal_ledger_id = $ledger->id;
+            if($refund->financial_adjustment_id)app(\App\Services\Finance\FinancialRefundService::class)->transition($refund,'reverse');
         }
         $refund->save();
         $this->cases->record($case, 'refund_'.$data['action'], ['refund_id' => $refund->id, 'note' => $data['note'], 'reversal_ledger_id' => $refund->reversal_ledger_id], $user->id, null, true);

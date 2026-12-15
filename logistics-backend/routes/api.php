@@ -16,6 +16,40 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware(['auth:api', 'throttle:60,1', 'support.qa'])->group(function () {
+    Route::prefix('consignment-operations')->controller(\App\Http\Controllers\ConsignmentOperationsController::class)->group(function () {
+        Route::get('/', 'index');
+        Route::get('warehouses', 'warehouses');
+        Route::get('orders/{order}', 'show')->whereNumber('order');
+        Route::get('tasks/{task}/evidence/{index}', 'evidence')->whereNumber(['task', 'index']);
+        Route::post('orders/{order}/storage-reminder', 'storageReminder')->whereNumber('order')->middleware('business.writes');
+        Route::post('orders/{order}/deposit-preview', 'depositPreview')->whereNumber('order');
+        Route::middleware('business.writes')->group(function () {
+            Route::post('orders/{order}/shipping-deposit', 'deposit')->whereNumber('order');
+            Route::post('orders/{order}/storage-unclaimed', 'reportUnclaimedStorage')->whereNumber('order');
+            Route::post('orders/{order}/service-proposal', 'proposeService')->whereNumber('order');
+            Route::post('packages/{package}/verify', 'verify')->whereNumber('package');
+            Route::post('packages/{package}/measure', 'measure')->whereNumber('package');
+            Route::post('tasks/{task}/complete', 'complete')->whereNumber('task');
+            Route::post('tasks/{task}/evidence', 'upload')->whereNumber('task');
+            Route::post('tasks/{task}/evidence/remove', 'removeEvidence')->whereNumber('task');
+            Route::post('warehouses/{warehouse}', 'warehouse')->whereNumber('warehouse');
+        });
+    });
+    Route::prefix('value-added-rates')->controller(\App\Http\Controllers\ValueAddedRateController::class)->group(function () {
+        Route::get('/', 'index');
+        Route::post('preview', 'preview');
+        Route::post('save', 'save')->middleware('business.writes');
+        Route::post('services/{service}', 'service')->whereNumber('service')->middleware('business.writes');
+        Route::post('{card}/transition', 'transition')->whereNumber('card')->middleware('business.writes');
+    });
+    Route::prefix('purchase-fees')->controller(\App\Http\Controllers\PurchaseFeeController::class)->group(function () {
+        Route::get('/', 'index');
+        Route::get('report', 'report');
+        Route::get('orders/{order}', 'order')->whereNumber('order');
+        Route::post('preview', 'preview');
+        Route::post('save', 'save')->middleware('business.writes');
+        Route::post('{card}/transition', 'transition')->whereNumber('card')->middleware('business.writes');
+    });
     Route::get('purchase-ownership', [PurchaseOwnershipController::class, 'index']);
     Route::get('orders/{order}/purchase-owner', [PurchaseOwnershipController::class, 'show'])->whereNumber('order');
     Route::post('orders/{order}/receive', [PurchaseOwnershipController::class, 'receive'])->whereNumber('order')->middleware('business.writes');
@@ -60,6 +94,8 @@ Route::middleware(['auth:api', 'throttle:60,1', 'support.qa'])->group(function (
         Route::get('my-work/{work}/evidence', [AssignedSupportWorkController::class, 'evidence'])->whereNumber('work');
         Route::get('{case}', 'show')->whereNumber('case');
         Route::get('{case}/attachments/{attachment}', 'download')->whereNumber(['case', 'attachment']);
+        Route::get('{case}/financial-adjustments','financialAdjustments')->whereNumber('case');
+        Route::post('{case}/financial-adjustments/preview','financialAdjustmentPreview')->whereNumber('case');
         Route::middleware('business.writes')->group(function () {
             Route::post('/', 'store');
             Route::post('warehouse', 'warehouse');
@@ -75,12 +111,17 @@ Route::middleware(['auth:api', 'throttle:60,1', 'support.qa'])->group(function (
             Route::post('{case}/linked-evidence', 'linkedEvidence')->whereNumber('case');
             Route::post('{case}/cancel-order', 'cancel')->whereNumber('case');
             Route::post('{case}/refunds', 'refund')->whereNumber('case');
+            Route::post('{case}/financial-adjustments','financialAdjustment')->whereNumber('case');
+            Route::post('{case}/financial-adjustments/{adjustment}/action','financialAdjustmentAction')->whereNumber(['case','adjustment']);
+            Route::post('{case}/financial-adjustments/{adjustment}/reversal','financialAdjustmentReversal')->whereNumber(['case','adjustment']);
             Route::post('{case}/refunds/{refund}', 'refundAction')->whereNumber(['case', 'refund']);
             Route::post('{case}/work-items', 'work')->whereNumber('case');
             Route::post('{case}/work-items/{work}', 'work')->whereNumber(['case', 'work']);
             Route::post('{case}/resolution', 'resolution')->whereNumber('case');
             Route::post('{case}/work-results', 'reviewWorkResult')->whereNumber('case');
             Route::post('{case}/publish-plan', 'publishPlan')->whereNumber('case');
+            Route::post('{case}/value-added-change', 'executeValueAddedChange')->whereNumber('case');
+            Route::post('{case}/consignment-change', 'executeConsignmentChange')->whereNumber('case');
             Route::post('{case}/link-context', 'linkContext')->whereNumber('case');
             Route::post('{case}/request-info', 'requestInfo')->whereNumber('case');
             Route::post('{case}/reopen', 'reopen')->whereNumber('case');

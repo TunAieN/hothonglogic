@@ -68,6 +68,11 @@ class PaymentVoucherResolver
         ];
     }
 
+    public function financialDocuments(PaymentVoucher $voucher): array
+    {
+        return app(\App\Services\Finance\FinancialReadService::class)->voucherDocuments($voucher);
+    }
+
     public function eligiblePackages($_, array $args)
     {
         return $this->service->eligiblePackages($args['filter'] ?? []);
@@ -157,7 +162,11 @@ class PaymentVoucherResolver
 
     public function confirmTransaction($_, array $args)
     {
-        return $this->service->confirmTransaction($args['payment_voucher_id'], $args['input'] ?? []);
+        try {
+            return $this->service->confirmTransaction($args['payment_voucher_id'], $args['input'] ?? []);
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpExceptionInterface $exception) {
+            throw new \App\Exceptions\ManualPaymentException($exception->getMessage(), $exception->getStatusCode());
+        }
     }
 
     public function sendReminder($_, array $args)

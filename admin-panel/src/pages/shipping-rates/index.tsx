@@ -8,6 +8,7 @@ import type { Rate, Workspace, Quote } from './workspace-api';
 import { RateEditor } from './RateEditor';
 import { CommercialSetup } from './CommercialSetup';
 import './shipping-rates.css';
+import { PurchaseFeeTab } from './PurchaseFeeTab';
 
 const money = (n: number | string, currency = 'VND') => `${Number(n).toLocaleString('vi-VN', { maximumFractionDigits: currency === 'VND' ? 0 : 2 })} ${currency === 'VND' ? 'đ' : currency}`;
 const date = (s: string | null) => s ? dayjs(s).format('DD/MM/YYYY') : 'Không giới hạn';
@@ -79,14 +80,15 @@ export const ShippingRatesPage = () => {
     {error && <Alert type="error" showIcon title={error} action={<Button onClick={() => void load()}>Thử lại</Button>} />}
     <section className="rate-list-card">
       <Tabs activeKey={tab} onChange={key => { setTab(key); setSearch(''); setService(undefined); setRoute(undefined); setGroup(undefined); setState(undefined); }} items={[
+        { key: 'purchase', label: 'Phí mua hộ' },
         { key: 'retail', label: <span><ShopOutlined /> Giá bán khách hàng <b>{all.filter(r => r.kind === 'retail').length}</b></span> },
         ...(data?.can_cost ? [{ key: 'partner', label: <span><DollarOutlined /> Giá vốn đối tác <b>{data.partner.length}</b></span> }] : []),
         { key: 'legacy', label: <span><HistoryOutlined /> Bảng giá chung / Lịch sử <b>{all.filter(r => r.kind === 'legacy').length}</b></span> },
       ]} />
-      <div className="rate-filters"><Input aria-label="Tìm tên bảng giá" prefix={<SearchOutlined />} placeholder="Tìm tên bảng giá…" allowClear value={search} onChange={e => setSearch(e.target.value)} />{tab !== 'legacy' && <><Select aria-label="Lọc dịch vụ" placeholder="Tất cả dịch vụ" allowClear value={service} onChange={setService} options={data?.services.map(s => ({ value: s.id, label: s.name }))} /><Select aria-label="Lọc tuyến" placeholder="Tất cả tuyến" allowClear value={route} onChange={setRoute} options={data?.routes.map(s => ({ value: s.id, label: s.name }))} /></>}{tab !== 'partner' && <Select aria-label="Lọc nhóm khách" placeholder="Tất cả nhóm khách" allowClear value={group} onChange={setGroup} options={data?.customer_groups.map(s => ({ value: s, label: s }))} />}<Select aria-label="Lọc trạng thái" placeholder="Tất cả trạng thái" allowClear value={state} onChange={setState} options={Object.entries(statusNames).map(([value,label]) => ({ value,label }))} /></div>
+      {tab === 'purchase' ? <PurchaseFeeTab /> : <><div className="rate-filters"><Input aria-label="Tìm tên bảng giá" prefix={<SearchOutlined />} placeholder="Tìm tên bảng giá…" allowClear value={search} onChange={e => setSearch(e.target.value)} />{tab !== 'legacy' && <><Select aria-label="Lọc dịch vụ" placeholder="Tất cả dịch vụ" allowClear value={service} onChange={setService} options={data?.services.map(s => ({ value: s.id, label: s.name }))} /><Select aria-label="Lọc tuyến" placeholder="Tất cả tuyến" allowClear value={route} onChange={setRoute} options={data?.routes.map(s => ({ value: s.id, label: s.name }))} /></>}{tab !== 'partner' && <Select aria-label="Lọc nhóm khách" placeholder="Tất cả nhóm khách" allowClear value={group} onChange={setGroup} options={data?.customer_groups.map(s => ({ value: s, label: s }))} />}<Select aria-label="Lọc trạng thái" placeholder="Tất cả trạng thái" allowClear value={state} onChange={setState} options={Object.entries(statusNames).map(([value,label]) => ({ value,label }))} /></div>
       {tab === 'legacy' && <Alert className="rate-legacy-note" type="info" showIcon title="Bảng giá luồng cũ được giữ nguyên để tra cứu và đối chứng chứng từ lịch sử." />}
       <Table rowKey={r => `${r.kind}-${r.id}`} loading={loading} columns={columns} dataSource={rows} scroll={{ x: tab === 'legacy' ? 950 : 1260 }} pagination={{ pageSize: 8, showSizeChanger: false, hideOnSinglePage: true }} locale={{ emptyText: <Empty description="Không có bảng giá phù hợp" /> }} />
-      <footer className="rate-list-footer"><span>{rows.length} bảng giá · {rows.filter(r => r.display_status === 'active').length} đang áp dụng</span><span>{tab === 'partner' ? 'Giá đối tác thu VietTrung' : tab === 'legacy' ? 'Chỉ tra cứu lịch sử' : 'Giá VietTrung thu khách hàng'}</span></footer>
+      <footer className="rate-list-footer"><span>{rows.length} bảng giá · {rows.filter(r => r.display_status === 'active').length} đang áp dụng</span><span>{tab === 'partner' ? 'Giá đối tác thu VietTrung' : tab === 'legacy' ? 'Chỉ tra cứu lịch sử' : 'Giá VietTrung thu khách hàng'}</span></footer></>}
     </section>
     <section className="rate-simulator"><div className="rate-simulator-icon"><CalculatorOutlined /></div><div><Typography.Title level={4}>Tính cước thử</Typography.Title><Typography.Text type="secondary">Kiểm tra giá bán theo dịch vụ, tuyến và ngày áp dụng. Không phát sinh chứng từ.</Typography.Text></div><Button icon={<CalculatorOutlined />} onClick={() => { setQuoteOpen(true); setQuote(undefined); setQuoteError(''); }}>Tính cước</Button></section>
     <Drawer title="Chi tiết bảng giá" open={!!selected} size={600} onClose={() => setSelected(undefined)}>{selected && <>

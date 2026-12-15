@@ -1,9 +1,11 @@
+import { isReadCancellation } from "../../shared/data/readRequests";
+import { consignmentApi } from '../consignments/api';
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { Key } from "react";
 import { useNavigate } from "react-router";
 import { useGetIdentity } from "@refinedev/core";
-import { Alert, Button, Card, Checkbox, Form, Input, InputNumber, Modal, Popover, Radio, Select, Space, Table, Tabs, Tag, Tooltip, Typography, message } from "antd";
+import { Alert, Button, Card, Checkbox, Form, Input, InputNumber, Modal, Popover, Radio, Select, Space, Spin, Table, Tabs, Tag, Tooltip, Typography, message } from "antd";
 import { ArrowLeftOutlined, ArrowRightOutlined, BankOutlined, CalculatorOutlined, CheckOutlined, CopyOutlined, CreditCardOutlined, DeleteOutlined, DollarOutlined, EnvironmentOutlined, FileDoneOutlined, FileTextOutlined, HomeOutlined, InfoCircleOutlined, InboxOutlined, OrderedListOutlined, PhoneOutlined, PlusOutlined, ReloadOutlined, RightOutlined, ShoppingCartOutlined, ShoppingOutlined, TruckOutlined, UserOutlined, WalletOutlined } from "@ant-design/icons";
 import type { ColumnsType } from "antd/es/table";
 import { createCustomerAddress, createPaymentVoucher, fetchCustomerAddresses, fetchDefaultPaymentAccount, fetchEligiblePaymentPackages, fetchGhnDistricts, fetchGhnProvinces, fetchGhnShippingQuote, fetchGhnWards, fetchPaymentVouchers, getPaymentErrorMessage, notifyPickupWarehouseChange, previewPaymentVoucher, updateCustomerAddress } from "./api";
@@ -81,6 +83,10 @@ const toMoneyNumber = (value?: number | string | null) => {
 };
 
 type PaymentBreakdown = {
+  vasTotal: number;
+  storageTotal: number;
+  storageItems: NonNullable<VoucherPreview['storage_items']>;
+  vasItems: NonNullable<VoucherPreview['vas_items']>;
   productAmount: number;
   purchaseFee: number;
   foreignDomesticFee: number;
@@ -92,6 +98,7 @@ type PaymentBreakdown = {
   shippingTotal: number;
   totalPayable: number;
   depositPaid: number;
+  shippingDepositCredit: number;
   previousPaidAmount: number;
   balanceApplied: number;
   discountAmount: number;
@@ -112,17 +119,17 @@ const calculatePaymentBreakdown = (selectedPackages: EligiblePaymentPackage[], p
   const orderRows = Array.from(ordersById.values());
   const fallbackProductAmount = orderRows.reduce((sum, order) => sum + toMoneyNumber(order.product_total_vnd), 0);
   const productAmount = preview ? toMoneyNumber(preview.product_total) : fallbackProductAmount;
-  const purchaseFee = 0;
+  const purchaseFee = toMoneyNumber(preview?.purchase_fee_total);
   const foreignDomesticFee = toMoneyNumber(preview?.china_domestic_shipping_total);
   const orderSurcharge = 0;
-  const orderTotal = preview ? toMoneyNumber(preview.order_total) : productAmount + purchaseFee + foreignDomesticFee + orderSurcharge;
+  const orderTotal = productAmount + purchaseFee + orderSurcharge;
 
   const weightShippingFee = toMoneyNumber(preview?.weight_shipping_total);
   const localShippingFee = toMoneyNumber(preview?.delivery_fee_total);
   const shippingSurcharge = toMoneyNumber(preview?.additional_charge_total);
   const shippingTotal = weightShippingFee + localShippingFee + shippingSurcharge;
 
-  const totalPayable = preview ? toMoneyNumber(preview.gross_total) : orderTotal + shippingTotal;
+  const totalPayable = preview ? toMoneyNumber(preview.gross_total) : orderTotal + foreignDomesticFee + shippingTotal;
   const fallbackDepositPaid = orderRows.reduce((sum, order) => sum + toMoneyNumber(order.deposit_paid_amount_vnd), 0);
   const depositPaid = preview ? toMoneyNumber(preview.deposit_applied) : fallbackDepositPaid;
   const previousPaidAmount = 0;
@@ -133,6 +140,10 @@ const calculatePaymentBreakdown = (selectedPackages: EligiblePaymentPackage[], p
     : Math.max(totalPayable - depositPaid - previousPaidAmount - balanceApplied - discountAmount, 0);
 
   return {
+    vasTotal: toMoneyNumber(preview?.vas_total),
+    storageTotal: toMoneyNumber(preview?.storage_total),
+    storageItems: preview?.storage_items ?? [],
+    vasItems: preview?.vas_items ?? [],
     productAmount,
     purchaseFee,
     foreignDomesticFee,
@@ -144,6 +155,7 @@ const calculatePaymentBreakdown = (selectedPackages: EligiblePaymentPackage[], p
     shippingTotal,
     totalPayable,
     depositPaid,
+    shippingDepositCredit: toMoneyNumber(preview?.shipping_deposit_credit),
     previousPaidAmount,
     balanceApplied,
     discountAmount,
@@ -174,9 +186,21 @@ const VoucherShippingRows = ({ breakdown }: { breakdown: PaymentBreakdown }) => 
   </>
 );
 
+const VoucherServiceRows = ({ breakdown }: { breakdown: PaymentBreakdown }) => (
+  <>
+    {breakdown.vasItems.map(item => <PaymentBreakdownRow key={item.id} label={`${item.service_name} · kiện #${item.cn_package_id}`} value={toMoneyNumber(item.amount_vnd)} />)}
+    {breakdown.vasTotal > 0 && <PaymentBreakdownRow label="Tổng phí dịch vụ gia tăng" value={breakdown.vasTotal} />}
+    {breakdown.storageItems.map(item => <PaymentBreakdownRow key={`${item.site}:${item.cn_package_id}`}
+      label={`Lưu kho ${item.site === 'cn' ? 'Trung Quốc' : 'Việt Nam'} · kiện #${item.cn_package_id} · ${item.billable_days} ngày`}
+      value={toMoneyNumber(item.amount_vnd)} />)}
+    {breakdown.storageTotal > 0 && <PaymentBreakdownRow label="Tổng phí lưu kho" value={breakdown.storageTotal} />}
+  </>
+);
+
 const VoucherDeductions = ({ breakdown, showUnsigned = false }: { breakdown: PaymentBreakdown; showUnsigned?: boolean }) => (
   <>
     <PaymentBreakdownRow label="Đã trả tiền đặt cọc" value={breakdown.depositPaid} subtract={!showUnsigned} />
+    {breakdown.shippingDepositCredit > 0 && <PaymentBreakdownRow label="Cọc vận chuyển dư ghi có vào ví" value={breakdown.shippingDepositCredit} />}
     <PaymentBreakdownRow label="Đã thanh toán trước đó" value={breakdown.previousPaidAmount} subtract />
     <PaymentBreakdownRow label="Đã trừ tiền dư/cọc" value={breakdown.balanceApplied} subtract={!showUnsigned} />
     <PaymentBreakdownRow label="Giảm giá" value={breakdown.discountAmount} subtract />
@@ -549,8 +573,14 @@ export const PaymentVouchersPage = () => {
   const [defaultPaymentAccount, setDefaultPaymentAccount] = useState<PaymentAccount | null>(null);
   const [surcharges, setSurcharges] = useState<VoucherSurchargeInput[]>([]);
   const [loading, setLoading] = useState(false);
+  const [eligibleLoading, setEligibleLoading] = useState(true);
+  const [voucherLoading, setVoucherLoading] = useState(true);
+  const [eligibleError, setEligibleError] = useState('');
+  const [voucherError, setVoucherError] = useState('');
+  const listRead = useRef<AbortController | null>(null);
   const [submitLoading, setSubmitLoading] = useState(false);
   const [quoteLoading, setQuoteLoading] = useState(false);
+  const quoteRequest = useRef(0);
   const [shippingQuote, setShippingQuote] = useState<GhnShippingQuote | null>(null);
   const [shippingQuoteError, setShippingQuoteError] = useState("");
   const [ghnProvinces, setGhnProvinces] = useState<GhnProvince[]>([]);
@@ -574,7 +604,9 @@ export const PaymentVouchersPage = () => {
   const [addressForm] = Form.useForm();
   const watchedDeliveryMethod = Form.useWatch("delivery_method", form);
   const deliveryMethod = watchedDeliveryMethod ?? form.getFieldValue("delivery_method") ?? "pickup_at_warehouse";
-  const wizardValues = Form.useWatch([], form) ?? {};
+  const wizardValues = Form.useWatch(values => values, { form, preserve: true }) ?? {};
+  const hasShippingQuote = shippingQuote !== null && Number.isFinite(shippingQuote.total) && shippingQuote.total >= 0;
+  useEffect(() => { if (!wizardOpen) quoteRequest.current++; }, [wizardOpen]);
   const saveAddressForLater = Form.useWatch("save_for_later", addressForm) ?? false;
 
   useEffect(() => {
@@ -605,7 +637,7 @@ export const PaymentVouchersPage = () => {
     () => Array.from(new Set(selectedPackages.map((item) => getCustomer(item)?.id).filter(Boolean))),
     [selectedPackages],
   );
-  const canCreate = selectedPackages.length > 0 && selectedCustomerIds.length === 1;
+  const canCreate = !eligibleLoading && !eligibleError && selectedPackages.length > 0 && selectedCustomerIds.length === 1;
 
   const totalEligibleActualWeight = useMemo(
     () => packages.reduce((sum, item) => sum + Number(item.actual_weight ?? 0), 0),
@@ -641,23 +673,25 @@ export const PaymentVouchersPage = () => {
   );
 
   const loadData = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [eligible, voucherList] = await Promise.all([
-        fetchEligiblePaymentPackages(),
-        fetchPaymentVouchers(activeVoucherTab),
-      ]);
-      setPackages(eligible);
-      setVouchers(voucherList);
-    } catch (error) {
-      message.error(getPaymentErrorMessage(error));
-    } finally {
-      setLoading(false);
-    }
+    listRead.current?.abort();
+    const controller = new AbortController();
+    listRead.current = controller;
+    setEligibleLoading(true); setVoucherLoading(true);
+    setEligibleError(''); setVoucherError('');
+    const current = () => listRead.current === controller && !controller.signal.aborted;
+    await Promise.all([
+      fetchEligiblePaymentPackages(controller.signal).then(eligible => { if (current()) setPackages(eligible); })
+        .catch(error => { if (current() && !isReadCancellation(error)) setEligibleError(getPaymentErrorMessage(error)); })
+        .finally(() => { if (current()) setEligibleLoading(false); }),
+      fetchPaymentVouchers(activeVoucherTab, undefined, controller.signal).then(rows => { if (current()) setVouchers(rows); })
+        .catch(error => { if (current() && !isReadCancellation(error)) setVoucherError(getPaymentErrorMessage(error)); })
+        .finally(() => { if (current()) setVoucherLoading(false); }),
+    ]);
   }, [activeVoucherTab]);
 
   useEffect(() => {
     void loadData();
+    return () => { listRead.current?.abort(); };
   }, [loadData]);
 
   const openWizard = () => {
@@ -705,6 +739,8 @@ export const PaymentVouchersPage = () => {
     }
     const first = selectedPackages[0];
     const inheritedAddress = checkout?.address;
+    quoteRequest.current++;
+    setQuoteLoading(false);
     form.resetFields();
     form.setFieldsValue({
       delivery_method: checkout?.delivery_method ?? "pickup_at_warehouse",
@@ -744,7 +780,9 @@ export const PaymentVouchersPage = () => {
 
   const getCurrentDeliveryFee = () => {
     const currentDeliveryMethod = form.getFieldValue("delivery_method") ?? deliveryMethod;
-    return currentDeliveryMethod === "pickup_at_warehouse" ? 0 : Number(shippingQuote?.total ?? 0);
+    if (currentDeliveryMethod === "pickup_at_warehouse") return 0;
+    if (!hasShippingQuote || quoteLoading) throw new Error("Chưa xác định được phí GHN. Vui lòng tính lại cước.");
+    return shippingQuote!.total;
   };
 
   const refreshPreview = async (deliveryFeeOverride?: number) => {
@@ -766,6 +804,8 @@ export const PaymentVouchersPage = () => {
   };
 
   const invalidateShippingQuote = () => {
+    quoteRequest.current++;
+    setQuoteLoading(false);
     if (shippingQuote) {
       setShippingQuote(null);
       setShippingQuoteError("Thông tin giao hàng đã thay đổi. Vui lòng tính lại cước.");
@@ -773,7 +813,7 @@ export const PaymentVouchersPage = () => {
     }
   };
 
-  const applyDeliveryAddress = (address: CustomerAddress) => {
+  const applyDeliveryAddress = (address: CustomerAddress, snapshot = false) => {
     const provinceId = positiveGhnId(address.province_code);
     const districtId = positiveGhnId(address.district_code);
     setSelectedAddress(address);
@@ -785,7 +825,7 @@ export const PaymentVouchersPage = () => {
       district_id: districtId,
       ward_code: districtId ? address.ward_code : undefined,
       address_line: address.address_line,
-      save_address: !address.id,
+      save_address: !snapshot && !address.id,
       set_address_default: false,
       address_label: address.label,
     });
@@ -794,6 +834,32 @@ export const PaymentVouchersPage = () => {
 
     if (!provinceId || !districtId || !address.ward_code?.trim()) {
       setShippingQuoteError("Địa chỉ này chưa có mã GHN hợp lệ. Vui lòng chỉnh sửa và chọn lại Tỉnh/Quận/Phường.");
+    }
+  };
+
+  const canUseConsignmentAddress = !checkout && selectedPackages.length > 0
+    && selectedPackages.every(item => item.cn_package?.order?.service_order_kind === 'consignment');
+  const [loadingConsignmentAddress, setLoadingConsignmentAddress] = useState(false);
+  const applyConsignmentAddress = async () => {
+    const request = quoteRequest.current;
+    setLoadingConsignmentAddress(true);
+    try {
+      const orderIds = [...new Set(selectedPackages.map(item => item.cn_package!.order!.id))];
+      const entries = await Promise.all(orderIds.map(id => consignmentApi<{ delivery_address?: Omit<CustomerAddress, 'is_default'> }>(`/orders/${id}`)));
+      if (request !== quoteRequest.current) return;
+      const snapshots = entries.map(entry => entry.delivery_address);
+      const address = snapshots[0];
+      const signature = (value: typeof address) => JSON.stringify(value && [value.receiver_name, value.receiver_phone,
+        value.province_code, value.district_code, value.ward_code, value.address_line, value.full_address]);
+      if (!address || !snapshots.every(value => signature(address) === signature(value))) {
+        message.warning('Các đơn chưa có cùng địa chỉ khai báo. Xác nhận với khách hoặc tách phiếu theo địa chỉ.');
+        return;
+      }
+      if (form.getFieldValue('delivery_method') === 'delivery') applyDeliveryAddress({ ...address, id: undefined, label: 'Địa chỉ khai báo ký gửi', is_default: false }, true);
+    } catch (error) {
+      message.error(getPaymentErrorMessage(error));
+    } finally {
+      setLoadingConsignmentAddress(false);
     }
   };
 
@@ -962,7 +1028,9 @@ export const PaymentVouchersPage = () => {
   };
 
   const calculateShippingQuote = async () => {
+    const request = ++quoteRequest.current;
     setShippingQuoteError("");
+    setShippingQuote(null);
     try {
       const values = await form.validateFields([
         "receiver_name", "receiver_phone", "province_id", "district_id", "ward_code", "address_line",
@@ -975,21 +1043,31 @@ export const PaymentVouchersPage = () => {
         to_ward_code: String(values.ward_code),
         insurance_value: paymentBreakdown.productAmount,
         cod_amount: 0,
+        length_cm: Number(values.length_cm),
+        width_cm: Number(values.width_cm),
+        height_cm: Number(values.height_cm),
       });
+      if (request !== quoteRequest.current) return;
+      if (!quote || !Number.isFinite(quote.total) || quote.total < 0) throw new Error("GHN chưa trả tổng phí hợp lệ. Vui lòng thử lại.");
+      const updatedPreview = await previewPaymentVoucher(selectedPackages.map(item => item.id), surcharges, quote.total);
+      if (request !== quoteRequest.current) return;
       setShippingQuote(quote);
-      await refreshPreview(quote.total);
+      setPreview(updatedPreview);
+      if (updatedPreview.payment_account) setDefaultPaymentAccount(updatedPreview.payment_account);
     } catch (error) {
       const hasFieldErrors = typeof error === "object" && error !== null && "errorFields" in error;
-      if (!hasFieldErrors) {
+      if (!hasFieldErrors && request === quoteRequest.current) {
         setShippingQuoteError(getPaymentErrorMessage(error));
       }
     } finally {
-      setQuoteLoading(false);
+      if (request === quoteRequest.current) setQuoteLoading(false);
     }
   };
 
   const handleNext = async () => {
     if (activeStep === 0) {
+      quoteRequest.current++;
+      setQuoteLoading(false);
       setShippingQuote(null);
       setShippingQuoteError("");
       await refreshPreview(0);
@@ -997,7 +1075,7 @@ export const PaymentVouchersPage = () => {
     if (activeStep === 1) {
       if (deliveryMethod === "delivery") {
         await form.validateFields(["receiver_name", "receiver_phone", "province_id", "district_id", "ward_code", "address_line", "carrier"]);
-        if (!shippingQuote) {
+        if (!hasShippingQuote || quoteLoading) {
           setShippingQuoteError("Vui lòng tính phí vận chuyển trước khi tiếp tục.");
           return;
         }
@@ -1022,6 +1100,7 @@ export const PaymentVouchersPage = () => {
       };
 
       if (!values.delivery_method) values.delivery_method = "pickup_at_warehouse";
+      if (values.delivery_method === "delivery" && (!hasShippingQuote || quoteLoading)) throw new Error("Chưa xác định được phí GHN. Vui lòng tính lại cước trước khi tạo phiếu.");
       if (!values.payment_method_expected) values.payment_method_expected = "bank_transfer";
       const fullAddress = values.delivery_method === "pickup_at_warehouse"
         ? undefined
@@ -1029,6 +1108,7 @@ export const PaymentVouchersPage = () => {
 
       const voucher = await createPaymentVoucher({
         package_ids: selectedPackages.map((item) => item.id),
+        storage_quote_hash: preview?.storage_quote_hash ?? undefined,
         checkout_revisions: [...new Set(selectedPackages.flatMap((item) => {
           const order = item.cn_package?.order;
           return order?.deliveryRequest?.checkout_version ? [`${order.id}:${order.deliveryRequest.checkout_version}`] : [];
@@ -1052,7 +1132,8 @@ export const PaymentVouchersPage = () => {
         full_address: fullAddress,
         preferred_carrier: values.carrier,
         delivery_note: values.delivery_note,
-        delivery_fee: values.delivery_method === "pickup_at_warehouse" ? 0 : shippingQuote?.total ?? 0,
+        delivery_fee: values.delivery_method === "pickup_at_warehouse" ? 0 : shippingQuote!.total,
+        ...(values.delivery_method === "delivery" ? { length_cm: values.length_cm, width_cm: values.width_cm, height_cm: values.height_cm } : {}),
         insurance_value: values.delivery_method === "delivery" ? paymentBreakdown.productAmount : 0,
         cod_amount: 0,
         payment_method_expected: values.payment_method_expected,
@@ -1197,7 +1278,7 @@ export const PaymentVouchersPage = () => {
       const voucherCreatedAt = new Date().toISOString();
 
       const quoteFee = deliveryMethod === "delivery" ? shippingQuote?.total ?? 0 : 0;
-      const provisionalTotal = paymentBreakdown.productAmount + paymentBreakdown.foreignDomesticFee + paymentBreakdown.weightShippingFee + quoteFee + paymentBreakdown.shippingSurcharge;
+      const provisionalTotal = paymentBreakdown.productAmount + paymentBreakdown.purchaseFee + paymentBreakdown.foreignDomesticFee + paymentBreakdown.weightShippingFee + quoteFee + paymentBreakdown.shippingSurcharge + paymentBreakdown.vasTotal + paymentBreakdown.storageTotal;
 
       return <Form
         form={form}
@@ -1205,7 +1286,7 @@ export const PaymentVouchersPage = () => {
         requiredMark
         className="payment-vouchers__wizard-step-form"
         onValuesChange={(changed) => {
-          if (["province_id", "district_id", "ward_code", "carrier", "package_count", "length_cm", "width_cm", "height_cm"].some((key) => key in changed)) {
+          if (["delivery_method", "province_id", "district_id", "ward_code", "address_line", "carrier", "package_count", "length_cm", "width_cm", "height_cm"].some((key) => key in changed)) {
             invalidateShippingQuote();
           }
         }}
@@ -1227,8 +1308,8 @@ export const PaymentVouchersPage = () => {
                 return <>
                   {checkout ? <Tag color="blue">{isPickup ? "Nhận tại kho" : "Giao tận nơi"} · {checkoutPayment}</Tag> :
                     <div className="payment-vouchers__delivery-options" aria-label="Hình thức nhận hàng">
-                    <DeliveryMethodOption selected={isPickup} icon={<HomeOutlined />} title="Nhận tại kho" description="Khách hàng đến kho để nhận hàng" onClick={() => { form.setFieldsValue({ delivery_method: "pickup_at_warehouse" }); setShippingQuote(null); setShippingQuoteError(""); void refreshPreview(0); }} />
-                    <DeliveryMethodOption selected={!isPickup} icon={<TruckOutlined />} title="Giao tận nơi" description="Giao hàng đến địa chỉ khách hàng" onClick={() => { form.setFieldsValue({ delivery_method: "delivery" }); if (addressesLoaded && customerAddresses.length === 0 && !selectedAddress) void openAddressEditor(); }} />
+                    <DeliveryMethodOption selected={isPickup} icon={<HomeOutlined />} title="Nhận tại kho" description="Khách hàng đến kho để nhận hàng" onClick={() => { invalidateShippingQuote(); form.setFieldsValue({ delivery_method: "pickup_at_warehouse" }); setShippingQuote(null); setShippingQuoteError(""); void refreshPreview(0); }} />
+                    <DeliveryMethodOption selected={!isPickup} icon={<TruckOutlined />} title="Giao tận nơi" description="Giao hàng đến địa chỉ khách hàng" onClick={() => { invalidateShippingQuote(); form.setFieldsValue({ delivery_method: "delivery" }); if (addressesLoaded && customerAddresses.length === 0 && !selectedAddress) void openAddressEditor(); }} />
                   </div>}
                   {isPickup ? <div className="payment-vouchers__pickup-section">
                     <h4>Thông tin kho nhận hàng</h4>
@@ -1237,7 +1318,7 @@ export const PaymentVouchersPage = () => {
                     <div className="payment-vouchers__delivery-status"><InfoCircleOutlined /> Khách hàng sẽ đến kho Việt Nam để nhận hàng trực tiếp.</div>
                   </div> : <div className="payment-vouchers__delivery-form">
                     {(["customer_address_id", "receiver_name", "receiver_phone", "province_id", "district_id", "ward_code", "address_line", "save_address", "set_address_default", "address_label"] as const).map((name) => <Form.Item key={name} hidden name={name}><Input /></Form.Item>)}
-                    <div className="payment-vouchers__address-heading"><Text strong>Địa chỉ giao hàng</Text>{!checkout && <Button type="link" icon={<PlusOutlined />} onClick={() => void openAddressEditor()}>Thêm địa chỉ</Button>}</div>
+                    <div className="payment-vouchers__address-heading"><Text strong>Địa chỉ giao hàng</Text>{canUseConsignmentAddress && <Button type="link" loading={loadingConsignmentAddress} onClick={() => void applyConsignmentAddress()}>Dùng địa chỉ khai báo ký gửi</Button>}{!checkout && <Button type="link" icon={<PlusOutlined />} onClick={() => void openAddressEditor()}>Thêm địa chỉ</Button>}</div>
                     {addressesLoading ? <div className="payment-vouchers__address-empty"><Text type="secondary">Đang tải sổ địa chỉ...</Text></div> : selectedAddress ? <div className="payment-vouchers__address-card">
                       <div className="payment-vouchers__address-card-top"><Tag color="blue">{selectedAddress.label || "Địa chỉ giao hàng"}</Tag>{selectedAddress.is_default ? <Tag color="green">Mặc định</Tag> : null}</div>
                       <Text strong>{selectedAddress.receiver_name}</Text>
@@ -1301,17 +1382,20 @@ export const PaymentVouchersPage = () => {
             <div className="payment-vouchers__wizard-divider" />
             <WizardInfoRow label="Trạng thái đặt cọc" value={<StatusBadge label={depositStatus.text} tone={depositStatus.tone} />} />
             <WizardInfoRow label="Tiền hàng" value={money(paymentBreakdown.productAmount)} />
+              <WizardInfoRow label="Phí mua hộ" value={money(paymentBreakdown.purchaseFee)} />
             <WizardInfoRow label="Đã đặt cọc" value={paymentBreakdown.depositPaid > 0 ? "-" + money(paymentBreakdown.depositPaid) : money(0)} valueClassName="payment-vouchers__negative-value" />
             <WizardInfoRow label="Công nợ đơn hàng" value={money(orderDebt)} valueClassName={orderDebt > 0 ? "payment-vouchers__debt-value" : "payment-vouchers__paid-value"} />
           </WizardInfoCard>
             <WizardInfoCard title="Tạm tính thanh toán" icon={<CalculatorOutlined />}>
               <WizardInfoRow label="Tiền hàng" value={money(paymentBreakdown.productAmount)} />
+              <WizardInfoRow label="Phí mua hộ" value={money(paymentBreakdown.purchaseFee)} />
               <WizardInfoRow label="Cước TQ → VN" value={money(paymentBreakdown.weightShippingFee)} />
               {paymentBreakdown.foreignDomesticFee > 0 && <WizardInfoRow label="Phí vận chuyển nội địa Trung Quốc" value={money(paymentBreakdown.foreignDomesticFee)} />}
-              <WizardInfoRow label="Phí nội địa VN (GHN)" value={money(quoteFee)} />
+              <WizardInfoRow label="Phí nội địa VN (GHN)" value={deliveryMethod !== "delivery" ? money(0) : quoteLoading ? <Spin size="small" aria-label="Đang tính phí GHN" /> : hasShippingQuote ? money(quoteFee) : "Chưa xác định"} />
               <WizardInfoRow label="Phụ phí khác" value={money(paymentBreakdown.shippingSurcharge)} />
+              <VoucherServiceRows breakdown={paymentBreakdown} />
               <div className="payment-vouchers__wizard-divider" />
-              <WizardInfoRow label="Tổng tạm tính" value={money(provisionalTotal)} valueClassName="payment-vouchers__estimate-total" />
+              <WizardInfoRow label="Tổng tạm tính" value={deliveryMethod === "delivery" && (!hasShippingQuote || quoteLoading) ? "Chưa xác định" : money(provisionalTotal)} valueClassName="payment-vouchers__estimate-total" />
               {preview && <VoucherDeductions breakdown={paymentBreakdown} />}
               {!loading && (deliveryMethod === "pickup_at_warehouse" || shippingQuote) && preview &&
                 <VoucherRemaining amount={paymentBreakdown.remainingAmount} />}
@@ -1334,7 +1418,7 @@ export const PaymentVouchersPage = () => {
           <WizardInfoCard title="Chi tiết tính tiền" icon={<CalculatorOutlined />}>
             <PaymentBreakdownGroup title="1. Tiền hàng" icon={<ShoppingOutlined />} tone="blue">
               <PaymentBreakdownRow label="Tiền hàng" value={paymentBreakdown.productAmount} />
-              <PaymentBreakdownRow label="Phí mua hàng / dịch vụ" value={paymentBreakdown.purchaseFee} />
+              <PaymentBreakdownRow label="Phí mua hộ" value={paymentBreakdown.purchaseFee} />
               <PaymentBreakdownRow label="Phụ phí đơn hàng" value={paymentBreakdown.orderSurcharge} />
               <PaymentBreakdownRow label="Tổng giá trị đơn hàng" value={paymentBreakdown.orderTotal} strong total />
             </PaymentBreakdownGroup>
@@ -1360,6 +1444,7 @@ export const PaymentVouchersPage = () => {
               <PaymentBreakdownRow label="Tổng giá trị đơn hàng" value={paymentBreakdown.orderTotal} />
               <PaymentBreakdownRow label="Tổng phí vận chuyển" value={paymentBreakdown.shippingTotal} />
               <PaymentBreakdownRow label="Phí vận chuyển nội địa Trung Quốc" value={paymentBreakdown.foreignDomesticFee} />
+              <VoucherServiceRows breakdown={paymentBreakdown} />
               <PaymentBreakdownRow label="Tổng phải trả" value={paymentBreakdown.totalPayable} strong total />
               <VoucherDeductions breakdown={paymentBreakdown} />
               <VoucherRemaining amount={paymentBreakdown.remainingAmount} />
@@ -1495,8 +1580,10 @@ export const PaymentVouchersPage = () => {
 
         <WizardInfoCard title="Tổng quan thanh toán" icon={<CalculatorOutlined />}>
           <PaymentBreakdownRow label="Tiền hàng" value={paymentBreakdown.productAmount} />
+              <PaymentBreakdownRow label="Phí mua hộ" value={paymentBreakdown.purchaseFee} />
           <VoucherShippingRows breakdown={paymentBreakdown} />
-          <PaymentBreakdownRow label="Tổng phải trả" value={paymentBreakdown.totalPayable} strong total />
+          <VoucherServiceRows breakdown={paymentBreakdown} />
+              <PaymentBreakdownRow label="Tổng phải trả" value={paymentBreakdown.totalPayable} strong total />
           <VoucherDeductions breakdown={paymentBreakdown} />
           <VoucherRemaining amount={paymentBreakdown.remainingAmount} />
         </WizardInfoCard>
@@ -1566,9 +1653,11 @@ export const PaymentVouchersPage = () => {
           </WizardInfoCard>
           <WizardInfoCard title="Chi tiết tính tiền" icon={<CalculatorOutlined />}>
             <PaymentBreakdownRow label="Tiền hàng" value={paymentBreakdown.productAmount} />
+              <PaymentBreakdownRow label="Phí mua hộ" value={paymentBreakdown.purchaseFee} />
             <VoucherShippingRows breakdown={paymentBreakdown} />
             <PaymentBreakdownRow label="Tổng phí vận chuyển" value={paymentBreakdown.shippingTotal} />
-            <PaymentBreakdownRow label="Tổng phải trả" value={paymentBreakdown.totalPayable} strong total />
+            <VoucherServiceRows breakdown={paymentBreakdown} />
+              <PaymentBreakdownRow label="Tổng phải trả" value={paymentBreakdown.totalPayable} strong total />
             <VoucherDeductions breakdown={paymentBreakdown} showUnsigned />
           </WizardInfoCard>
           <WizardInfoCard title="Thông tin phiếu" icon={<FileTextOutlined />}>
@@ -1603,7 +1692,7 @@ export const PaymentVouchersPage = () => {
   const hasDeliveryFields = ["receiver_name", "receiver_phone", "province_id", "district_id", "ward_code", "address_line", "carrier", "length_cm", "width_cm", "height_cm"]
     .every((key) => String((wizardValues as Record<string, unknown>)[key] ?? "").trim().length > 0);
   const pendingChinaFees = preview?.china_domestic_shipping_pending ?? [];
-  const canContinueCurrentStep = canCreate && (activeStep < 2 || pendingChinaFees.length === 0) && (activeStep !== 1 || deliveryMethod === "pickup_at_warehouse" || (hasDeliveryFields && Boolean(shippingQuote)));
+  const canContinueCurrentStep = canCreate && (activeStep < 2 || pendingChinaFees.length === 0) && (activeStep === 0 || deliveryMethod === "pickup_at_warehouse" || (hasDeliveryFields && hasShippingQuote && !quoteLoading));
   const blockedReason = !canCreate
     ? (selectedPackages.length === 0 ? "Chọn ít nhất một vận đơn." : "Các vận đơn phải thuộc cùng một khách hàng.")
     : activeStep >= 2 && pendingChinaFees.length > 0
@@ -1629,11 +1718,12 @@ export const PaymentVouchersPage = () => {
 
     <Card className="payment-vouchers__card">
       <SectionHeader title="Danh sách vận đơn đủ điều kiện" />
-      <PaymentToolbar loading={loading} onRefresh={() => void loadData()} />
+      {eligibleError && <Alert type="error" showIcon title={eligibleError} action={<Button onClick={() => void loadData()}>Thử lại</Button>} />}
+      <PaymentToolbar loading={eligibleLoading} onRefresh={() => void loadData()} />
       <EligibleShipmentTable
         columns={packageColumns}
         dataSource={packages}
-        loading={loading}
+        loading={eligibleLoading}
         selectedKeys={selectedKeys}
         selectedCount={selectedPackages.length}
         canCreate={canCreate}
@@ -1642,11 +1732,12 @@ export const PaymentVouchersPage = () => {
       />
     </Card>
 
+    {voucherError && <Alert type="error" showIcon title={voucherError} action={<Button onClick={() => void loadData()}>Thử lại</Button>} />}
     <PaymentVoucherSection
       activeKey={activeVoucherTab}
       columns={voucherColumns}
-      dataSource={vouchers}
-      loading={loading}
+      dataSource={voucherError ? [] : vouchers}
+      loading={voucherLoading}
       onTabChange={setActiveVoucherTab}
     />
 
@@ -1676,7 +1767,7 @@ export const PaymentVouchersPage = () => {
         <div className="payment-vouchers__wizard-footer-actions">
           <Button icon={<ArrowLeftOutlined />} onClick={() => activeStep === 0 ? setWizardOpen(false) : setActiveStep((step) => step - 1)}>{activeStep === 0 ? "Hủy" : "Quay lại"}</Button>
           {activeStep < 4
-            ? <Button type="primary" icon={<ArrowRightOutlined />} disabled={!canContinueCurrentStep} loading={loading} onClick={() => void handleNext()}>Tiếp tục</Button>
+            ? <Button type="primary" icon={<ArrowRightOutlined />} disabled={!canContinueCurrentStep} loading={loading} onClick={() => void handleNext().catch(() => undefined)}>Tiếp tục</Button>
             : <Button type="primary" icon={<CheckOutlined />} disabled={!canCreate || submitLoading || pendingChinaFees.length > 0} loading={submitLoading} onClick={() => void handleCreate()}>Xác nhận tạo phiếu</Button>}
         </div>
       </div>}
@@ -1770,6 +1861,7 @@ export const PaymentVouchersPage = () => {
           <h3><CalculatorOutlined aria-hidden="true" /> Tổng quan thanh toán</h3>
           <dl>
             <div><dt>Tổng giá trị đơn hàng</dt><dd>{money(successVoucher.base_amount_vnd)}</dd></div>
+            <div><dt>Phí mua hộ</dt><dd>{money(successVoucher.items.filter((item) => item.item_type === "purchase_fee").reduce((sum, item) => sum + Number(item.amount), 0))}</dd></div>
             <div><dt>Tổng trước khấu trừ</dt><dd>{money(successVoucher.subtotal)}</dd></div>
             <div><dt>Tiền cọc được khấu trừ</dt><dd className="payment-vouchers__success-deposit">{money(successVoucher.deposit_applied)}</dd></div>
             <div><dt>Tiền dư áp dụng</dt><dd className="payment-vouchers__success-credit">{money(successVoucher.customer_credit_applied)}</dd></div>

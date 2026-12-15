@@ -1,0 +1,2359 @@
+{
+  "provenance": "User supplied Chrome diagnostic; normalized product fields and schemas only. No source price values are invented.",
+  "source_sha256": "05858BE2509BC3F7F66F500280C2AAF7BE4E1FA7D846302660E4381698F790F3",
+  "records": [
+    {
+      "offer_id": "902736997689",
+      "request_id": "7c0691a74d314ee499dd829f026e01b3",
+      "diagnostic_mode": "website_request",
+      "build": {
+        "build_id": "665b4da325aa0a1878b5",
+        "built_at": "2026-12-12T07:41:56.575Z",
+        "expected_directory": "C:\\laragon\\www\\extention\\build\\customer-extension",
+        "version": "1.0.9"
+      },
+      "product": {
+        "attribute_groups": [
+          {
+            "group_id": "颜色",
+            "name": "颜色",
+            "values": [
+              {
+                "image": null,
+                "label": "超大号收纳箱【加厚竖筋/款式随机承重抗压更强】",
+                "value_id": "超大号收纳箱【加厚竖筋/款式随机承重抗压更强】"
+              }
+            ]
+          }
+        ],
+        "detail_images": [
+          "https://cbu01.alicdn.com/img/ibank/O1CN01wtKM90cWBaF1bS3X_!!2217981028295-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN0159NGMBSuXPL1bS0Z_!!2217981028295-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN01XDBrzO445DK1bS12_!!2217981028295-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN019gFnj5QfPuC1bS3X_!!2217981028295-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN01KgN2gQPV09I1bS3d_!!2217981028295-0-cib.jpg"
+        ],
+        "gallery_images": [
+          "https://cbu01.alicdn.com/img/ibank/O1CN01o0wiL9sftwE2BxHU_!!2217981028295-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN01a28FbZrRKAI2BxHU_!!2217981028295-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN0105nJgSEyvBH2BxHU_!!2217981028295-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN01dQNHE6mJruI2BxHU_!!2217981028295-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN01hXewImUnOJL2BxHU_!!2217981028295-0-cib.jpg"
+        ],
+        "gallery_source": "product_gallery_dom",
+        "images": [
+          "https://cbu01.alicdn.com/img/ibank/O1CN01o0wiL9sftwE2BxHU_!!2217981028295-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN01a28FbZrRKAI2BxHU_!!2217981028295-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN0105nJgSEyvBH2BxHU_!!2217981028295-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN01dQNHE6mJruI2BxHU_!!2217981028295-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN01hXewImUnOJL2BxHU_!!2217981028295-0-cib.jpg"
+        ],
+        "max_price_cny": 5.01,
+        "min_price_cny": 5.01,
+        "minimum_quantity": 1,
+        "observed_prices": [
+          {
+            "amount": 5.01,
+            "currency": "CNY",
+            "currency_symbol": "¥",
+            "currency_verified": true,
+            "eligibility": "unspecified",
+            "raw_numeric_text": "5.01",
+            "source": "observed_od_price_dom"
+          }
+        ],
+        "offer_id": "902736997689",
+        "price_cny": 5.01,
+        "quantity_price_policy": {
+          "quantity_basis": "unknown",
+          "verification_status": "unverified"
+        },
+        "quantity_price_tiers": [],
+        "selected_sku_id": "6319060087741",
+        "service_options": [],
+        "sku_count": 1,
+        "sku_payload_truncated": false,
+        "skus": [
+          {
+            "attributes": [
+              {
+                "group_id": "颜色",
+                "name": "颜色",
+                "value": "超大号收纳箱【加厚竖筋/款式随机承重抗压更强】",
+                "value_id": "超大号收纳箱【加厚竖筋/款式随机承重抗压更强】"
+              }
+            ],
+            "availability": true,
+            "image": null,
+            "label": "超大号收纳箱【加厚竖筋/款式随机承重抗压更强】",
+            "label_verified": true,
+            "minimum_quantity": null,
+            "price_cny": null,
+            "price_source": {
+              "eligibility": "unspecified",
+              "observed_at": "2026-12-12T07:46:59.739Z",
+              "source": "matched_1688_sku_state",
+              "verification_status": "unavailable"
+            },
+            "quantity_price_tiers": [],
+            "sku_id": "6319060087741",
+            "specifications": [],
+            "stock": 53006
+          }
+        ],
+        "title": "收纳箱大容量超大衣服被子玩具整理箱折叠储物箱换季衣物收纳神器"
+      },
+      "outcome": "success",
+      "missing_fields": [],
+      "checkpoints": {
+        "extracted": {
+          "detail_image_count": 10,
+          "gallery_count": 5,
+          "priced_skus": 0,
+          "sku_count": 1,
+          "stocked_skus": 1,
+          "tier_count": 0,
+          "unmapped_sku_ids": []
+        },
+        "matched_state": {
+          "product_nodes": 18,
+          "sku_bundles": 2
+        },
+        "normalized": {
+          "detail_image_count": 5,
+          "gallery_count": 5,
+          "priced_skus": 0,
+          "sku_count": 1,
+          "stocked_skus": 1,
+          "tier_count": 0
+        }
+      },
+      "wait": {
+        "elapsed_ms": 16260,
+        "fingerprint_changes": 1,
+        "limit_ms": 16000,
+        "reason": "data_wait_timeout_not_proof_of_absence",
+        "settled": false,
+        "visibility_samples": [
+          "hidden"
+        ]
+      },
+      "visibility_state": "hidden",
+      "observed_prices": [
+        {
+          "amount": 5.01,
+          "currency": "CNY",
+          "currency_symbol": "¥",
+          "currency_verified": true,
+          "eligibility": "unspecified",
+          "raw_numeric_text": "5.01",
+          "source": "observed_od_price_dom"
+        }
+      ],
+      "sku_schemas": [
+        {
+          "container_type": "array",
+          "count": 1,
+          "entries": [
+            {
+              "field_names": [
+                "fid",
+                "prop",
+                "value"
+              ],
+              "price_field_types": {},
+              "spec_attr_field_names": []
+            }
+          ],
+          "field": "skuProps"
+        },
+        {
+          "container_type": "array",
+          "count": 1,
+          "entries": [
+            {
+              "field_names": [
+                "canBookCount",
+                "priceAmount",
+                "promotionSku",
+                "saleCount",
+                "skuId",
+                "specAttrs",
+                "specId"
+              ],
+              "price_field_types": {
+                "priceAmount": {
+                  "type": "number"
+                },
+                "promotionSku": {
+                  "type": "boolean"
+                }
+              },
+              "spec_attr_field_names": []
+            }
+          ],
+          "field": "skuMap"
+        }
+      ],
+      "component_schemas": [
+        {
+          "field_names": [],
+          "matched_offer": true,
+          "path": "sku_component.props.children.props.children.[entry].props.dataList"
+        },
+        {
+          "field_names": [
+            "specId",
+            "saleCount",
+            "canBookCount",
+            "discountPrice",
+            "price",
+            "specAttrs",
+            "priceAmount",
+            "skuId",
+            "isPromotionSku",
+            "canBookCountStr",
+            "skuKey",
+            "currentLabelProps",
+            "currentPrice",
+            "priceNum",
+            "index"
+          ],
+          "matched_offer": true,
+          "path": "sku_component.props.children.props.children.[entry].props.dataList.[entry]"
+        },
+        {
+          "field_names": [
+            "valueKey",
+            "label",
+            "imageUrl"
+          ],
+          "matched_offer": true,
+          "path": "sku_component.props.children.props.children.[entry].props.dataList.[entry].currentLabelProps"
+        },
+        {
+          "field_names": [],
+          "matched_offer": true,
+          "path": "sku_component.props.children.props.children.[entry]._owner.stateNode.props.dataManager.params.featureItems.[entry].dataList"
+        }
+      ],
+      "price_region": {
+        "children": [
+          {
+            "children": [
+              {
+                "children": [
+                  {
+                    "classes": [],
+                    "computed_strike_through": false,
+                    "count_or_review_hint": false,
+                    "currencies": [],
+                    "recommendation_context": false,
+                    "rendered_text_shape": "价格",
+                    "sku_context": false,
+                    "struck_through": false,
+                    "tag": "span",
+                    "visible": true
+                  }
+                ],
+                "classes": [
+                  "price-prefix"
+                ],
+                "computed_strike_through": false,
+                "count_or_review_hint": false,
+                "currencies": [],
+                "recommendation_context": false,
+                "rendered_text_shape": "价格",
+                "sku_context": false,
+                "struck_through": false,
+                "tag": "span",
+                "visible": true
+              },
+              {
+                "children": [
+                  {
+                    "classes": [
+                      "price-symbol"
+                    ],
+                    "computed_strike_through": false,
+                    "count_or_review_hint": false,
+                    "currencies": [
+                      "¥"
+                    ],
+                    "recommendation_context": false,
+                    "rendered_text_shape": "¥",
+                    "sku_context": false,
+                    "struck_through": false,
+                    "tag": "span",
+                    "visible": true
+                  },
+                  {
+                    "classes": [
+                      "price-integer"
+                    ],
+                    "computed_strike_through": false,
+                    "count_or_review_hint": false,
+                    "currencies": [],
+                    "recommendation_context": false,
+                    "rendered_text_shape": "5",
+                    "sku_context": false,
+                    "struck_through": false,
+                    "tag": "span",
+                    "visible": true
+                  },
+                  {
+                    "classes": [
+                      "price-fraction"
+                    ],
+                    "computed_strike_through": false,
+                    "count_or_review_hint": false,
+                    "currencies": [],
+                    "recommendation_context": false,
+                    "rendered_text_shape": ".",
+                    "sku_context": false,
+                    "struck_through": false,
+                    "tag": "span",
+                    "visible": true
+                  },
+                  {
+                    "classes": [
+                      "price-fraction"
+                    ],
+                    "computed_strike_through": false,
+                    "count_or_review_hint": false,
+                    "currencies": [],
+                    "recommendation_context": false,
+                    "rendered_text_shape": "01",
+                    "sku_context": false,
+                    "struck_through": false,
+                    "tag": "span",
+                    "visible": true
+                  }
+                ],
+                "classes": [
+                  "price-info"
+                ],
+                "computed_strike_through": false,
+                "count_or_review_hint": false,
+                "currencies": [
+                  "¥"
+                ],
+                "recommendation_context": false,
+                "rendered_text_shape": "¥\n5\n.\n01",
+                "sku_context": false,
+                "struck_through": false,
+                "tag": "div",
+                "visible": true
+              },
+              {
+                "children": [
+                  {
+                    "classes": [],
+                    "computed_strike_through": false,
+                    "count_or_review_hint": false,
+                    "currencies": [],
+                    "recommendation_context": false,
+                    "rendered_text_shape": "起",
+                    "sku_context": false,
+                    "struck_through": false,
+                    "tag": "span",
+                    "visible": true
+                  }
+                ],
+                "classes": [
+                  "price-after"
+                ],
+                "computed_strike_through": false,
+                "count_or_review_hint": false,
+                "currencies": [],
+                "recommendation_context": false,
+                "rendered_text_shape": "起",
+                "sku_context": false,
+                "struck_through": false,
+                "tag": "span",
+                "visible": true
+              }
+            ],
+            "classes": [
+              "price-comp"
+            ],
+            "computed_strike_through": false,
+            "count_or_review_hint": false,
+            "currencies": [
+              "¥"
+            ],
+            "recommendation_context": false,
+            "rendered_text_shape": "价格\n¥\n5\n.\n01\n起",
+            "sku_context": false,
+            "struck_through": false,
+            "tag": "div",
+            "visible": true
+          },
+          {
+            "children": [
+              {
+                "children": [],
+                "classes": [],
+                "computed_strike_through": false,
+                "count_or_review_hint": false,
+                "currencies": [],
+                "recommendation_context": false,
+                "rendered_text_shape": "□□□□□□优惠",
+                "sku_context": false,
+                "struck_through": false,
+                "tag": "od-text",
+                "visible": true
+              }
+            ],
+            "classes": [
+              "unlogin-lead"
+            ],
+            "computed_strike_through": false,
+            "count_or_review_hint": false,
+            "currencies": [],
+            "recommendation_context": false,
+            "rendered_text_shape": "□□□□□□优惠",
+            "sku_context": false,
+            "struck_through": false,
+            "tag": "p",
+            "visible": true
+          }
+        ],
+        "classes": [
+          "price-component",
+          "activity-price-component"
+        ],
+        "computed_strike_through": false,
+        "count_or_review_hint": false,
+        "currencies": [
+          "¥"
+        ],
+        "excluded_by_product_scope": false,
+        "matched_region_selectors": [
+          "[class*=\"price-component\"]"
+        ],
+        "parents": [
+          {
+            "classes": [
+              "module-od-main-price",
+              "cart-gap"
+            ],
+            "tag": "div",
+            "visible": true
+          },
+          {
+            "classes": [],
+            "tag": "div",
+            "visible": true
+          },
+          {
+            "classes": [
+              "ms-container",
+              "cart-sider-scrollbar"
+            ],
+            "tag": "div",
+            "visible": true
+          },
+          {
+            "classes": [
+              "scrollbar-wapper"
+            ],
+            "tag": "div",
+            "visible": true
+          }
+        ],
+        "recommendation_context": false,
+        "rendered_text_shape": "价格\n¥\n5\n.\n01\n起\n\n□□□□□□优惠",
+        "sku_context": false,
+        "struck_through": false,
+        "tag": "div",
+        "visible": true
+      }
+    },
+    {
+      "offer_id": "1063253764759",
+      "request_id": "4785ddaec76c470f989bd615200ec09d",
+      "diagnostic_mode": "website_request",
+      "build": {
+        "build_id": "665b4da325aa0a1878b5",
+        "built_at": "2026-12-12T07:41:56.575Z",
+        "expected_directory": "C:\\laragon\\www\\extention\\build\\customer-extension",
+        "version": "1.0.9"
+      },
+      "product": {
+        "attribute_groups": [
+          {
+            "group_id": "机身颜色",
+            "name": "机身颜色",
+            "values": [
+              {
+                "image": null,
+                "label": "全网通|特色个性折叠双屏带定位【星空黑】",
+                "value_id": "全网通|特色个性折叠双屏带定位【星空黑】"
+              },
+              {
+                "image": null,
+                "label": "全网通|特色个性折叠双屏带定位【中国红】",
+                "value_id": "全网通|特色个性折叠双屏带定位【中国红】"
+              },
+              {
+                "image": null,
+                "label": "全网通|特色个性折叠双屏带定位【土豪金】",
+                "value_id": "全网通|特色个性折叠双屏带定位【土豪金】"
+              },
+              {
+                "image": null,
+                "label": "全网通|特色个性折叠双屏带定位【可爱粉】",
+                "value_id": "全网通|特色个性折叠双屏带定位【可爱粉】"
+              },
+              {
+                "image": null,
+                "label": "移动|特色个性折叠双屏带定位【星空黑】",
+                "value_id": "移动|特色个性折叠双屏带定位【星空黑】"
+              },
+              {
+                "image": null,
+                "label": "移动|特色个性折叠双屏带定位【中国红】",
+                "value_id": "移动|特色个性折叠双屏带定位【中国红】"
+              },
+              {
+                "image": null,
+                "label": "移动|特色个性折叠双屏带定位【土豪金】",
+                "value_id": "移动|特色个性折叠双屏带定位【土豪金】"
+              },
+              {
+                "image": null,
+                "label": "移动|特色个性折叠双屏带定位【可爱粉】",
+                "value_id": "移动|特色个性折叠双屏带定位【可爱粉】"
+              },
+              {
+                "image": null,
+                "label": "联通|特色个性折叠双屏带定位【星空黑】",
+                "value_id": "联通|特色个性折叠双屏带定位【星空黑】"
+              },
+              {
+                "image": null,
+                "label": "联通|特色个性折叠双屏带定位【中国红】",
+                "value_id": "联通|特色个性折叠双屏带定位【中国红】"
+              },
+              {
+                "image": null,
+                "label": "联通|特色个性折叠双屏带定位【土豪金】",
+                "value_id": "联通|特色个性折叠双屏带定位【土豪金】"
+              },
+              {
+                "image": null,
+                "label": "联通|特色个性折叠双屏带定位【可爱粉】",
+                "value_id": "联通|特色个性折叠双屏带定位【可爱粉】"
+              },
+              {
+                "image": null,
+                "label": "电信|特色个性折叠双屏带定位【星空黑】",
+                "value_id": "电信|特色个性折叠双屏带定位【星空黑】"
+              },
+              {
+                "image": null,
+                "label": "电信|特色个性折叠双屏带定位【中国红】",
+                "value_id": "电信|特色个性折叠双屏带定位【中国红】"
+              },
+              {
+                "image": null,
+                "label": "电信|特色个性折叠双屏带定位【土豪金】",
+                "value_id": "电信|特色个性折叠双屏带定位【土豪金】"
+              },
+              {
+                "image": null,
+                "label": "电信|特色个性折叠双屏带定位【可爱粉】",
+                "value_id": "电信|特色个性折叠双屏带定位【可爱粉】"
+              }
+            ]
+          }
+        ],
+        "detail_images": [],
+        "gallery_images": [
+          "https://cbu01.alicdn.com/img/ibank/O1CN01LjDWhj1HSIZjEEi8R_!!2222675270756-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN01XYA20d1HSIZjOdVyO_!!2222675270756-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN01sEuujA1HSIZjWGW8e_!!2222675270756-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN01y2PIoM1HSIZj7jj5T_!!2222675270756-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN011j4jLe1HSIZjcSjoD_!!2222675270756-0-cib.jpg"
+        ],
+        "gallery_source": "product_gallery_dom",
+        "images": [
+          "https://cbu01.alicdn.com/img/ibank/O1CN01LjDWhj1HSIZjEEi8R_!!2222675270756-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN01XYA20d1HSIZjOdVyO_!!2222675270756-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN01sEuujA1HSIZjWGW8e_!!2222675270756-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN01y2PIoM1HSIZj7jj5T_!!2222675270756-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN011j4jLe1HSIZjcSjoD_!!2222675270756-0-cib.jpg"
+        ],
+        "max_price_cny": 101,
+        "min_price_cny": 101,
+        "minimum_quantity": 1,
+        "observed_prices": [
+          {
+            "amount": 101,
+            "currency": "CNY",
+            "currency_symbol": "¥",
+            "currency_verified": true,
+            "eligibility": "unspecified",
+            "raw_numeric_text": "101.00",
+            "source": "observed_od_price_dom"
+          }
+        ],
+        "offer_id": "1063253764759",
+        "price_cny": 101,
+        "quantity_price_policy": {
+          "quantity_basis": "unknown",
+          "verification_status": "unverified"
+        },
+        "quantity_price_tiers": [],
+        "selected_sku_id": "6108071585241",
+        "service_options": [],
+        "sku_count": 16,
+        "sku_payload_truncated": false,
+        "skus": [
+          {
+            "attributes": [
+              {
+                "group_id": "机身颜色",
+                "name": "机身颜色",
+                "value": "全网通|特色个性折叠双屏带定位【星空黑】",
+                "value_id": "全网通|特色个性折叠双屏带定位【星空黑】"
+              }
+            ],
+            "availability": true,
+            "image": null,
+            "label": "全网通|特色个性折叠双屏带定位【星空黑】",
+            "label_verified": true,
+            "minimum_quantity": null,
+            "price_cny": null,
+            "price_source": {
+              "eligibility": "unspecified",
+              "observed_at": "2026-12-12T07:47:45.8Z",
+              "source": "matched_1688_sku_state",
+              "verification_status": "unavailable"
+            },
+            "quantity_price_tiers": [],
+            "sku_id": "6108071585241",
+            "specifications": [],
+            "stock": 960
+          },
+          {
+            "attributes": [
+              {
+                "group_id": "机身颜色",
+                "name": "机身颜色",
+                "value": "全网通|特色个性折叠双屏带定位【土豪金】",
+                "value_id": "全网通|特色个性折叠双屏带定位【土豪金】"
+              }
+            ],
+            "availability": true,
+            "image": null,
+            "label": "全网通|特色个性折叠双屏带定位【土豪金】",
+            "label_verified": true,
+            "minimum_quantity": null,
+            "price_cny": null,
+            "price_source": {
+              "eligibility": "unspecified",
+              "observed_at": "2026-12-12T07:47:45.8Z",
+              "source": "matched_1688_sku_state",
+              "verification_status": "unavailable"
+            },
+            "quantity_price_tiers": [],
+            "sku_id": "6108071585243",
+            "specifications": [],
+            "stock": 990
+          },
+          {
+            "attributes": [
+              {
+                "group_id": "机身颜色",
+                "name": "机身颜色",
+                "value": "移动|特色个性折叠双屏带定位【中国红】",
+                "value_id": "移动|特色个性折叠双屏带定位【中国红】"
+              }
+            ],
+            "availability": true,
+            "image": null,
+            "label": "移动|特色个性折叠双屏带定位【中国红】",
+            "label_verified": true,
+            "minimum_quantity": null,
+            "price_cny": null,
+            "price_source": {
+              "eligibility": "unspecified",
+              "observed_at": "2026-12-12T07:47:45.8Z",
+              "source": "matched_1688_sku_state",
+              "verification_status": "unavailable"
+            },
+            "quantity_price_tiers": [],
+            "sku_id": "6108071585246",
+            "specifications": [],
+            "stock": 999
+          },
+          {
+            "attributes": [
+              {
+                "group_id": "机身颜色",
+                "name": "机身颜色",
+                "value": "联通|特色个性折叠双屏带定位【星空黑】",
+                "value_id": "联通|特色个性折叠双屏带定位【星空黑】"
+              }
+            ],
+            "availability": true,
+            "image": null,
+            "label": "联通|特色个性折叠双屏带定位【星空黑】",
+            "label_verified": true,
+            "minimum_quantity": null,
+            "price_cny": null,
+            "price_source": {
+              "eligibility": "unspecified",
+              "observed_at": "2026-12-12T07:47:45.8Z",
+              "source": "matched_1688_sku_state",
+              "verification_status": "unavailable"
+            },
+            "quantity_price_tiers": [],
+            "sku_id": "6108071585249",
+            "specifications": [],
+            "stock": 1000
+          },
+          {
+            "attributes": [
+              {
+                "group_id": "机身颜色",
+                "name": "机身颜色",
+                "value": "联通|特色个性折叠双屏带定位【土豪金】",
+                "value_id": "联通|特色个性折叠双屏带定位【土豪金】"
+              }
+            ],
+            "availability": true,
+            "image": null,
+            "label": "联通|特色个性折叠双屏带定位【土豪金】",
+            "label_verified": true,
+            "minimum_quantity": null,
+            "price_cny": null,
+            "price_source": {
+              "eligibility": "unspecified",
+              "observed_at": "2026-12-12T07:47:45.8Z",
+              "source": "matched_1688_sku_state",
+              "verification_status": "unavailable"
+            },
+            "quantity_price_tiers": [],
+            "sku_id": "6108071585251",
+            "specifications": [],
+            "stock": 1000
+          },
+          {
+            "attributes": [
+              {
+                "group_id": "机身颜色",
+                "name": "机身颜色",
+                "value": "移动|特色个性折叠双屏带定位【土豪金】",
+                "value_id": "移动|特色个性折叠双屏带定位【土豪金】"
+              }
+            ],
+            "availability": true,
+            "image": null,
+            "label": "移动|特色个性折叠双屏带定位【土豪金】",
+            "label_verified": true,
+            "minimum_quantity": null,
+            "price_cny": null,
+            "price_source": {
+              "eligibility": "unspecified",
+              "observed_at": "2026-12-12T07:47:45.8Z",
+              "source": "matched_1688_sku_state",
+              "verification_status": "unavailable"
+            },
+            "quantity_price_tiers": [],
+            "sku_id": "6108071585247",
+            "specifications": [],
+            "stock": 1000
+          },
+          {
+            "attributes": [
+              {
+                "group_id": "机身颜色",
+                "name": "机身颜色",
+                "value": "联通|特色个性折叠双屏带定位【中国红】",
+                "value_id": "联通|特色个性折叠双屏带定位【中国红】"
+              }
+            ],
+            "availability": true,
+            "image": null,
+            "label": "联通|特色个性折叠双屏带定位【中国红】",
+            "label_verified": true,
+            "minimum_quantity": null,
+            "price_cny": null,
+            "price_source": {
+              "eligibility": "unspecified",
+              "observed_at": "2026-12-12T07:47:45.8Z",
+              "source": "matched_1688_sku_state",
+              "verification_status": "unavailable"
+            },
+            "quantity_price_tiers": [],
+            "sku_id": "6108071585250",
+            "specifications": [],
+            "stock": 1000
+          },
+          {
+            "attributes": [
+              {
+                "group_id": "机身颜色",
+                "name": "机身颜色",
+                "value": "移动|特色个性折叠双屏带定位【星空黑】",
+                "value_id": "移动|特色个性折叠双屏带定位【星空黑】"
+              }
+            ],
+            "availability": true,
+            "image": null,
+            "label": "移动|特色个性折叠双屏带定位【星空黑】",
+            "label_verified": true,
+            "minimum_quantity": null,
+            "price_cny": null,
+            "price_source": {
+              "eligibility": "unspecified",
+              "observed_at": "2026-12-12T07:47:45.8Z",
+              "source": "matched_1688_sku_state",
+              "verification_status": "unavailable"
+            },
+            "quantity_price_tiers": [],
+            "sku_id": "6108071585245",
+            "specifications": [],
+            "stock": 997
+          },
+          {
+            "attributes": [
+              {
+                "group_id": "机身颜色",
+                "name": "机身颜色",
+                "value": "电信|特色个性折叠双屏带定位【中国红】",
+                "value_id": "电信|特色个性折叠双屏带定位【中国红】"
+              }
+            ],
+            "availability": true,
+            "image": null,
+            "label": "电信|特色个性折叠双屏带定位【中国红】",
+            "label_verified": true,
+            "minimum_quantity": null,
+            "price_cny": null,
+            "price_source": {
+              "eligibility": "unspecified",
+              "observed_at": "2026-12-12T07:47:45.8Z",
+              "source": "matched_1688_sku_state",
+              "verification_status": "unavailable"
+            },
+            "quantity_price_tiers": [],
+            "sku_id": "6108071585254",
+            "specifications": [],
+            "stock": 1000
+          },
+          {
+            "attributes": [
+              {
+                "group_id": "机身颜色",
+                "name": "机身颜色",
+                "value": "全网通|特色个性折叠双屏带定位【中国红】",
+                "value_id": "全网通|特色个性折叠双屏带定位【中国红】"
+              }
+            ],
+            "availability": true,
+            "image": null,
+            "label": "全网通|特色个性折叠双屏带定位【中国红】",
+            "label_verified": true,
+            "minimum_quantity": null,
+            "price_cny": null,
+            "price_source": {
+              "eligibility": "unspecified",
+              "observed_at": "2026-12-12T07:47:45.801Z",
+              "source": "matched_1688_sku_state",
+              "verification_status": "unavailable"
+            },
+            "quantity_price_tiers": [],
+            "sku_id": "6108071585242",
+            "specifications": [],
+            "stock": 990
+          },
+          {
+            "attributes": [
+              {
+                "group_id": "机身颜色",
+                "name": "机身颜色",
+                "value": "移动|特色个性折叠双屏带定位【可爱粉】",
+                "value_id": "移动|特色个性折叠双屏带定位【可爱粉】"
+              }
+            ],
+            "availability": true,
+            "image": null,
+            "label": "移动|特色个性折叠双屏带定位【可爱粉】",
+            "label_verified": true,
+            "minimum_quantity": null,
+            "price_cny": null,
+            "price_source": {
+              "eligibility": "unspecified",
+              "observed_at": "2026-12-12T07:47:45.801Z",
+              "source": "matched_1688_sku_state",
+              "verification_status": "unavailable"
+            },
+            "quantity_price_tiers": [],
+            "sku_id": "6108071585248",
+            "specifications": [],
+            "stock": 999
+          },
+          {
+            "attributes": [
+              {
+                "group_id": "机身颜色",
+                "name": "机身颜色",
+                "value": "电信|特色个性折叠双屏带定位【星空黑】",
+                "value_id": "电信|特色个性折叠双屏带定位【星空黑】"
+              }
+            ],
+            "availability": true,
+            "image": null,
+            "label": "电信|特色个性折叠双屏带定位【星空黑】",
+            "label_verified": true,
+            "minimum_quantity": null,
+            "price_cny": null,
+            "price_source": {
+              "eligibility": "unspecified",
+              "observed_at": "2026-12-12T07:47:45.801Z",
+              "source": "matched_1688_sku_state",
+              "verification_status": "unavailable"
+            },
+            "quantity_price_tiers": [],
+            "sku_id": "6108071585253",
+            "specifications": [],
+            "stock": 999
+          },
+          {
+            "attributes": [
+              {
+                "group_id": "机身颜色",
+                "name": "机身颜色",
+                "value": "电信|特色个性折叠双屏带定位【土豪金】",
+                "value_id": "电信|特色个性折叠双屏带定位【土豪金】"
+              }
+            ],
+            "availability": true,
+            "image": null,
+            "label": "电信|特色个性折叠双屏带定位【土豪金】",
+            "label_verified": true,
+            "minimum_quantity": null,
+            "price_cny": null,
+            "price_source": {
+              "eligibility": "unspecified",
+              "observed_at": "2026-12-12T07:47:45.801Z",
+              "source": "matched_1688_sku_state",
+              "verification_status": "unavailable"
+            },
+            "quantity_price_tiers": [],
+            "sku_id": "6108071585255",
+            "specifications": [],
+            "stock": 1000
+          },
+          {
+            "attributes": [
+              {
+                "group_id": "机身颜色",
+                "name": "机身颜色",
+                "value": "全网通|特色个性折叠双屏带定位【可爱粉】",
+                "value_id": "全网通|特色个性折叠双屏带定位【可爱粉】"
+              }
+            ],
+            "availability": true,
+            "image": null,
+            "label": "全网通|特色个性折叠双屏带定位【可爱粉】",
+            "label_verified": true,
+            "minimum_quantity": null,
+            "price_cny": null,
+            "price_source": {
+              "eligibility": "unspecified",
+              "observed_at": "2026-12-12T07:47:45.801Z",
+              "source": "matched_1688_sku_state",
+              "verification_status": "unavailable"
+            },
+            "quantity_price_tiers": [],
+            "sku_id": "6108071585244",
+            "specifications": [],
+            "stock": 991
+          },
+          {
+            "attributes": [
+              {
+                "group_id": "机身颜色",
+                "name": "机身颜色",
+                "value": "联通|特色个性折叠双屏带定位【可爱粉】",
+                "value_id": "联通|特色个性折叠双屏带定位【可爱粉】"
+              }
+            ],
+            "availability": true,
+            "image": null,
+            "label": "联通|特色个性折叠双屏带定位【可爱粉】",
+            "label_verified": true,
+            "minimum_quantity": null,
+            "price_cny": null,
+            "price_source": {
+              "eligibility": "unspecified",
+              "observed_at": "2026-12-12T07:47:45.801Z",
+              "source": "matched_1688_sku_state",
+              "verification_status": "unavailable"
+            },
+            "quantity_price_tiers": [],
+            "sku_id": "6108071585252",
+            "specifications": [],
+            "stock": 999
+          },
+          {
+            "attributes": [
+              {
+                "group_id": "机身颜色",
+                "name": "机身颜色",
+                "value": "电信|特色个性折叠双屏带定位【可爱粉】",
+                "value_id": "电信|特色个性折叠双屏带定位【可爱粉】"
+              }
+            ],
+            "availability": true,
+            "image": null,
+            "label": "电信|特色个性折叠双屏带定位【可爱粉】",
+            "label_verified": true,
+            "minimum_quantity": null,
+            "price_cny": null,
+            "price_source": {
+              "eligibility": "unspecified",
+              "observed_at": "2026-12-12T07:47:45.801Z",
+              "source": "matched_1688_sku_state",
+              "verification_status": "unavailable"
+            },
+            "quantity_price_tiers": [],
+            "sku_id": "6108071585256",
+            "specifications": [],
+            "stock": 999
+          }
+        ],
+        "title": "2026新款折叠学生手机翻盖接听老年机双屏带定位全网通5G双卡双待"
+      },
+      "outcome": "success",
+      "missing_fields": [],
+      "checkpoints": {
+        "extracted": {
+          "detail_image_count": 0,
+          "gallery_count": 5,
+          "priced_skus": 0,
+          "sku_count": 16,
+          "stocked_skus": 16,
+          "tier_count": 0,
+          "unmapped_sku_ids": []
+        },
+        "matched_state": {
+          "product_nodes": 32,
+          "sku_bundles": 2
+        },
+        "normalized": {
+          "detail_image_count": 0,
+          "gallery_count": 5,
+          "priced_skus": 0,
+          "sku_count": 16,
+          "stocked_skus": 16,
+          "tier_count": 0
+        }
+      },
+      "wait": {
+        "elapsed_ms": 16069,
+        "fingerprint_changes": 1,
+        "limit_ms": 16000,
+        "reason": "data_wait_timeout_not_proof_of_absence",
+        "settled": false,
+        "visibility_samples": [
+          "hidden"
+        ]
+      },
+      "visibility_state": "hidden",
+      "observed_prices": [
+        {
+          "amount": 101,
+          "currency": "CNY",
+          "currency_symbol": "¥",
+          "currency_verified": true,
+          "eligibility": "unspecified",
+          "raw_numeric_text": "101.00",
+          "source": "observed_od_price_dom"
+        }
+      ],
+      "sku_schemas": [
+        {
+          "container_type": "array",
+          "count": 1,
+          "entries": [
+            {
+              "field_names": [
+                "fid",
+                "prop",
+                "value"
+              ],
+              "price_field_types": {},
+              "spec_attr_field_names": []
+            }
+          ],
+          "field": "skuProps"
+        },
+        {
+          "container_type": "array",
+          "count": 16,
+          "entries": [
+            {
+              "field_names": [
+                "canBookCount",
+                "priceAmount",
+                "promotionSku",
+                "saleCount",
+                "skuId",
+                "specAttrs",
+                "specId"
+              ],
+              "price_field_types": {
+                "priceAmount": {
+                  "type": "number"
+                },
+                "promotionSku": {
+                  "type": "boolean"
+                }
+              },
+              "spec_attr_field_names": []
+            },
+            {
+              "field_names": [
+                "canBookCount",
+                "priceAmount",
+                "promotionSku",
+                "saleCount",
+                "skuId",
+                "specAttrs",
+                "specId"
+              ],
+              "price_field_types": {
+                "priceAmount": {
+                  "type": "number"
+                },
+                "promotionSku": {
+                  "type": "boolean"
+                }
+              },
+              "spec_attr_field_names": []
+            },
+            {
+              "field_names": [
+                "canBookCount",
+                "priceAmount",
+                "promotionSku",
+                "saleCount",
+                "skuId",
+                "specAttrs",
+                "specId"
+              ],
+              "price_field_types": {
+                "priceAmount": {
+                  "type": "number"
+                },
+                "promotionSku": {
+                  "type": "boolean"
+                }
+              },
+              "spec_attr_field_names": []
+            }
+          ],
+          "field": "skuMap"
+        }
+      ],
+      "component_schemas": [
+        {
+          "field_names": [],
+          "matched_offer": true,
+          "path": "sku_component.props.children.props.children.[entry].props.dataList"
+        },
+        {
+          "field_names": [
+            "specId",
+            "saleCount",
+            "canBookCount",
+            "discountPrice",
+            "price",
+            "specAttrs",
+            "priceAmount",
+            "skuId",
+            "isPromotionSku",
+            "canBookCountStr",
+            "skuKey",
+            "currentLabelProps",
+            "currentPrice",
+            "priceNum",
+            "index"
+          ],
+          "matched_offer": true,
+          "path": "sku_component.props.children.props.children.[entry].props.dataList.[entry]"
+        },
+        {
+          "field_names": [
+            "valueKey",
+            "label",
+            "imageUrl"
+          ],
+          "matched_offer": true,
+          "path": "sku_component.props.children.props.children.[entry].props.dataList.[entry].currentLabelProps"
+        },
+        {
+          "field_names": [
+            "specId",
+            "saleCount",
+            "canBookCount",
+            "discountPrice",
+            "price",
+            "specAttrs",
+            "priceAmount",
+            "skuId",
+            "isPromotionSku",
+            "canBookCountStr",
+            "skuKey",
+            "currentLabelProps",
+            "currentPrice",
+            "priceNum",
+            "index"
+          ],
+          "matched_offer": true,
+          "path": "sku_component.props.children.props.children.[entry].props.dataList.[entry]"
+        },
+        {
+          "field_names": [
+            "valueKey",
+            "label",
+            "imageUrl"
+          ],
+          "matched_offer": true,
+          "path": "sku_component.props.children.props.children.[entry].props.dataList.[entry].currentLabelProps"
+        },
+        {
+          "field_names": [
+            "specId",
+            "saleCount",
+            "canBookCount",
+            "discountPrice",
+            "price",
+            "specAttrs",
+            "priceAmount",
+            "skuId",
+            "isPromotionSku",
+            "canBookCountStr",
+            "skuKey",
+            "currentLabelProps",
+            "currentPrice",
+            "priceNum",
+            "index"
+          ],
+          "matched_offer": true,
+          "path": "sku_component.props.children.props.children.[entry].props.dataList.[entry]"
+        },
+        {
+          "field_names": [
+            "valueKey",
+            "label",
+            "imageUrl"
+          ],
+          "matched_offer": true,
+          "path": "sku_component.props.children.props.children.[entry].props.dataList.[entry].currentLabelProps"
+        },
+        {
+          "field_names": [
+            "specId",
+            "saleCount",
+            "canBookCount",
+            "discountPrice",
+            "price",
+            "specAttrs",
+            "priceAmount",
+            "skuId",
+            "isPromotionSku",
+            "canBookCountStr",
+            "skuKey",
+            "currentLabelProps",
+            "currentPrice",
+            "priceNum",
+            "index"
+          ],
+          "matched_offer": true,
+          "path": "sku_component.props.children.props.children.[entry].props.dataList.[entry]"
+        },
+        {
+          "field_names": [
+            "valueKey",
+            "label",
+            "imageUrl"
+          ],
+          "matched_offer": true,
+          "path": "sku_component.props.children.props.children.[entry].props.dataList.[entry].currentLabelProps"
+        },
+        {
+          "field_names": [
+            "specId",
+            "saleCount",
+            "canBookCount",
+            "discountPrice",
+            "price",
+            "specAttrs",
+            "priceAmount",
+            "skuId",
+            "isPromotionSku",
+            "canBookCountStr",
+            "skuKey",
+            "currentLabelProps",
+            "currentPrice",
+            "priceNum",
+            "index"
+          ],
+          "matched_offer": true,
+          "path": "sku_component.props.children.props.children.[entry].props.dataList.[entry]"
+        },
+        {
+          "field_names": [
+            "valueKey",
+            "label",
+            "imageUrl"
+          ],
+          "matched_offer": true,
+          "path": "sku_component.props.children.props.children.[entry].props.dataList.[entry].currentLabelProps"
+        },
+        {
+          "field_names": [
+            "specId",
+            "saleCount",
+            "canBookCount",
+            "discountPrice",
+            "price",
+            "specAttrs",
+            "priceAmount",
+            "skuId",
+            "isPromotionSku",
+            "canBookCountStr",
+            "skuKey",
+            "currentLabelProps",
+            "currentPrice",
+            "priceNum",
+            "index"
+          ],
+          "matched_offer": true,
+          "path": "sku_component.props.children.props.children.[entry].props.dataList.[entry]"
+        },
+        {
+          "field_names": [
+            "valueKey",
+            "label",
+            "imageUrl"
+          ],
+          "matched_offer": true,
+          "path": "sku_component.props.children.props.children.[entry].props.dataList.[entry].currentLabelProps"
+        },
+        {
+          "field_names": [
+            "specId",
+            "saleCount",
+            "canBookCount",
+            "discountPrice",
+            "price",
+            "specAttrs",
+            "priceAmount",
+            "skuId",
+            "isPromotionSku",
+            "canBookCountStr",
+            "skuKey",
+            "currentLabelProps",
+            "currentPrice",
+            "priceNum",
+            "index"
+          ],
+          "matched_offer": true,
+          "path": "sku_component.props.children.props.children.[entry].props.dataList.[entry]"
+        },
+        {
+          "field_names": [
+            "valueKey",
+            "label",
+            "imageUrl"
+          ],
+          "matched_offer": true,
+          "path": "sku_component.props.children.props.children.[entry].props.dataList.[entry].currentLabelProps"
+        },
+        {
+          "field_names": [
+            "specId",
+            "saleCount",
+            "canBookCount",
+            "discountPrice",
+            "price",
+            "specAttrs",
+            "priceAmount",
+            "skuId",
+            "isPromotionSku",
+            "canBookCountStr",
+            "skuKey",
+            "currentLabelProps",
+            "currentPrice",
+            "priceNum",
+            "index"
+          ],
+          "matched_offer": true,
+          "path": "sku_component.props.children.props.children.[entry].props.dataList.[entry]"
+        },
+        {
+          "field_names": [
+            "valueKey",
+            "label",
+            "imageUrl"
+          ],
+          "matched_offer": true,
+          "path": "sku_component.props.children.props.children.[entry].props.dataList.[entry].currentLabelProps"
+        },
+        {
+          "field_names": [
+            "specId",
+            "saleCount",
+            "canBookCount",
+            "discountPrice",
+            "price",
+            "specAttrs",
+            "priceAmount",
+            "skuId",
+            "isPromotionSku",
+            "canBookCountStr",
+            "skuKey",
+            "currentLabelProps",
+            "currentPrice",
+            "priceNum",
+            "index"
+          ],
+          "matched_offer": true,
+          "path": "sku_component.props.children.props.children.[entry].props.dataList.[entry]"
+        },
+        {
+          "field_names": [
+            "valueKey",
+            "label",
+            "imageUrl"
+          ],
+          "matched_offer": true,
+          "path": "sku_component.props.children.props.children.[entry].props.dataList.[entry].currentLabelProps"
+        },
+        {
+          "field_names": [
+            "specId",
+            "saleCount",
+            "canBookCount",
+            "discountPrice",
+            "price",
+            "specAttrs",
+            "priceAmount",
+            "skuId",
+            "isPromotionSku",
+            "canBookCountStr",
+            "skuKey",
+            "currentLabelProps",
+            "currentPrice",
+            "priceNum",
+            "index"
+          ],
+          "matched_offer": true,
+          "path": "sku_component.props.children.props.children.[entry].props.dataList.[entry]"
+        },
+        {
+          "field_names": [
+            "valueKey",
+            "label",
+            "imageUrl"
+          ],
+          "matched_offer": true,
+          "path": "sku_component.props.children.props.children.[entry].props.dataList.[entry].currentLabelProps"
+        },
+        {
+          "field_names": [
+            "specId",
+            "saleCount",
+            "canBookCount",
+            "discountPrice",
+            "price",
+            "specAttrs",
+            "priceAmount",
+            "skuId",
+            "isPromotionSku",
+            "canBookCountStr",
+            "skuKey",
+            "currentLabelProps",
+            "currentPrice",
+            "priceNum",
+            "index"
+          ],
+          "matched_offer": true,
+          "path": "sku_component.props.children.props.children.[entry].props.dataList.[entry]"
+        },
+        {
+          "field_names": [
+            "valueKey",
+            "label",
+            "imageUrl"
+          ],
+          "matched_offer": true,
+          "path": "sku_component.props.children.props.children.[entry].props.dataList.[entry].currentLabelProps"
+        },
+        {
+          "field_names": [
+            "specId",
+            "saleCount",
+            "canBookCount",
+            "discountPrice",
+            "price",
+            "specAttrs",
+            "priceAmount",
+            "skuId",
+            "isPromotionSku",
+            "canBookCountStr",
+            "skuKey",
+            "currentLabelProps",
+            "currentPrice",
+            "priceNum",
+            "index"
+          ],
+          "matched_offer": true,
+          "path": "sku_component.props.children.props.children.[entry].props.dataList.[entry]"
+        },
+        {
+          "field_names": [
+            "valueKey",
+            "label",
+            "imageUrl"
+          ],
+          "matched_offer": true,
+          "path": "sku_component.props.children.props.children.[entry].props.dataList.[entry].currentLabelProps"
+        },
+        {
+          "field_names": [
+            "specId",
+            "saleCount",
+            "canBookCount",
+            "discountPrice",
+            "price",
+            "specAttrs",
+            "priceAmount",
+            "skuId",
+            "isPromotionSku",
+            "canBookCountStr",
+            "skuKey",
+            "currentLabelProps",
+            "currentPrice",
+            "priceNum",
+            "index"
+          ],
+          "matched_offer": true,
+          "path": "sku_component.props.children.props.children.[entry].props.dataList.[entry]"
+        },
+        {
+          "field_names": [
+            "valueKey",
+            "label",
+            "imageUrl"
+          ],
+          "matched_offer": true,
+          "path": "sku_component.props.children.props.children.[entry].props.dataList.[entry].currentLabelProps"
+        },
+        {
+          "field_names": [
+            "specId",
+            "saleCount",
+            "canBookCount",
+            "discountPrice",
+            "price",
+            "specAttrs",
+            "priceAmount",
+            "skuId",
+            "isPromotionSku",
+            "canBookCountStr",
+            "skuKey",
+            "currentLabelProps",
+            "currentPrice",
+            "priceNum",
+            "index"
+          ],
+          "matched_offer": true,
+          "path": "sku_component.props.children.props.children.[entry].props.dataList.[entry]"
+        },
+        {
+          "field_names": [
+            "valueKey",
+            "label",
+            "imageUrl"
+          ],
+          "matched_offer": true,
+          "path": "sku_component.props.children.props.children.[entry].props.dataList.[entry].currentLabelProps"
+        },
+        {
+          "field_names": [
+            "specId",
+            "saleCount",
+            "canBookCount",
+            "discountPrice",
+            "price",
+            "specAttrs",
+            "priceAmount",
+            "skuId",
+            "isPromotionSku",
+            "canBookCountStr",
+            "skuKey",
+            "currentLabelProps",
+            "currentPrice",
+            "priceNum",
+            "index"
+          ],
+          "matched_offer": true,
+          "path": "sku_component.props.children.props.children.[entry].props.dataList.[entry]"
+        },
+        {
+          "field_names": [
+            "valueKey",
+            "label",
+            "imageUrl"
+          ],
+          "matched_offer": true,
+          "path": "sku_component.props.children.props.children.[entry].props.dataList.[entry].currentLabelProps"
+        },
+        {
+          "field_names": [
+            "specId",
+            "saleCount",
+            "canBookCount",
+            "discountPrice",
+            "price",
+            "specAttrs",
+            "priceAmount",
+            "skuId",
+            "isPromotionSku",
+            "canBookCountStr",
+            "skuKey",
+            "currentLabelProps",
+            "currentPrice",
+            "priceNum",
+            "index"
+          ],
+          "matched_offer": true,
+          "path": "sku_component.props.children.props.children.[entry].props.dataList.[entry]"
+        },
+        {
+          "field_names": [
+            "valueKey",
+            "label",
+            "imageUrl"
+          ],
+          "matched_offer": true,
+          "path": "sku_component.props.children.props.children.[entry].props.dataList.[entry].currentLabelProps"
+        },
+        {
+          "field_names": [],
+          "matched_offer": true,
+          "path": "sku_component.props.children.props.children.[entry]._owner.stateNode.props.dataManager.params.featureItems.[entry].dataList"
+        }
+      ],
+      "price_region": {
+        "children": [
+          {
+            "children": [
+              {
+                "children": [
+                  {
+                    "classes": [],
+                    "computed_strike_through": false,
+                    "count_or_review_hint": false,
+                    "currencies": [],
+                    "recommendation_context": false,
+                    "rendered_text_shape": "价格",
+                    "sku_context": false,
+                    "struck_through": false,
+                    "tag": "span",
+                    "visible": true
+                  }
+                ],
+                "classes": [
+                  "price-prefix"
+                ],
+                "computed_strike_through": false,
+                "count_or_review_hint": false,
+                "currencies": [],
+                "recommendation_context": false,
+                "rendered_text_shape": "价格",
+                "sku_context": false,
+                "struck_through": false,
+                "tag": "span",
+                "visible": true
+              },
+              {
+                "children": [
+                  {
+                    "classes": [
+                      "price-symbol"
+                    ],
+                    "computed_strike_through": false,
+                    "count_or_review_hint": false,
+                    "currencies": [
+                      "¥"
+                    ],
+                    "recommendation_context": false,
+                    "rendered_text_shape": "¥",
+                    "sku_context": false,
+                    "struck_through": false,
+                    "tag": "span",
+                    "visible": true
+                  },
+                  {
+                    "classes": [
+                      "price-integer"
+                    ],
+                    "computed_strike_through": false,
+                    "count_or_review_hint": false,
+                    "currencies": [],
+                    "recommendation_context": false,
+                    "rendered_text_shape": "101",
+                    "sku_context": false,
+                    "struck_through": false,
+                    "tag": "span",
+                    "visible": true
+                  },
+                  {
+                    "classes": [
+                      "price-fraction"
+                    ],
+                    "computed_strike_through": false,
+                    "count_or_review_hint": false,
+                    "currencies": [],
+                    "recommendation_context": false,
+                    "rendered_text_shape": ".",
+                    "sku_context": false,
+                    "struck_through": false,
+                    "tag": "span",
+                    "visible": true
+                  },
+                  {
+                    "classes": [
+                      "price-fraction"
+                    ],
+                    "computed_strike_through": false,
+                    "count_or_review_hint": false,
+                    "currencies": [],
+                    "recommendation_context": false,
+                    "rendered_text_shape": "00",
+                    "sku_context": false,
+                    "struck_through": false,
+                    "tag": "span",
+                    "visible": true
+                  }
+                ],
+                "classes": [
+                  "price-info"
+                ],
+                "computed_strike_through": false,
+                "count_or_review_hint": false,
+                "currencies": [
+                  "¥"
+                ],
+                "recommendation_context": false,
+                "rendered_text_shape": "¥\n101\n.\n00",
+                "sku_context": false,
+                "struck_through": false,
+                "tag": "div",
+                "visible": true
+              },
+              {
+                "children": [
+                  {
+                    "classes": [],
+                    "computed_strike_through": false,
+                    "count_or_review_hint": false,
+                    "currencies": [],
+                    "recommendation_context": false,
+                    "rendered_text_shape": "起",
+                    "sku_context": false,
+                    "struck_through": false,
+                    "tag": "span",
+                    "visible": true
+                  }
+                ],
+                "classes": [
+                  "price-after"
+                ],
+                "computed_strike_through": false,
+                "count_or_review_hint": false,
+                "currencies": [],
+                "recommendation_context": false,
+                "rendered_text_shape": "起",
+                "sku_context": false,
+                "struck_through": false,
+                "tag": "span",
+                "visible": true
+              }
+            ],
+            "classes": [
+              "price-comp"
+            ],
+            "computed_strike_through": false,
+            "count_or_review_hint": false,
+            "currencies": [
+              "¥"
+            ],
+            "recommendation_context": false,
+            "rendered_text_shape": "价格\n¥\n101\n.\n00\n起",
+            "sku_context": false,
+            "struck_through": false,
+            "tag": "div",
+            "visible": true
+          },
+          {
+            "children": [
+              {
+                "children": [],
+                "classes": [],
+                "computed_strike_through": false,
+                "count_or_review_hint": false,
+                "currencies": [],
+                "recommendation_context": false,
+                "rendered_text_shape": "□□□□□□优惠",
+                "sku_context": false,
+                "struck_through": false,
+                "tag": "od-text",
+                "visible": true
+              }
+            ],
+            "classes": [
+              "unlogin-lead"
+            ],
+            "computed_strike_through": false,
+            "count_or_review_hint": false,
+            "currencies": [],
+            "recommendation_context": false,
+            "rendered_text_shape": "□□□□□□优惠",
+            "sku_context": false,
+            "struck_through": false,
+            "tag": "p",
+            "visible": true
+          }
+        ],
+        "classes": [
+          "price-component",
+          "activity-price-component"
+        ],
+        "computed_strike_through": false,
+        "count_or_review_hint": false,
+        "currencies": [
+          "¥"
+        ],
+        "excluded_by_product_scope": false,
+        "matched_region_selectors": [
+          "[class*=\"price-component\"]"
+        ],
+        "parents": [
+          {
+            "classes": [
+              "module-od-main-price",
+              "cart-gap"
+            ],
+            "tag": "div",
+            "visible": true
+          },
+          {
+            "classes": [],
+            "tag": "div",
+            "visible": true
+          },
+          {
+            "classes": [
+              "ms-container",
+              "cart-sider-scrollbar"
+            ],
+            "tag": "div",
+            "visible": true
+          },
+          {
+            "classes": [
+              "scrollbar-wapper"
+            ],
+            "tag": "div",
+            "visible": true
+          }
+        ],
+        "recommendation_context": false,
+        "rendered_text_shape": "价格\n¥\n101\n.\n00\n起\n\n□□□□□□优惠",
+        "sku_context": false,
+        "struck_through": false,
+        "tag": "div",
+        "visible": true
+      }
+    },
+    {
+      "offer_id": "902736997689",
+      "request_id": "b9c7bcf4386b4599bc34bc6e4be477e2",
+      "diagnostic_mode": "current_visible_tab",
+      "build": {
+        "build_id": "665b4da325aa0a1878b5",
+        "built_at": "2026-12-12T07:41:56.575Z",
+        "expected_directory": "C:\\laragon\\www\\extention\\build\\customer-extension",
+        "version": "1.0.9"
+      },
+      "product": {
+        "attribute_groups": [
+          {
+            "group_id": "颜色",
+            "name": "颜色",
+            "values": [
+              {
+                "image": null,
+                "label": "超大号收纳箱【加厚竖筋/款式随机承重抗压更强】",
+                "value_id": "超大号收纳箱【加厚竖筋/款式随机承重抗压更强】"
+              }
+            ]
+          }
+        ],
+        "detail_images": [
+          "https://cbu01.alicdn.com/img/ibank/O1CN01wtKM90cWBaF1bS3X_!!2217981028295-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN0159NGMBSuXPL1bS0Z_!!2217981028295-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN01XDBrzO445DK1bS12_!!2217981028295-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN019gFnj5QfPuC1bS3X_!!2217981028295-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN01KgN2gQPV09I1bS3d_!!2217981028295-0-cib.jpg"
+        ],
+        "gallery_images": [
+          "https://cbu01.alicdn.com/img/ibank/O1CN01o0wiL9sftwE2BxHU_!!2217981028295-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN01a28FbZrRKAI2BxHU_!!2217981028295-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN0105nJgSEyvBH2BxHU_!!2217981028295-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN01dQNHE6mJruI2BxHU_!!2217981028295-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN01hXewImUnOJL2BxHU_!!2217981028295-0-cib.jpg"
+        ],
+        "gallery_source": "product_gallery_dom",
+        "images": [
+          "https://cbu01.alicdn.com/img/ibank/O1CN01o0wiL9sftwE2BxHU_!!2217981028295-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN01a28FbZrRKAI2BxHU_!!2217981028295-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN0105nJgSEyvBH2BxHU_!!2217981028295-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN01dQNHE6mJruI2BxHU_!!2217981028295-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN01hXewImUnOJL2BxHU_!!2217981028295-0-cib.jpg"
+        ],
+        "max_price_cny": 5.01,
+        "min_price_cny": 5.01,
+        "minimum_quantity": 1,
+        "observed_prices": [
+          {
+            "amount": 5.01,
+            "currency": "CNY",
+            "currency_symbol": "¥",
+            "currency_verified": true,
+            "eligibility": "unspecified",
+            "raw_numeric_text": "5.01",
+            "source": "observed_od_price_dom"
+          }
+        ],
+        "offer_id": "902736997689",
+        "price_cny": 5.01,
+        "quantity_price_policy": {
+          "quantity_basis": "unknown",
+          "verification_status": "unverified"
+        },
+        "quantity_price_tiers": [],
+        "selected_sku_id": "6319060087741",
+        "service_options": [],
+        "sku_count": 1,
+        "sku_payload_truncated": false,
+        "skus": [
+          {
+            "attributes": [
+              {
+                "group_id": "颜色",
+                "name": "颜色",
+                "value": "超大号收纳箱【加厚竖筋/款式随机承重抗压更强】",
+                "value_id": "超大号收纳箱【加厚竖筋/款式随机承重抗压更强】"
+              }
+            ],
+            "availability": true,
+            "image": null,
+            "label": "超大号收纳箱【加厚竖筋/款式随机承重抗压更强】",
+            "label_verified": true,
+            "minimum_quantity": null,
+            "price_cny": null,
+            "price_source": {
+              "eligibility": "unspecified",
+              "observed_at": "2026-12-12T07:57:27.019Z",
+              "source": "matched_1688_sku_state",
+              "verification_status": "unavailable"
+            },
+            "quantity_price_tiers": [],
+            "sku_id": "6319060087741",
+            "specifications": [],
+            "stock": 53006
+          }
+        ],
+        "title": "收纳箱大容量超大衣服被子玩具整理箱折叠储物箱换季衣物收纳神器"
+      },
+      "outcome": "success",
+      "missing_fields": [],
+      "checkpoints": {
+        "extracted": {
+          "detail_image_count": 10,
+          "gallery_count": 5,
+          "priced_skus": 0,
+          "sku_count": 1,
+          "stocked_skus": 1,
+          "tier_count": 0,
+          "unmapped_sku_ids": []
+        },
+        "matched_state": {
+          "product_nodes": 18,
+          "sku_bundles": 2
+        },
+        "normalized": {
+          "detail_image_count": 5,
+          "gallery_count": 5,
+          "priced_skus": 0,
+          "sku_count": 1,
+          "stocked_skus": 1,
+          "tier_count": 0
+        }
+      },
+      "wait": {
+        "elapsed_ms": 16025,
+        "fingerprint_changes": 1,
+        "limit_ms": 16000,
+        "reason": "data_wait_timeout_not_proof_of_absence",
+        "settled": false,
+        "visibility_samples": [
+          "visible"
+        ]
+      },
+      "visibility_state": "visible",
+      "observed_prices": [
+        {
+          "amount": 5.01,
+          "currency": "CNY",
+          "currency_symbol": "¥",
+          "currency_verified": true,
+          "eligibility": "unspecified",
+          "raw_numeric_text": "5.01",
+          "source": "observed_od_price_dom"
+        }
+      ],
+      "sku_schemas": [
+        {
+          "container_type": "array",
+          "count": 1,
+          "entries": [
+            {
+              "field_names": [
+                "fid",
+                "prop",
+                "value"
+              ],
+              "price_field_types": {},
+              "spec_attr_field_names": []
+            }
+          ],
+          "field": "skuProps"
+        },
+        {
+          "container_type": "array",
+          "count": 1,
+          "entries": [
+            {
+              "field_names": [
+                "canBookCount",
+                "priceAmount",
+                "promotionSku",
+                "saleCount",
+                "skuId",
+                "specAttrs",
+                "specId"
+              ],
+              "price_field_types": {
+                "priceAmount": {
+                  "type": "number"
+                },
+                "promotionSku": {
+                  "type": "boolean"
+                }
+              },
+              "spec_attr_field_names": []
+            }
+          ],
+          "field": "skuMap"
+        }
+      ],
+      "component_schemas": [
+        {
+          "field_names": [],
+          "matched_offer": true,
+          "path": "sku_component.props.children.props.children.[entry].props.dataList"
+        },
+        {
+          "field_names": [
+            "specId",
+            "saleCount",
+            "canBookCount",
+            "discountPrice",
+            "price",
+            "specAttrs",
+            "priceAmount",
+            "skuId",
+            "isPromotionSku",
+            "canBookCountStr",
+            "skuKey",
+            "currentLabelProps",
+            "currentPrice",
+            "priceNum",
+            "index"
+          ],
+          "matched_offer": true,
+          "path": "sku_component.props.children.props.children.[entry].props.dataList.[entry]"
+        },
+        {
+          "field_names": [
+            "valueKey",
+            "label",
+            "imageUrl"
+          ],
+          "matched_offer": true,
+          "path": "sku_component.props.children.props.children.[entry].props.dataList.[entry].currentLabelProps"
+        },
+        {
+          "field_names": [],
+          "matched_offer": true,
+          "path": "sku_component.props.children.props.children.[entry]._owner.stateNode.props.dataManager.params.featureItems.[entry].dataList"
+        }
+      ],
+      "price_region": {
+        "children": [
+          {
+            "children": [
+              {
+                "children": [
+                  {
+                    "classes": [],
+                    "computed_strike_through": false,
+                    "count_or_review_hint": false,
+                    "currencies": [],
+                    "recommendation_context": false,
+                    "rendered_text_shape": "价格",
+                    "sku_context": false,
+                    "struck_through": false,
+                    "tag": "span",
+                    "visible": true
+                  }
+                ],
+                "classes": [
+                  "price-prefix"
+                ],
+                "computed_strike_through": false,
+                "count_or_review_hint": false,
+                "currencies": [],
+                "recommendation_context": false,
+                "rendered_text_shape": "价格",
+                "sku_context": false,
+                "struck_through": false,
+                "tag": "span",
+                "visible": true
+              },
+              {
+                "children": [
+                  {
+                    "classes": [
+                      "price-symbol"
+                    ],
+                    "computed_strike_through": false,
+                    "count_or_review_hint": false,
+                    "currencies": [
+                      "¥"
+                    ],
+                    "recommendation_context": false,
+                    "rendered_text_shape": "¥",
+                    "sku_context": false,
+                    "struck_through": false,
+                    "tag": "span",
+                    "visible": true
+                  },
+                  {
+                    "classes": [
+                      "price-integer"
+                    ],
+                    "computed_strike_through": false,
+                    "count_or_review_hint": false,
+                    "currencies": [],
+                    "recommendation_context": false,
+                    "rendered_text_shape": "5",
+                    "sku_context": false,
+                    "struck_through": false,
+                    "tag": "span",
+                    "visible": true
+                  },
+                  {
+                    "classes": [
+                      "price-fraction"
+                    ],
+                    "computed_strike_through": false,
+                    "count_or_review_hint": false,
+                    "currencies": [],
+                    "recommendation_context": false,
+                    "rendered_text_shape": ".",
+                    "sku_context": false,
+                    "struck_through": false,
+                    "tag": "span",
+                    "visible": true
+                  },
+                  {
+                    "classes": [
+                      "price-fraction"
+                    ],
+                    "computed_strike_through": false,
+                    "count_or_review_hint": false,
+                    "currencies": [],
+                    "recommendation_context": false,
+                    "rendered_text_shape": "01",
+                    "sku_context": false,
+                    "struck_through": false,
+                    "tag": "span",
+                    "visible": true
+                  }
+                ],
+                "classes": [
+                  "price-info"
+                ],
+                "computed_strike_through": false,
+                "count_or_review_hint": false,
+                "currencies": [
+                  "¥"
+                ],
+                "recommendation_context": false,
+                "rendered_text_shape": "¥\n5\n.\n01",
+                "sku_context": false,
+                "struck_through": false,
+                "tag": "div",
+                "visible": true
+              },
+              {
+                "children": [
+                  {
+                    "classes": [],
+                    "computed_strike_through": false,
+                    "count_or_review_hint": false,
+                    "currencies": [],
+                    "recommendation_context": false,
+                    "rendered_text_shape": "起",
+                    "sku_context": false,
+                    "struck_through": false,
+                    "tag": "span",
+                    "visible": true
+                  }
+                ],
+                "classes": [
+                  "price-after"
+                ],
+                "computed_strike_through": false,
+                "count_or_review_hint": false,
+                "currencies": [],
+                "recommendation_context": false,
+                "rendered_text_shape": "起",
+                "sku_context": false,
+                "struck_through": false,
+                "tag": "span",
+                "visible": true
+              }
+            ],
+            "classes": [
+              "price-comp"
+            ],
+            "computed_strike_through": false,
+            "count_or_review_hint": false,
+            "currencies": [
+              "¥"
+            ],
+            "recommendation_context": false,
+            "rendered_text_shape": "价格\n¥\n5\n.\n01\n起",
+            "sku_context": false,
+            "struck_through": false,
+            "tag": "div",
+            "visible": true
+          },
+          {
+            "children": [
+              {
+                "children": [],
+                "classes": [],
+                "computed_strike_through": false,
+                "count_or_review_hint": false,
+                "currencies": [],
+                "recommendation_context": false,
+                "rendered_text_shape": "□□□□□□优惠",
+                "sku_context": false,
+                "struck_through": false,
+                "tag": "od-text",
+                "visible": true
+              }
+            ],
+            "classes": [
+              "unlogin-lead"
+            ],
+            "computed_strike_through": false,
+            "count_or_review_hint": false,
+            "currencies": [],
+            "recommendation_context": false,
+            "rendered_text_shape": "□□□□□□优惠",
+            "sku_context": false,
+            "struck_through": false,
+            "tag": "p",
+            "visible": true
+          }
+        ],
+        "classes": [
+          "price-component",
+          "activity-price-component"
+        ],
+        "computed_strike_through": false,
+        "count_or_review_hint": false,
+        "currencies": [
+          "¥"
+        ],
+        "excluded_by_product_scope": false,
+        "matched_region_selectors": [
+          "[class*=\"price-component\"]"
+        ],
+        "parents": [
+          {
+            "classes": [
+              "module-od-main-price",
+              "cart-gap"
+            ],
+            "tag": "div",
+            "visible": true
+          },
+          {
+            "classes": [],
+            "tag": "div",
+            "visible": true
+          },
+          {
+            "classes": [
+              "ms-container",
+              "cart-sider-scrollbar"
+            ],
+            "tag": "div",
+            "visible": true
+          },
+          {
+            "classes": [
+              "scrollbar-wapper"
+            ],
+            "tag": "div",
+            "visible": true
+          }
+        ],
+        "recommendation_context": false,
+        "rendered_text_shape": "价格\n¥\n5\n.\n01\n起\n\n□□□□□□优惠",
+        "sku_context": false,
+        "struck_through": false,
+        "tag": "div",
+        "visible": true
+      }
+    }
+  ]
+}

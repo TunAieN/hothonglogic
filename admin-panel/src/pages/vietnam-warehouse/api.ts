@@ -22,6 +22,10 @@ import type {
   VietnamPackageErrorUpdateInput,
 } from "./types";
 
+// The GraphQL DateTime scalar returns UTC without an offset; make the instant explicit for local display.
+const utcTimestamp = (value?: string | null): string | undefined => value
+  ? (/(?:Z|[+-]\d{2}:\d{2})$/i.test(value) ? value : `${value.replace(" ", "T")}Z`) : undefined;
+
 type RawPackageItem = {
   order_item_id: string | number;
   quantity: number;
@@ -38,6 +42,8 @@ type RawCnPackage = {
   package_items?: RawPackageItem[];
   receiver_name?: string | null;
   order?: {
+    id?: string | number | null;
+    service_order_kind?: string | null;
     order_code?: string | null;
     customer?: {
       name?: string | null;
@@ -371,7 +377,7 @@ const VN_PACKAGE_LIST_FIELDS = `
   }
   cn_package {
     id tracking_number weight actual_length actual_width actual_height
-    order { order_code customer { name } }
+    order { id service_order_kind order_code customer { name } }
     package_items {
       order_item_id quantity
       order_item { product_name size color }
@@ -582,8 +588,8 @@ const mapBatch = (batch: RawCnBatch, receipt?: RawReceipt | null): VietnamWareho
   dispatchHeight: Number(batch.actual_height ?? 0),
   carrierName: batch.carrier_name ?? "Chưa cập nhật",
   transportCode: batch.transport_code ?? "Chưa cập nhật",
-  departedAt: batch.departed_at,
-  expectedArrivalAt: batch.expected_arrival_at,
+  departedAt: utcTimestamp(batch.departed_at),
+  expectedArrivalAt: utcTimestamp(batch.expected_arrival_at),
   status: normalizeStatus(receipt?.status ?? batch.status),
 });
 
@@ -656,7 +662,7 @@ const mapPackageEvidence = (evidence: RawPackageEvidence): PackageEvidence => ({
   originalName: evidence.original_name,
   mimeType: evidence.mime_type,
   fileSize: Number(evidence.file_size),
-  createdAt: evidence.created_at ?? undefined,
+  createdAt: utcTimestamp(evidence.created_at),
   createdBy: evidence.creator?.name ?? undefined,
 });
 
@@ -693,6 +699,8 @@ const mapWarehousePackage = (item: RawVnPackage): VietnamWarehousePackageListIte
   receiptId: item.receipt?.id ? String(item.receipt.id) : undefined,
   trackingCode: item.tracking_number_snapshot ?? "",
   orderCode: item.order_code_snapshot ?? item.cn_package?.order?.order_code ?? "",
+  consignmentOrderId: item.cn_package?.order?.service_order_kind === "consignment" && item.cn_package.order.id
+    ? String(item.cn_package.order.id) : undefined,
   batchCode: item.receipt?.batch_code ?? item.receipt?.batch?.batch_code ?? "",
   customerName: item.customer_name_snapshot ?? item.cn_package?.order?.customer?.name ?? "",
   warehouseName: item.receipt?.warehouse?.name ?? item.receipt?.batch?.destination_warehouse_name ?? "Kho Việt Nam",
@@ -714,14 +722,14 @@ const mapWarehousePackage = (item: RawVnPackage): VietnamWarehousePackageListIte
   resolutionNote: item.resolution_note ?? undefined,
   resolutionAction: item.resolution_action ?? undefined,
   resolutionResult: item.resolution_result ?? undefined,
-  expectedCompletionAt: item.expected_completion_at ?? undefined,
+  expectedCompletionAt: utcTimestamp(item.expected_completion_at),
   note: item.note ?? undefined,
-  scannedAt: item.scanned_at ?? undefined,
-  errorDetectedAt: item.error_detected_at ?? undefined,
-  errorResolvedAt: item.error_resolved_at ?? undefined,
-  receivedAt: item.received_at ?? undefined,
-  createdAt: item.created_at ?? undefined,
-  updatedAt: item.updated_at ?? undefined,
+  scannedAt: utcTimestamp(item.scanned_at),
+  errorDetectedAt: utcTimestamp(item.error_detected_at),
+  errorResolvedAt: utcTimestamp(item.error_resolved_at),
+  receivedAt: utcTimestamp(item.received_at),
+  createdAt: utcTimestamp(item.created_at),
+  updatedAt: utcTimestamp(item.updated_at),
   items: buildPackageItems(item),
   evidences: (item.evidences ?? []).map(mapPackageEvidence),
 });
@@ -770,8 +778,8 @@ const mapReceipt = (receipt: RawReceipt | null): VietnamWarehouseReceiptRecord |
     id: String(receipt.id),
     warehouseId: receipt.vn_warehouse_id == null ? undefined : String(receipt.vn_warehouse_id),
     status: normalizeReceiptStatus(receipt.status),
-    confirmedAt: receipt.confirmed_at,
-    receivedAt: receipt.received_at,
+    confirmedAt: utcTimestamp(receipt.confirmed_at),
+    receivedAt: utcTimestamp(receipt.received_at),
     actualContainerCount: Number(receipt.actual_container_count ?? 0),
     outerCondition: receipt.outer_condition ?? "normal",
     batchWeightDifference: Number(receipt.batch_weight_difference ?? 0),
@@ -970,7 +978,7 @@ export const startVietnamWarehouseReceipt = async (values: BatchInfoFormValues) 
         ? Number(((values.length * values.width * values.height) / 1_000_000).toFixed(4))
         : undefined,
       outer_condition: values.outerCondition,
-      received_at: values.receivedAt.format("YYYY-MM-DD HH:mm:ss"),
+      received_at: values.receivedAt.toISOString().slice(0, 19).replace("T", " "),
       note: values.note,
     },
   });
@@ -1199,7 +1207,7 @@ const mapOverviewBatchToTableData = (batch: RawOverviewBatch): VietnamWarehouseT
       id: String(receipt.id),
       receiptId: String(receipt.id),
       receiptStatus: normalizeReceiptStatus(receipt.status),
-      receivedDate: receipt.confirmed_at ?? batch.arrived_at ?? new Date().toISOString(),
+      receivedDate: utcTimestamp(receipt.confirmed_at ?? batch.arrived_at) ?? new Date().toISOString(),
       handlerName,
       batchCode: batch.batch_code,
       warehouseName: batch.destination_warehouse_name ?? "Kho Việt Nam",
@@ -1256,7 +1264,7 @@ export const buildStatsFromTableData = (
 export const fetchVietnamWarehouseOverview = async () => {
   const query = `
     query VietnamWarehouseOverview($page: Int!, $first: Int!) {
-      cnBatches(page: $page, first: $first) {
+      cnBatches: vietnamWarehouseBatches(page: $page, first: $first) {
         data {
           ${OVERVIEW_BATCH_FIELDS}
         }

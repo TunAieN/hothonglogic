@@ -70,6 +70,9 @@ class AiChatController extends Controller
         $data = $request->validate(['message' => 'required|string|max:2000', 'request_id' => 'required|uuid']);
         abort_if(trim($data['message']) === '', 422);
         $correlation = (string) Str::uuid();
+        // Join browser request IDs to provider logs without logging prompts,
+        // credentials, session IDs or customer data.
+        Log::info('ai_chat.request', ['request_id' => $data['request_id'], 'correlation_id' => $correlation]);
         try {
             $history = $this->history($request);
             if ($replay = $this->store->replay($request, $data['request_id'])) return response()->json(['message' => $this->present($replay), 'replayed' => true])->header('Cache-Control', 'no-store, private');
@@ -78,7 +81,7 @@ class AiChatController extends Controller
             $user = ['id' => $data['request_id'].'-user', 'role' => 'user', 'text' => trim($data['message']), 'cards' => []];
             $assistant = ['id' => $data['request_id'], 'role' => 'assistant', 'correlation_id' => $correlation, ...$reply];
             $this->store->append($request, $data['request_id'], $user, $assistant);
-            return response()->json(['message' => $this->present($assistant)])->header('Cache-Control', 'no-store, private');
+            return response()->json(['message' => $this->present($assistant)])->header('Cache-Control', 'no-store, private')->header('X-Request-ID', $correlation);
         } catch (Throwable $error) {
             return $this->failure($error, $correlation);
         }
@@ -94,7 +97,7 @@ class AiChatController extends Controller
         // Never log exception messages or request/response bodies; provider errors may contain secrets.
         Log::warning('ai_chat.failed', ['correlation_id' => $correlation, 'exception_type' => get_class($error)]);
         $retry = app(\App\Services\Ai\ProviderCircuit::class)->retryAfter();
-        $response = response()->json(['code' => 'AI_UNAVAILABLE', 'message' => 'Trợ lý AI chưa thể trả lời lúc này. Bạn có thể thử lại hoặc liên hệ Zalo, Telegram.', 'correlation_id' => $correlation, 'retry_after_seconds' => $retry, 'reason' => $retry ? 'provider_circuit_open' : 'provider_error'], 503)->header('Cache-Control', 'no-store, private');
+        $response = response()->json(['code' => 'AI_UNAVAILABLE', 'message' => 'Trợ lý AI chưa thể trả lời lúc này. Bạn có thể thử lại hoặc liên hệ Zalo, Telegram.', 'correlation_id' => $correlation, 'retry_after_seconds' => $retry, 'reason' => $retry ? 'provider_circuit_open' : 'provider_error'], 503)->header('Cache-Control', 'no-store, private')->header('X-Request-ID', $correlation);
         if ($retry) $response->header('Retry-After', $retry);
         return $response;
     }

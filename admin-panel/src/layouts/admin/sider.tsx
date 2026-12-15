@@ -19,6 +19,7 @@ import {
   KeyOutlined,
   LogoutOutlined,
   MenuFoldOutlined,
+  MailOutlined,
   MenuUnfoldOutlined,
   MoreOutlined,
   SettingOutlined,
@@ -31,6 +32,7 @@ import {
 } from "@ant-design/icons";
 import type { User } from "../../shared/types";
 import { hasPermission } from "../../shared/auth/permissions";
+import { canLookup } from "../../pages/lookups/lookupApi";
 
 export const SIDEBAR_COLLAPSED_WIDTH = 72;
 export const SIDEBAR_EXPANDED_WIDTH = 256;
@@ -102,9 +104,11 @@ const menuSections: SidebarGroupConfig[] = [
     title: "Quản lý",
     items: [
       { key: "/customers", icon: <UsergroupAddOutlined />, label: "Khách hàng", permission: "customers.read" },
+      { key: "/customer-notifications", icon: <MailOutlined />, label: "Quản lý thông báo", permission: "customer_notifications.read" },
       { key: "/vip-policies", icon: <SafetyCertificateOutlined />, label: "VIP & chính sách cọc", permission: "vip_policies.manage" },
       { key: "/orders", icon: <CreditCardOutlined />, label: "Đơn hàng", permission: "orders.read" },
-      { key: "/product-lookups", icon: <FileSearchOutlined />, label: "Tra cứu sản phẩm", permission: "orders.read" },
+      { key: "/lookups", icon: <FileSearchOutlined />, label: "Tra cứu tổng hợp" },
+      { key: "/tracking-numbers", icon: <InboxOutlined />, label: "Quản lý mã vận đơn", permission: "orders.read" },
       { key: "/cn-batches", icon: <InboxOutlined />, label: "Lô hàng vận chuyển", permission: "cn_batches.read" },
       { key: "/china-warehouse", icon: <BankOutlined />, label: "Kho hàng Trung Quốc", permission: "cn_packages.read" },
       { key: "/vietnam-warehouse", icon: <ApartmentOutlined />, label: "Kho hàng Việt Nam", permission: "vn_warehouse.read" },
@@ -127,6 +131,7 @@ const menuSections: SidebarGroupConfig[] = [
       { key: "/payment-vouchers", icon: <DollarCircleOutlined />, label: "Phiếu thanh toán", permission: "payment_vouchers.read" },
       { key: "/sepay-reconciliation", icon: <SafetyCertificateOutlined />, label: "Đối soát SePay", permission: "payments.read" },
       { key: "/shipping-rates", icon: <CreditCardOutlined />, label: "Bảng giá cước", permission: "shipping_rates.read" },
+      { key: "/value-added-services", icon: <AppstoreOutlined />, label: "Dịch vụ gia tăng", permission: "purchase_fees.read" },
       { key: "/exchange-rates", icon: <SwapOutlined />, label: "Quản lý tỷ giá", permission: "exchange_rates.read" },
       { key: "/invoices", icon: <FileTextOutlined />, label: "Hóa đơn", permission: "invoices.read" },
       { key: "/revenue-report", icon: <BarChartOutlined />, label: "Báo cáo doanh thu", permission: "revenue_report.read" },
@@ -420,7 +425,9 @@ export const CustomSider: React.FC<SidebarProps> = ({
     () => menuSections
       .map((section) => ({
         ...section,
-        items: section.items.filter((item) => (item.key !== "/assigned-work" || ["support_cases.update", "support_cases.assign", "support_cases.work.manage_all"].some(permission => hasPermission(identity, permission))) && (!item.permission || hasPermission(identity, item.permission)
+        items: section.items.filter((item) => (item.key !== "/lookups" || canLookup(identity)) && (item.key !== "/assigned-work" || ["support_cases.update", "support_cases.assign", "support_cases.work.manage_all"].some(permission => hasPermission(identity, permission))) && (!item.permission || hasPermission(identity, item.permission)
+          || (item.key === "/tracking-numbers" && hasPermission(identity, "shipping_tasks.read"))
+          || (item.key === "/china-warehouse" && hasPermission(identity, "cn_warehouses.read"))
           || (item.key === "/cn-batches" && identity?.role?.key === "china_warehouse_partner" && hasPermission(identity, "cn_batches.create")))),
       }))
       .filter((section) => section.items.length > 0),

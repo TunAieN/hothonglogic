@@ -17,7 +17,7 @@ const query = `query CnBatchWorkspace($id: ID!) {
     cross_border_service_id cross_border_route { name } logistics_partner { name } created_by partner_confirmed_by handed_over_by
     warehouse { id name }
     packages {
-      id warehouse_id tracking_number receiver_name weight volume status received_at package_condition
+      id warehouse_id tracking_number receiver_name weight volume actual_length actual_width actual_height status received_at package_condition
       order { order_code }
       package_items { id order_item_id quantity order_item { id product_name color size } }
     }

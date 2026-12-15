@@ -85,7 +85,7 @@ class PurchaseCheckout
         ];
     }
 
-    public function save(Order $order, int $accountId, array $input, ?DeliveryRequest $request = null): DeliveryRequest
+    public function save(Order $order, ?int $accountId, array $input, ?DeliveryRequest $request = null, ?int $staffId = null): DeliveryRequest
     {
         $explicit = isset($input['delivery_method']);
         $method = $input['delivery_method'] ?? DeliveryRequest::METHOD_DELIVERY;
@@ -114,6 +114,7 @@ class PurchaseCheckout
                 'collection_method' => $collection,
                 'warehouse' => $warehouse?->only(['id', 'name', 'address']),
                 'confirmed_by_account_id' => $accountId,
+                ...($staffId ? ['confirmed_by_user_id' => $staffId, 'confirmation_source' => 'staff'] : []),
                 'confirmed_at' => now()->toISOString(),
                 'version' => ($before['version'] ?? 0) + 1,
                 'eligibility' => $collection === 'cod' ? 'verify_at_voucher' : 'confirmed',

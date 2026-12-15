@@ -27,6 +27,7 @@ class CancellationEligibility
         if ($order->cnPackages()->exists() || $status === 'receiving') {
             return ['can_request' => true, 'can_cancel' => false, 'reason' => 'Đã nhận hàng tại kho: cần xác minh phí trả hàng, phí vận chuyển và trách nhiệm trước khi quyết định.'];
         }
+        if($order->financial_policy_version)return app(\App\Services\Finance\FinancialCancellationService::class)->inspect($order);
         $purchased = $order->taobaoPurchaseOrders()->exists() || ! in_array($status, ['pending', 'awaiting_deposit', 'deposited'], true);
         if ($purchased && $order->taobaoPurchaseOrders()->exists() && Schema::hasTable('case_resolutions')) {
             $shopAccepted = CaseResolution::whereHas('supportCase', fn ($q) => $q->where('order_id', $order->id)->where('type', 'cancel')->where('customer_id', $order->customer_id)->whereNotIn('status', ['closed', 'rejected']))

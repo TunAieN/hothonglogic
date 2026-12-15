@@ -24,6 +24,8 @@ input RevenueReportInput {
   cnWarehouseId: ID
   partnerId: ID
   serviceCode: String
+    orderKind: String @rules(apply: ["in:purchase,consignment"])
+    vasServiceCode: String @rules(apply: ["in:INSPECTION,WOOD_PACKING,SHOCK_PROTECTION"])
   customerId: ID
   customerGroup: String
   paymentMethod: String

@@ -42,6 +42,7 @@ const normalizeItem = (input, existing = null, touch = true) => ({
   size: text(input.size, 255) || null,
   quantity: Math.min(100000, Math.max(1, Number.parseInt(input.quantity, 10) || 1)),
   reference_price_cny: nullablePrice(input.reference_price_cny),
+  reference_price_source: ['extension', 'customer'].includes(input.reference_price_source) ? input.reference_price_source : 'unknown',
   product_note: text(input.product_note, 2000) || null,
   seller: text(input.seller, 255) || null,
   shop_name: text(input.shop_name, 255) || null,
@@ -49,6 +50,7 @@ const normalizeItem = (input, existing = null, touch = true) => ({
   ...(text(input.seller_url, 4000) ? { seller_url: text(input.seller_url, 4000) } : {}),
   sku_required: input.sku_required === true,
   ...(input.platform === '1688' ? { offer_id: text(input.offer_id || input.product_url?.match(/\/offer\/(\d+)/)?.[1], 50) || null,
+    spec_id: text(input.spec_id, 100) || null, image_source: ['sku', 'offer_fallback'].includes(input.image_source) ? input.image_source : 'unknown',
     price_status: ['verified', 'estimated', 'manual', 'unverified'].includes(input.price_status) ? input.price_status : 'unverified',
     sales_unit: text(input.sales_unit, 50) || null,
     ...(input.price_context && typeof input.price_context === 'object' ? { price_context: {
@@ -121,7 +123,9 @@ export const updateItem = (customerId, localItemId, patch) => {
     if (item.local_item_id !== localItemId) return item;
     found = true;
     const needsQuote = item.platform === '1688' && patch.quantity != null && Number(patch.quantity) !== item.quantity && (item.price_status === 'estimated' || (item.price_status === 'verified' && item.quantity_price_basis !== 'unknown'));
-    return normalizeItem({ ...item, ...patch, ...(needsQuote ? { reference_price_cny: null, price_status: 'unverified', product_note: `${item.product_note || ''}\nCần xác nhận lại giá sau khi đổi số lượng.` } : {}) }, item);
+    const allowedPatch = item.reference_price_source === 'extension'
+      ? Object.fromEntries(Object.entries(patch).filter(([key]) => ['quantity', 'product_note'].includes(key))) : patch;
+    return normalizeItem({ ...item, ...allowedPatch, ...(needsQuote ? { reference_price_cny: null, price_status: 'unverified', product_note: `${item.product_note || ''}\nCần xác nhận lại giá sau khi đổi số lượng.` } : {}) }, item);
   });
   if (!found) throw new CustomerCartStorageError("ITEM_NOT_FOUND", "Sản phẩm không còn trong giỏ hàng.");
   return write(customerId, { ...document, items });

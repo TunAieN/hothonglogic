@@ -2,19 +2,77 @@ import { CustomerAuthError } from "./customerAuth.js";
 
 const apiBase = (import.meta.env.VITE_CUSTOMER_API_URL || "").replace(/\/$/, "");
 
+export const valueAddedEvidenceUrl = path => /^\/customer-portal\/value-added-tasks\/\d+\/evidence\/\d+$/.test(path || '') ? `${apiBase}${path}` : '';
+export const getOrderValueAddedServices = id => request(`orders/${encodeURIComponent(id)}/value-added-services`);
+export const requestOrderValueAddedService = (id, input) => request(
+  `orders/${encodeURIComponent(id)}/value-added-services`,
+  { method: 'POST', body: JSON.stringify(input) },
+);
+export const acceptValueAddedParcelScope = (taskId, scopeHash) => request(
+  `value-added-tasks/${encodeURIComponent(taskId)}/parcel-consent`,
+  { method: 'POST', body: JSON.stringify({ scope_hash: scopeHash, accepted: true }) },
+);
+export const getConsignmentOptions = () => request('consignments/options');
+export const getConsignments = (params = {}) => request(`consignments?${new URLSearchParams(params)}`);
+export const getConsignment = (id) => request(`consignments/${encodeURIComponent(id)}`);
+export const createConsignment = (data, images = []) => {
+  if (!images.some(Boolean)) return request('consignments', { method: 'POST', body: JSON.stringify(data) });
+  const body = new FormData();
+  body.append('declaration', JSON.stringify(data));
+  images.forEach((file, index) => { if (file) body.append(`images[${index}]`, file); });
+  return request('consignments', { method: 'POST', body });
+};
+export const consignmentProductImageUrl = (order, item) => `${apiBase}/customer-portal/consignments/${encodeURIComponent(order)}?image_item=${encodeURIComponent(item)}`;
+export const updateConsignmentTrackings = (id, data) => request(`consignments/${encodeURIComponent(id)}/trackings`, { method: 'PUT', body: JSON.stringify(data) });
+export const amendConsignmentDeclaration = (id, data) => request(`consignments/${encodeURIComponent(id)}/declaration`, { method: 'PUT', body: JSON.stringify(data) });
+export const estimateConsignment = (data) => request('consignments/estimate', { method: 'POST', body: JSON.stringify(data) });
+
 function cookie(name) {
   const value = document.cookie.split("; ").find((entry) => entry.startsWith(`${name}=`))?.split("=").slice(1).join("=");
   return value ? decodeURIComponent(value) : "";
 }
 
+async function portalFetch(url, options, consume = (response) => response) {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  options.signal?.addEventListener("abort", abort, { once: true });
+  if (options.signal?.aborted) controller.abort();
+  const timer = window.setTimeout(abort, 20000);
+  try {
+    const response = await fetch(url, { ...options, signal: controller.signal });
+    return await consume(response);
+  } catch (reason) {
+    if (options.signal?.aborted) throw reason;
+    const error = new CustomerAuthError("CONNECTION_UNAVAILABLE", "Chưa thể kết nối máy chủ. Dữ liệu đang hiển thị chưa được đồng bộ; hệ thống chưa xác nhận kết quả yêu cầu. Hãy kiểm tra trạng thái hiện có khi kết nối phục hồi.");
+    error.status = 0;
+    error.outcomeUnknown = options.method !== "GET";
+    throw error;
+  } finally {
+    window.clearTimeout(timer);
+    options.signal?.removeEventListener("abort", abort);
+  }
+}
+
 async function request(path, options = {}) {
   const method = options.method || "GET";
-  if (method !== "GET") await fetch(`${apiBase}/sanctum/csrf-cookie`, { credentials: "include", headers: { Accept: "application/json" } });
-  const response = await fetch(`${apiBase}/customer-portal/${path}`, {
+  const financial = path.startsWith("finance/");
+  const transport = financial ? portalFetch : fetch;
+  if (method !== "GET") {
+    const csrf = await transport(`${apiBase}/sanctum/csrf-cookie`, { method: "GET", signal: options.signal, credentials: "include", headers: { Accept: "application/json" } });
+    if (!csrf.ok) throw new CustomerAuthError("CONNECTION_UNAVAILABLE", "Chưa thể xác thực kết nối máy chủ. Yêu cầu thanh toán chưa được gửi; hãy kiểm tra trạng thái hiện có trước khi thử lại.");
+  }
+  const fetchOptions = {
     ...options, cache: "no-store", method, credentials: "include",
     headers: { Accept: "application/json", ...(!(options.body instanceof FormData) ? { "Content-Type": "application/json" } : {}), "X-XSRF-TOKEN": cookie("XSRF-TOKEN"), ...options.headers },
-  });
-  const body = await response.json().catch(() => ({}));
+  };
+  const consume = async (response) => ({ response, body: await response.json().catch((error) => {
+    if (financial && response.ok) throw error;
+    return {};
+  }) });
+  const url = `${apiBase}/customer-portal/${path}`;
+  const { response, body } = financial
+    ? await portalFetch(url, fetchOptions, consume)
+    : await consume(await fetch(url, fetchOptions));
   if (response.status === 401) {
     const redirect = encodeURIComponent(`${window.location.pathname}${window.location.search}`);
     window.location.replace(`/dang-nhap?redirect=${redirect}`);
@@ -30,11 +88,14 @@ async function request(path, options = {}) {
       423: "Chức năng ghi nghiệp vụ hiện đang bị khóa.",
       429: retryAfter ? `Bạn thao tác quá nhanh. Vui lòng thử lại sau ${retryAfter} giây.` : "Bạn thao tác quá nhanh. Vui lòng chờ rồi thử lại.",
       500: "Máy chủ chưa thể xử lý yêu cầu. Vui lòng thử lại sau.",
+      502: "Mất kết nối với máy chủ xử lý. Chưa xác định kết quả thanh toán; hãy truy vấn lại trạng thái hiện có.",
       503: "Chức năng đang tạm thời chưa sẵn sàng.",
+      504: "Máy chủ chưa trả lời kịp thời. Chưa xác định kết quả thanh toán; hãy truy vấn lại trạng thái hiện có.",
     }[response.status] || "Yêu cầu không thành công.";
     const error = new CustomerAuthError(body.code || "REQUEST_FAILED", response.status === 429 ? fallback : (body.message || fallback), body.errors);
     error.status = response.status;
     error.retryAfter = retryAfter;
+    error.outcomeUnknown = method !== "GET" && [408, 502, 503, 504].includes(response.status);
     throw error;
   }
   return body;
@@ -66,9 +127,10 @@ export const customerPurchaseEvidenceUrl = (orderId, evidenceId) =>
 export const getProductLookupRequests = () => request("product-lookups");
 export const getProductLookupRequest = (id) => request(`product-lookups/${encodeURIComponent(id)}`);
 export const createProductLookupRequest = (url) => request("product-lookups", json("POST", { url }));
-export const getCustomerFinanceSummary = () => request("finance/summary");
+export const getCustomerFinanceSummary = (options = {}) => request("finance/summary", options);
 export const getCustomerLedger = (params = {}) => request(`finance/ledger?${new URLSearchParams(Object.entries(params).filter(([, value]) => value !== "" && value != null))}`);
-export const getCustomerPaymentVouchers = (params = {}) => request(`finance/payment-vouchers?${new URLSearchParams(Object.entries(params).filter(([, value]) => value !== "" && value != null))}`);
+export const getCustomerPaymentVouchers = (params = {}, options = {}) => request(`finance/payment-vouchers?${new URLSearchParams(Object.entries(params).filter(([, value]) => value !== "" && value != null))}`, options);
+export const getCustomerPaymentVoucher = (id, options = {}) => request(`finance/payment-vouchers/${encodeURIComponent(id)}`, options);
 export const getCustomerPaymentIntents = (params = {}) => request(`finance/payment-intents?${new URLSearchParams(Object.entries(params).filter(([, value]) => value !== "" && value != null))}`);
 export const getCustomerNotifications = (params = {}) => request(`notifications?${new URLSearchParams(Object.entries(params).filter(([, value]) => value !== "" && value != null))}`);
 export const markCustomerNotificationRead = (id) => request(`notifications/${encodeURIComponent(id)}/read`, json("POST"));

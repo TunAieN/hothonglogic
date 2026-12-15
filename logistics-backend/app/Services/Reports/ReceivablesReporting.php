@@ -9,9 +9,10 @@ final class ReceivablesReporting
     public function query(FinancialReportScope $s)
     {
         $now = now('UTC')->format('Y-m-d H:i:s');
+        $net=\App\Models\PaymentVoucher::netPayableSql('v');$paid=\App\Models\PaymentVoucher::netPaidSql('v');$remaining=\App\Models\PaymentVoucher::remainingSql('v');
         $base = $s->vouchers()->leftJoin('payment_collection_authorizations as a', 'a.payment_voucher_id', '=', 'v.id')
             ->selectRaw("v.id, v.voucher_code code, c.name customer, v.created_at date, v.status status,
-                v.total_amount amount, v.paid_amount paid, GREATEST(0,ROUND(v.total_amount)-ROUND(v.paid_amount)) remaining,
+                $net amount, $paid paid, GREATEST(0,$remaining) remaining,
                 a.due_at dueAt, a.method method,
                 CASE WHEN a.status='approved' AND a.returned_at IS NULL AND a.revoked_at IS NULL
                     AND (a.handed_over_at IS NOT NULL OR a.shipping_task_id IS NOT NULL OR a.approval_expires_at > ?)

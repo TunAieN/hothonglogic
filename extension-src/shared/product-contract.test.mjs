@@ -4,6 +4,16 @@ import "./product-contract.js";
 
 const contract = globalThis.VietTrungProductContract;
 
+test('verified same-offer frames fill absent SKU fields even when combinations were already complete', () => {
+  const url = 'https://detail.1688.com/offer/123456.html';
+  const normalize = (skus) => contract.normalizeProduct({ url, skus, has_variants: true, sku_extraction_complete: true });
+  const primary = normalize([{ sku_id: '1111111', label: 'A', stock: 0, price_cny: null }, { sku_id: '2222222', label: 'B', price_cny: 8 }]);
+  const extra = normalize([{ sku_id: '1111111', label: 'A', price_cny: 12.5, stock: 9 }, { sku_id: '2222222', label: 'B', price_cny: null }, { sku_id: '3333333', label: 'C', price_cny: 1 }]);
+  const merged = contract.mergeSameOffer(primary, extra, { url, frameUrl: 'https://air.1688.com/app/upkg-solution/od-panel/sku-panel.html', frameId: 1 });
+  assert.deepEqual(merged.skus.map((sku) => [sku.sku_id, sku.price_cny, sku.stock]), [['1111111', 12.5, 0], ['2222222', 8, undefined]]);
+  assert.equal(merged.diagnostics.data_checkpoints.normalized.priced_skus, 2);
+});
+
 test("detects and normalizes supported marketplace URLs", () => {
   assert.equal(contract.platformForUrl("https://detail.1688.com/offer/123.html"), "1688");
   assert.equal(contract.normalizeUrl("https://item.taobao.com/item.htm?id=123&utm_source=test#detail"), "https://item.taobao.com/item.htm?id=123");

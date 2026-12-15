@@ -37,6 +37,7 @@ export type EligiblePaymentPackage = {
     order?: {
       id: string;
       order_code: string;
+      service_order_kind?: string | null;
       total_amount?: number | null;
       product_total_vnd?: number | null;
       deposit_percent?: number | null;
@@ -125,6 +126,12 @@ export type VoucherPreviewPackage = {
 };
 
 export type VoucherPreview = {
+  vas_total?: number;
+  storage_total?: number;
+  shipping_deposit_credit?: number | null;
+  storage_quote_hash?: string | null;
+  storage_items?: { cn_package_id: string; site: string; billable_days: number; amount_vnd: number; calculated_through: string }[];
+  vas_items?: { id: string; cn_package_id: string; service_name: string; amount_vnd: number }[];
   customer: PaymentCustomer;
   packages: VoucherPreviewPackage[];
   order_total: number;
@@ -132,6 +139,7 @@ export type VoucherPreview = {
   weight_shipping_total: number;
   delivery_fee_total: number;
   china_domestic_shipping_total: number;
+  purchase_fee_total?: number;
   china_domestic_shipping_pending: string[];
   china_domestic_shipping_items: { purchase_id: string; purchase_code: string; amount_cny: string; refund_cny: string; exchange_rate: string | null; amount_vnd: number }[];
   additional_charge_total: number;
@@ -183,6 +191,8 @@ export type PaymentVoucherRelatedOrder = {
 };
 
 export type PaymentVoucher = {
+  financial_position?: { version: number; original_gross_vnd: number; original_payable_vnd: number; net_obligation_vnd: number; adjustments_vnd: number; net_payable_vnd: number; net_paid_vnd: number; remaining_vnd: number; excess_vnd: number; settled_vnd: number; prepaid_vnd: number; refunded_vnd: number; transferred_vnd?: number } | null;
+  financial_adjustments?: { id: string; adjustment_code: string; adjustment_type: string; total_amount_vnd: number; status: string; posted_at?: string; original_voucher_id?: string; original_invoice_id?: string; reversal_of_id?: string }[];
   paymentAutomation?: {
     enabled: boolean;
     manual_bank_blocked: boolean;

@@ -49,15 +49,19 @@ class CrossBorderFoundationTest extends TestCase
         ]);
 
         $baseline = $this->legacyRows($order, $voucher);
+        // The guarded QA database may already contain other demo fixtures.
+        // The seeder owns fast/normal and must preserve every other demo row.
+        $otherDemoRows = DB::table('cross_border_services')->where('is_demo', true)->whereNotIn('code', ['fast', 'normal'])->orderBy('id')->get()->toJson();
         $this->seed(CrossBorderFoundationSeeder::class);
         $this->seed(CrossBorderFoundationSeeder::class);
         $this->assertSame($baseline, $this->legacyRows($order, $voucher));
         $this->assertFalse(DB::table('order_cross_border_services')->where('order_id', $order)->exists());
         $this->assertEquals(1, app(ShippingRateService::class)->findActiveRate(['date' => '2026-12-01'])->id);
 
-        $this->assertSame(['fast', 'normal'], DB::table('cross_border_services')->where('is_demo', true)->orderBy('code')->pluck('code')->all());
-        $this->assertEquals([2, 5], DB::table('cross_border_services')->where('is_demo', true)->orderBy('code')->pluck('eta_min_days')->all());
-        $this->assertEquals([4, 8], DB::table('cross_border_services')->where('is_demo', true)->orderBy('code')->pluck('eta_max_days')->all());
+        $this->assertSame($otherDemoRows, DB::table('cross_border_services')->where('is_demo', true)->whereNotIn('code', ['fast', 'normal'])->orderBy('id')->get()->toJson());
+        $this->assertSame(['fast', 'normal'], DB::table('cross_border_services')->where('is_demo', true)->whereIn('code', ['fast', 'normal'])->orderBy('code')->pluck('code')->all());
+        $this->assertEquals([2, 5], DB::table('cross_border_services')->where('is_demo', true)->whereIn('code', ['fast', 'normal'])->orderBy('code')->pluck('eta_min_days')->all());
+        $this->assertEquals([4, 8], DB::table('cross_border_services')->where('is_demo', true)->whereIn('code', ['fast', 'normal'])->orderBy('code')->pluck('eta_max_days')->all());
         $route = DB::table('cross_border_routes')->where('code', 'QC-HN-01')->sole();
         $partner = DB::table('logistics_partners')->where('code', 'VT-LOGISTICS-DEMO')->sole();
         $this->assertSame('QC', DB::table('cn_warehouses')->where('id', $route->cn_warehouse_id)->value('code'));
@@ -131,6 +135,10 @@ class CrossBorderFoundationTest extends TestCase
 
     public function test_partner_foundation_keeps_batch_access_disabled_even_with_an_assignment(): void
     {
+        // Exercise first provisioning without overwriting an already configured QA role.
+        // DatabaseTransactions restores the existing role key and all grants on teardown.
+        $existing = Role::where('key', 'china_warehouse_partner')->first();
+        if ($existing) $existing->update(['key' => 'qa_retained_partner_'.$existing->id]);
         $this->seed(CrossBorderFoundationSeeder::class);
         $this->seed(CrossBorderPartnerRoleSeeder::class);
         $this->seed(CrossBorderPartnerRoleSeeder::class);
@@ -153,6 +161,13 @@ class CrossBorderFoundationTest extends TestCase
         $this->expectException(CnPackageInputException::class);
         $this->expectExceptionMessage('Bạn không có quyền thao tác với lô của kho này.');
         app(CnBatchResolver::class)->listForPackages(null, ['warehouse_id' => $outside]);
+    }
+
+    public function test_partner_role_seeder_preserves_explicit_existing_permissions(): void
+    {
+        $role = Role::updateOrCreate(['key' => 'china_warehouse_partner'], ['name' => 'QA configured partner', 'permissions' => ['cn_batches.read']]);
+        $this->seed(CrossBorderPartnerRoleSeeder::class);
+        $this->assertSame(['cn_batches.read'], $role->fresh()->permissions);
     }
 
     private function legacyRows(int $order, int $voucher): array

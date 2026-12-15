@@ -60,7 +60,7 @@ const delay = (milliseconds, signal) => new Promise((resolve, reject) => {
   signal?.addEventListener("abort", () => { clearTimeout(timer); reject(new DOMException("Aborted", "AbortError")); }, { once: true });
 });
 
-export async function extractProductWithExtension(productUrl, { signal, onStatus, onConnection, timeoutMs = null } = {}) {
+export async function extractProductWithExtension(productUrl, { signal, onStatus, onConnection, timeoutMs = null, freshSku = false } = {}) {
   const validation = validateProductUrl(productUrl);
   if (!validation.valid) throw new Error("INVALID_PRODUCT_URL");
   const connection = await detectCustomerExtension();
@@ -70,7 +70,7 @@ export async function extractProductWithExtension(productUrl, { signal, onStatus
   const base = { request_id: requestId, protocol_version: PRODUCT_PROTOCOL_VERSION };
   const accepted = await send(connection.extensionId, {
     ...base, client_revision: "1688-diagnostics-v2", type: "PRODUCT_EXTRACT_REQUEST", product_url: validation.sourceUrl,
-    platform: detectProductSource(validation.sourceUrl), requested_at: new Date().toISOString(),
+    platform: detectProductSource(validation.sourceUrl), requested_at: new Date().toISOString(), fresh_sku: freshSku === true,
   });
   if (!accepted?.ok) throw new Error(accepted?.error?.code || "EXTENSION_REQUEST_REJECTED");
   const started = Date.now();
@@ -96,6 +96,9 @@ export async function extractProductWithExtension(productUrl, { signal, onStatus
 }
 
 export function mapExtensionProduct(product) {
+  if (product.platform === '1688') console.debug('[viettrung-1688-checkpoint]', { stage: 'bridge',
+    sku_count: (product.skus || []).length, priced_skus: (product.skus || []).filter((sku) => sku.price_cny != null).length,
+    gallery_count: (product.gallery_images ?? product.images ?? []).length, detail_image_count: (product.detail_images || []).length });
   return {
     status: product.extraction_status,
     source: product.platform,
@@ -128,7 +131,12 @@ export function mapExtensionProduct(product) {
     quantity_price_tiers: product.quantity_price_tiers || [],
     missing_fields: product.missing_fields || [],
     extraction_source: product.extraction_source,
-    diagnostics: product.diagnostics || null,
+    ...(product.platform === '1688' ? { data_quality: product.data_quality || null } : {}),
+    diagnostics: product.platform === '1688' ? { ...product.diagnostics, data_checkpoints: { ...product.diagnostics?.data_checkpoints,
+      bridge: { sku_count: (product.skus || []).length, priced_skus: (product.skus || []).filter((sku) => sku.price_cny != null).length,
+        stocked_skus: (product.skus || []).filter((sku) => sku.stock != null).length,
+        gallery_count: (product.gallery_images ?? product.images ?? []).length, detail_image_count: (product.detail_images || []).length,
+        tier_count: (product.quantity_price_tiers || []).length } } } : product.diagnostics || null,
   };
 }
 
@@ -182,6 +190,7 @@ export function extractionDiagnosticMessage(product) {
     REQUESTED_ESKUID_NOT_FOUND_IN_VERIFIED_SKUS: 'eSkuId trong link chưa khớp SKU đã xác minh; không tự chọn SKU khác',
   };
   const reasons = Object.values(diagnostic.missing_reasons || {}).map((code) => labels[code]).filter(Boolean);
+  if (product.missing_fields?.includes('sku_prices')) reasons.push(`Đã lấy tổ hợp SKU; còn ${(product.skus || []).filter((sku) => sku.price_cny == null && !sku.quantity_price_tiers?.length).length} SKU chưa xác minh được giá riêng. Giá từ của sản phẩm không được áp cho các SKU này`);
   if (diagnostic.shadow_product_region_count) reasons.push('Có vùng sản phẩm trong Shadow DOM cần đối chiếu chẩn đoán');
   if (diagnostic.iframe_count && !diagnostic.frame_contents_read && !diagnostic.verified_sku_frame) reasons.push('Trang có iframe; chưa đọc được dữ liệu sản phẩm trong iframe');
   if (diagnostic.frame_contents_read && !product.sku_extraction_complete) reasons.push('Đã đọc iframe SKU đúng offer; chưa tìm được dữ liệu xác minh tổ hợp SKU');

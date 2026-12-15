@@ -18,8 +18,8 @@ class VerifyPaymentDomainMigration extends Command
             ->groupBy('pv.id', 'pv.voucher_code', 'pv.subtotal')->selectRaw('pv.id, pv.voucher_code, pv.subtotal, COALESCE(SUM(pvi.amount), 0) as item_total');
         $mismatches = DB::query()->fromSub($itemTotals, 'totals')->whereRaw('ABS(subtotal - item_total) >= 1')->get();
         $checks = [
-            'Phiếu không phải deposit thiếu delivery request' => DB::table('payment_vouchers as pv')
-                ->where('pv.voucher_type', '!=', 'deposit')
+            'Phiếu vận chuyển thiếu delivery request' => DB::table('payment_vouchers as pv')
+                ->whereNotIn('pv.voucher_type', ['deposit', 'shipping_deposit', 'financial_settlement'])
                 ->whereNotExists(fn ($query) => $query->selectRaw('1')->from('delivery_requests as dr')->whereColumn('dr.payment_voucher_id', 'pv.id'))
                 ->count(),
             'Delivery request dùng sai method deposit' => DB::table('delivery_requests')->where('delivery_method', 'deposit')->count(),

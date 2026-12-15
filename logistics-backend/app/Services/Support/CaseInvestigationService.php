@@ -8,6 +8,7 @@ use App\Models\CnPackage;
 use App\Models\CustomerBalanceLedger;
 use App\Models\Order;
 use App\Models\OrderTracking;
+use App\Models\PaymentVoucher;
 use App\Models\RefundRequest;
 use App\Models\SupportCase;
 use App\Models\User;
@@ -173,27 +174,39 @@ class CaseInvestigationService
         if (! $order) {
             return null;
         }
-        $vouchers = $order->paymentVouchers()->with(['transactions', 'items'])->get();
+        $vouchers = PaymentVoucher::where('customer_id',$case->customer_id)
+            ->where(fn($q)=>$q->where('order_id',$order->id)->orWhereHas('packages',fn($p)=>$p->where('order_id',$order->id)))
+            ->with(['transactions', 'items'])->get();
         $transactions = $vouchers->flatMap->transactions->where('status', 'confirmed');
         $refunds = RefundRequest::whereIn('support_case_id', SupportCase::where('order_id', $order->id)->where('customer_id', $case->customer_id)->select('id'))->get();
-        $active = $refunds->where('status', '!=', 'rejected');
+        $active = $refunds->where('status', '!=', 'rejected')->whereNull('reversal_ledger_id');
         $regular = $active->where('source_type', '!=', 'compensation');
         $comp = $active->where('source_type', 'compensation');
-        $sources = $transactions->map(fn ($t) => app(CaseRefundService::class)->budget($t))->values();
+        $sources = $transactions->map(fn ($t) => app(CaseRefundService::class)->budget($t,$order->id))->values();
         $applied = CustomerBalanceLedger::where('customer_id', $case->customer_id)->where('type', 'debit')->whereNull('transaction_id')->whereIn('payment_voucher_id', $vouchers->pluck('id'))->get();
-        $appliedRows = $applied->map(function ($d) use ($vouchers) {
+        $appliedRows = $applied->map(function ($d) use ($vouchers,$order) {
             $voucher = $vouchers->firstWhere('id', $d->payment_voucher_id);
-            $requests = RefundRequest::where('source_ledger_id', $d->id)->where('status', '!=', 'rejected')->get();
+            $requests = RefundRequest::where('source_ledger_id', $d->id)->where('status', '!=', 'rejected')->whereNull('reversal_ledger_id')->get();
             $eligible = $requests->whereNotNull('reviewed_eligible_vnd')->min('reviewed_eligible_vnd') ?? (int) $d->amount;
             $valid = (int) round($voucher->customer_credit_applied) === (int) $d->amount
                 && CustomerBalanceLedger::where('payment_voucher_id', $voucher->id)->where('type', 'debit')->whereNull('transaction_id')->count() === 1
                 && ! CustomerBalanceLedger::where('payment_voucher_id', $voucher->id)->whereIn('type', ['credit', 'refund', 'wallet_refund', 'compensation'])->whereNotIn('id', RefundRequest::whereNotNull('credited_ledger_id')->select('credited_ledger_id'))->exists();
 
-            return ['id' => $d->id, 'payment_voucher_id' => $d->payment_voucher_id, 'amount' => (int) $d->amount, 'available_vnd' => $valid ? max(0, min((int) $d->amount - $requests->sum(fn ($r) => $r->amount_vnd + $r->deduction_vnd), $eligible - $requests->sum('amount_vnd'))) : 0];
+            $available=$valid ? max(0, min((int) $d->amount - $requests->sum(fn ($r) => $r->amount_vnd + $r->deduction_vnd), $eligible - $requests->sum('amount_vnd'))) : 0;
+            if($voucher->financial_version && \App\Services\Finance\FinancialSchema::installed())$available=min($available,app(\App\Services\Finance\FinancialRefundService::class)->sourceCapacity($d,$order->id));
+            return ['id' => $d->id, 'payment_voucher_id' => $d->payment_voucher_id, 'amount' => (int) $d->amount, 'available_vnd' => $available];
         });
         $completed = fn ($r) => in_array($r->status, ['executed', 'reconciled'], true);
         $approved = fn ($r) => in_array($r->status, ['approved', 'executed', 'reconciled'], true);
         $credited = fn ($rows) => (int) $rows->filter($completed)->whereNotNull('credited_ledger_id')->sum('amount_vnd');
+
+        $available=(int)$sources->sum('available_vnd')+(int)$appliedRows->sum('available_vnd');
+        $position=null;
+        if($order->financial_policy_version && \App\Services\Finance\FinancialSchema::installed()){
+            $position=app(\App\Services\Finance\FinancialReadService::class)->orderPosition($order);
+            $reserved=(int)\App\Models\RefundAllocation::where('status','reserved')->whereHas('paymentAllocation',fn($q)=>$q->where('order_id',$order->id))->sum('amount_vnd');
+            $available=($position['trusted']??false)?min($available,max(0,$position['excess_vnd']-$reserved)):0;
+        }
 
         return [
             'product_total_vnd' => $order->exchange_rate_locked_at ? $order->product_total_vnd : null, 'exchange_rate' => $order->exchange_rate_locked_at ? $order->exchange_rate : null, 'exchange_rate_locked_at' => $order->exchange_rate_locked_at,
@@ -201,14 +214,14 @@ class CaseInvestigationService
             'deposit_confirmed_vnd' => (int) $vouchers->where('voucher_type', 'deposit')->flatMap->transactions->where('status', 'confirmed')->sum('amount'),
             'voucher_due_vnd' => (int) $vouchers->where('status', '!=', 'cancelled')->sum('total_amount'),
             'confirmed_vnd' => (int) $transactions->sum('amount'), 'wallet_applied_vnd' => (int) $applied->sum('amount'),
-            'outstanding_vnd' => (int) $vouchers->where('status', '!=', 'cancelled')->sum(fn ($v) => $v->remaining_amount),
+            'outstanding_vnd' => ($position['trusted']??false) ? $position['remaining_vnd'] : (int) $vouchers->where('status', '!=', 'cancelled')->sum(fn ($v) => $v->remaining_amount),
             'refunded_vnd' => (int) $regular->filter($completed)->sum('amount_vnd'),
             'proposed_refund_vnd' => (int) $regular->sum('amount_vnd'), 'approved_refund_vnd' => (int) $regular->filter($approved)->sum('amount_vnd'),
-            'credited_refund_vnd' => $credited($regular), 'reversed_vnd' => (int) $active->whereNotNull('reversal_ledger_id')->sum('amount_vnd'),
+            'credited_refund_vnd' => $credited($regular), 'reversed_vnd' => (int) $refunds->whereNotNull('reversal_ledger_id')->sum('amount_vnd'),
             'compensation_proposed_vnd' => (int) $comp->sum('amount_vnd'), 'compensation_credited_vnd' => $credited($comp),
             'reserved_vnd' => (int) $regular->whereIn('status', ['proposed', 'reviewed', 'approved'])->sum(fn ($r) => $r->amount_vnd + $r->deduction_vnd),
             'deductions_vnd' => (int) $regular->sum('deduction_vnd'),
-            'available_vnd' => (int) $sources->sum('available_vnd') + (int) $appliedRows->sum('available_vnd'),
+            'available_vnd' => $available,
             'wallet_balance_vnd' => app(CustomerLedgerService::class)->balance($case->customer_id),
             'payment_mismatch' => $vouchers->contains(fn ($v) => (int) round($v->paid_amount) !== (int) round($v->transactions->where('status', 'confirmed')->sum('amount'))),
             'formula' => 'Hạn mức từng nguồn = max(0, min(thu gốc − tổng đề xuất hoàn và khấu trừ còn hiệu lực, hạn mức review − tổng đề xuất hoàn)). Cộng các nguồn đủ điều kiện; bồi thường tách riêng. Đây là trần xem xét, chưa phải tiền được duyệt.',

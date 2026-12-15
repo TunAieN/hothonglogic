@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 
 class SupportCase extends Model
 {
+    public function resolution() { return $this->hasOne(CaseResolution::class); }
     protected $guarded = ['id'];
 
     protected $attributes = ['status' => 'open', 'priority' => 'normal', 'version' => 1];

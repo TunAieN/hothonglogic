@@ -33,6 +33,7 @@ import {
 } from "@ant-design/icons";
 import { useNavigate } from "react-router";
 import { CN_EXPECTED_INBOUND_QUERY } from "../../../graphql/cnPackages";
+import type { ExpectedProduct } from "../types";
 import { client, getGraphqlAuthHeaders, syncGraphqlAuthToken } from "../../../providers/graphqlClient";
 import { MEDIA_IMAGE_FALLBACK, resolveMediaUrl } from "../../../shared/utils/mediaUrl";
 import "./expected-inbound-modal.css";
@@ -57,14 +58,6 @@ const EllipsisText = ({ value, strong, secondary }: {
   </Tooltip>
 );
 
-type ExpectedProduct = {
-  id: string;
-  name: string;
-  image?: string | null;
-  sku?: string | null;
-  quantity: number;
-};
-
 export type ExpectedInboundRow = {
   id: string;
   tracking_number: string;
@@ -73,6 +66,7 @@ export type ExpectedInboundRow = {
   order?: {
     id: string;
     order_code: string;
+    order_kind?: "purchase" | "consignment" | null;
     customer?: { id: string; code?: string | null; name: string } | null;
   } | null;
   purchase_orders: Array<{ id: string; external_order_code: string; shop_name?: string | null }>;

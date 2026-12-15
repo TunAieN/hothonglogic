@@ -7,7 +7,12 @@ import * as portalApi from '../../api/customerPortal.js'
 import * as metadataApi from '../../services/productMetadata.js'
 import * as extensionApi from '../../services/customerExtension.js'
 import actual1688 from '../../../../scripts/fixtures/1688-chrome-product-observations-v104-20261203.json'
-vi.mock('../../api/publicPricing.js', () => ({ getPublicPricing: vi.fn().mockResolvedValue({}) }))
+import taobaoSelected from '../../../../scripts/fixtures/taobao-selected-sku-1097328143858.json'
+vi.mock('../../api/publicPricing.js', async () => ({
+  ...await vi.importActual('../../api/publicPricing.js'),
+  getPublicPricing: vi.fn().mockResolvedValue({}),
+  quotePurchaseFee: vi.fn().mockResolvedValue({purchase_fee:{status:'disabled',message:'Chính sách phí mua hộ chưa kích hoạt.'},product_total_vnd:null}),
+}))
 
 vi.mock('../../api/customerPortal.js', async () => {
   const actual = await vi.importActual('../../api/customerPortal.js')
@@ -71,6 +76,57 @@ const detailOrder = {
 }
 
 describe('real customer purchase pages', () => {
+  it('fetches only missing selected Taobao SKU prices, ignores stale replies and persists the correct cart snapshot', async () => {
+    const url = 'https://item.taobao.com/item.htm?id=1097328143858&skuId=6321264759720'
+    const groups = taobaoSelected.skuBase.props.map((group) => ({ group_id: group.pid, name: group.name,
+      values: group.values.map((value) => ({ value_id: value.vid, label: value.name })) }))
+    const skus = taobaoSelected.skuBase.skus.map((sku) => ({ sku_id: sku.skuId, availability: true,
+      price_cny: sku.skuId.endsWith('720') ? 1.71 : null,
+      attributes: sku.propPath.split(';').map((part) => { const [group_id, value_id] = part.split(':'); return { group_id, value_id } }) }))
+    const product = { platform: 'Taobao', normalized_url: url, title: 'Observed Taobao fixture', extraction_status: 'success',
+      has_variants: true, sku_extraction_complete: true, selected_sku_id: '6321264759720', attribute_groups: groups, skus }
+    const pending = []
+    extensionApi.extractProductWithExtension.mockImplementation((requested) => {
+      if (!pending.length) { pending.push(null); return Promise.resolve({ status: 'success', product }) }
+      return new Promise((resolve) => pending.push({ requested, resolve }))
+    })
+    render(<RealCreateOrderPage routes={routes} customerId={12} />)
+    fireEvent.change(screen.getByLabelText('Link sản phẩm'), { target: { value: url } })
+    fireEvent.click(screen.getByRole('button', { name: 'Lấy thông tin sản phẩm' }))
+    await screen.findByDisplayValue('Observed Taobao fixture')
+    expect(screen.getByLabelText('Giá tham khảo (CNY)')).toHaveValue(1.71)
+    const lockedPrice = screen.getByLabelText('Giá tham khảo (CNY)')
+    expect(lockedPrice).toHaveAttribute('readonly')
+    expect(screen.getByText('Giá được lấy từ Extension')).toBeInTheDocument()
+    expect(screen.getByLabelText('Tên sản phẩm *')).toHaveAttribute('readonly')
+    expect(screen.getByLabelText('Nguồn hàng')).toBeDisabled()
+    fireEvent.change(lockedPrice, { target: { value: '0.01' } })
+    fireEvent.change(screen.getByLabelText('Tên sản phẩm *'), { target: { value: 'Forged title' } })
+    fireEvent.change(screen.getByLabelText('Phân loại'), { target: { value: 'Forged SKU label' } })
+    expect(lockedPrice).toHaveValue(1.71)
+    expect(screen.getByLabelText('Tên sản phẩm *')).toHaveValue('Observed Taobao fixture')
+    fireEvent.click(screen.getByRole('button', { name: '2块装促销价' }))
+    expect(screen.getByLabelText('Giá tham khảo (CNY)')).toHaveValue('Chưa xác định')
+    await waitFor(() => expect(pending).toHaveLength(2))
+    fireEvent.click(screen.getByRole('button', { name: '2块装升级装' }))
+    await waitFor(() => expect(pending).toHaveLength(3))
+    expect(new URL(pending[2].requested).searchParams.get('skuId')).toBe('6321264759719')
+    pending[1].resolve({ status: 'success', product: { ...product, selected_sku_id: '6321264759718', skus: skus.map((sku) => ({ ...sku, price_cny: 99 })) } })
+    expect(screen.getByLabelText('Giá tham khảo (CNY)')).toHaveValue('Chưa xác định')
+    pending[2].resolve({ status: 'success', product: { ...product, selected_sku_id: '6321264759719', skus: skus.map((sku) => ({ ...sku, price_cny: sku.sku_id.endsWith('719') ? 1.71 : null })) } })
+    await waitFor(() => expect(screen.getByLabelText('Giá tham khảo (CNY)')).toHaveValue(1.71))
+    fireEvent.change(screen.getByLabelText('Số lượng sản phẩm'), { target: { value: '3' } })
+    expect(screen.getAllByText('5,13 CNY').length).toBeGreaterThan(0)
+    fireEvent.click(screen.getByRole('button', { name: '2块装商家推荐' }))
+    fireEvent.click(screen.getByRole('button', { name: '2块装升级装' }))
+    expect(screen.getByLabelText('Giá tham khảo (CNY)')).toHaveValue(1.71)
+    expect(pending).toHaveLength(3)
+    fireEvent.click(screen.getByRole('button', { name: 'THÊM VÀO GIỎ HÀNG' }))
+    const stored = JSON.parse(localStorage.getItem('viettrung:customer-cart:v1:12'))
+    expect(stored.items[0]).toMatchObject({ sku_id: '6321264759719', reference_price_cny: 1.71, quantity: 3, reference_price_source: 'extension' })
+    expect(new URL(stored.items[0].product_url).searchParams.get('skuId')).toBe('6321264759719')
+    expect(portalApi.submitCustomerPurchaseRequest).not.toHaveBeenCalled()
+  })
   beforeEach(() => {
     vi.clearAllMocks()
     window.history.replaceState(null, '', '/tai-khoan/tao-don')
@@ -148,7 +204,7 @@ describe('real customer purchase pages', () => {
     expect(portalApi.submitCustomerPurchaseRequest).not.toHaveBeenCalled()
   })
 
-  it('supplements a partial extension response while retaining manual input and verified data', async () => {
+  it('supplements a partial extension response while keeping source fields locked and manual rows separate', async () => {
     let resolveFallback
     metadataApi.getProductMetadata.mockImplementation(() => new Promise((resolve) => { resolveFallback = resolve }))
     extensionApi.extractProductWithExtension.mockResolvedValue({ status: 'partial', product: {
@@ -160,11 +216,10 @@ describe('real customer purchase pages', () => {
     fireEvent.change(screen.getByLabelText('Link sản phẩm'), { target: { value: 'https://detail.1688.com/offer/123.html' } })
     fireEvent.click(screen.getByRole('button', { name: 'Lấy thông tin sản phẩm' }))
     await screen.findByRole('heading', { name: 'Verified title' })
-    fireEvent.click(screen.getByRole('button', { name: 'Sửa tên sản phẩm' }))
-    fireEvent.change(screen.getByLabelText('Tên sản phẩm *'), { target: { value: 'Customer title' } })
+    expect(screen.getByRole('button', { name: 'Sửa tên sản phẩm' })).toBeDisabled()
     resolveFallback({ status: 'success', normalized_url: 'https://detail.1688.com/offer/123.html', title: 'Weak title', price_cny: 1, images: ['https://img.test/new.jpg'] })
     await waitFor(() => expect(metadataApi.getProductMetadata).toHaveBeenCalled())
-    expect(screen.getByLabelText('Tên sản phẩm *')).toHaveValue('Customer title')
+    expect(screen.getByRole('heading', { name: 'Verified title' })).toBeInTheDocument()
     expect(screen.queryByText('Sản phẩm không có biến thể')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Bổ sung giá thủ công unresolved' }))
     expect(screen.getByLabelText('Giá nhập tay unresolved')).toHaveValue(null)
@@ -348,7 +403,7 @@ describe('real customer purchase pages', () => {
 
     await submitWithAddress(user, screen.getByRole('button', { name: /Gửi 1 sản phẩm mua hộ/ }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Không thể tạo yêu cầu.')
-    expect(screen.getByText('Sản phẩm chưa gửi')).toBeInTheDocument()
+    expect(within(screen.getByRole('checkbox', { name: 'Chọn Sản phẩm chưa gửi' }).closest('article')).getByText('Sản phẩm chưa gửi')).toBeInTheDocument()
     expect(JSON.parse(localStorage.getItem('viettrung:customer-cart:v1:12')).items).toHaveLength(1)
   })
 

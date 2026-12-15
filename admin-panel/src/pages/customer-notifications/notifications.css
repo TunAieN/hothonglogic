@@ -1,0 +1,16 @@
+.customer-message-fab { inset-inline-end: 24px; bottom: 28px; width: 56px; height: 56px; z-index: 90; }
+.customer-message-fab.ant-btn { background: #123e66; border-color: #123e66; color: white; box-shadow: 0 6px 18px #123e6633; }
+.customer-message-fab .ant-float-btn-icon { color: white !important; }
+.customer-message-fab.ant-btn:hover, .customer-message-fab.ant-btn:focus-visible { background: #1a527f; border-color: #1a527f; color: white; }
+.customer-message-fab.ant-btn:active { transform: scale(.97); }
+.notification-center .ant-btn-primary, .customer-message-modal .ant-btn-primary { background: #123e66; border-color: #123e66; }
+body:has(.ant-modal-wrap:not([style*="display: none"]), .ant-drawer-open) .customer-message-fab { visibility: hidden; }
+.customer-message-modal .ant-modal-body { max-height: calc(100dvh - 230px); overflow-y: auto; overflow-x: hidden; padding: 16px 4px; scrollbar-width: thin; scrollbar-color: #c4ced9 transparent; }
+.customer-message-modal .ant-modal-footer { padding-top: 12px; border-top: 1px solid #e6ebf1; }
+.customer-message-preview { display: grid; gap: 12px; }
+.notification-center { background: #edf2f8; padding: 22px; border: 1px solid #d8e1eb; border-radius: 18px; }
+.notification-center-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; flex-wrap: wrap; }
+.notification-center-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-bottom: 18px; }
+.notification-center .ant-card { border-color: #e1e5eb; border-radius: 14px; }
+.notification-center .ant-table-cell { overflow-wrap: anywhere; }
+@media (max-width: 760px) { .notification-center { padding: 12px; } .notification-center-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } .customer-message-fab { bottom: 80px; inset-inline-end: 16px; } }

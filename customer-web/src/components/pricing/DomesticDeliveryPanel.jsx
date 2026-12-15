@@ -6,12 +6,16 @@ import styles from "./PricingWorkspace.module.css";
 const emptyPackage = () => ({weight_kg:"",length:"",width:"",height:""});
 export default function DomesticDeliveryPanel({ options, originId, method, onMethodChange, onInputChange }) {
   const [form,setForm]=useState({warehouse_id:originId || options.warehouses[0]?.id || "",province_id:"",district_id:"",ward_code:"",address_line:"",service_id:"",insurance_value:"",packages:[emptyPackage()]});
+  const [formOrigin,setFormOrigin]=useState(originId);
+  if(formOrigin!==originId){
+    setFormOrigin(originId);
+    if(originId)setForm(old=>({...old,warehouse_id:originId,service_id:""}));
+  }
   const [provinces,setProvinces]=useState([]), [districts,setDistricts]=useState([]), [wards,setWards]=useState([]), [services,setServices]=useState([]);
   const [lookupError,setLookupError]=useState("");
   const [submitted,setSubmitted]=useState(false), [revision,setRevision]=useState(0), [output,setOutput]=useState({});
   const key=JSON.stringify([form,revision,method]);
   const state=output.key===key ? output : {};
-  useEffect(()=>{if(originId)setForm((old)=>({...old,warehouse_id:originId,service_id:""}));},[originId]);
   useEffect(()=>{onInputChange(form);},[form,onInputChange]);
   useEffect(()=>{
     if(!options.ready || method!=="delivery")return;

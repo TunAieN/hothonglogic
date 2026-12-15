@@ -1,0 +1,11 @@
+.detail { min-width: 0; padding: 13px; margin-bottom: 12px; border: 1px solid #dfe9f6; border-radius: 10px; background: #f0f6ff; color: #173459; font-size: 12px; }
+.detail > strong { display: block; margin-bottom: 10px; font-size: 13px; }
+.detail dl { display: grid; gap: 8px; margin: 0; }
+.detail dl > div { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,auto); align-items: baseline; gap: 10px; }
+.detail dt { color: #536982; overflow-wrap: anywhere; }
+.detail dd { min-width: 0; margin: 0; text-align: right; color: #173459; font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.detail > dl:first-of-type > div:last-child { border-top: 1px solid #d5e2f3; padding-top: 9px; }
+.detail > dl:first-of-type > div:last-child dd { color: var(--color-primary); font-size: 18px; font-weight: 750; }
+.detail > small { display: block; margin-top: 10px; color: #526982; font-size: 11px; line-height: 1.5; }
+.detail h4 { margin: 14px 0 9px; font-size: 13px; }
+.detail p { overflow-wrap: anywhere; line-height: 1.6; }

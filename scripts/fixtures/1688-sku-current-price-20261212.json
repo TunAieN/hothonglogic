@@ -1,0 +1,1244 @@
+{
+  "provenance": "Product-only subset of user 1.0.10 Chrome export. Values are captured, not synthetic. DOM reconstructed only from the exported tree.",
+  "source_sha256": "22BF5E9F62E4A174E15424C091F43A32F8DB39BDE65C1861C6F1E279A089DFCB",
+  "records": [
+    {
+      "offer_id": "902736997689",
+      "request_id": "e7cbed008b9e4483a5e54f0ce2dcaa47",
+      "diagnostic_mode": "website_request",
+      "build": {
+        "build_id": "64c151137bc2d94be520",
+        "built_at": "2026-12-12T08:17:14.606Z",
+        "expected_directory": "C:\\laragon\\www\\extention\\build\\customer-extension",
+        "version": "1.0.10"
+      },
+      "product": {
+        "attribute_groups": [
+          {
+            "group_id": "颜色",
+            "name": "颜色",
+            "values": [
+              {
+                "image": null,
+                "label": "超大号收纳箱【加厚竖筋/款式随机承重抗压更强】",
+                "value_id": "超大号收纳箱【加厚竖筋/款式随机承重抗压更强】"
+              }
+            ]
+          }
+        ],
+        "data_quality": {
+          "customer_image_loading": "not_observed",
+          "detail_url_count": 5,
+          "gallery_url_count": 5,
+          "missing_sku_prices": 1,
+          "price_complete": false,
+          "sku_count": 1,
+          "sku_image_url_count": 0,
+          "sku_mapping_complete": true
+        },
+        "detail_images": [
+          "https://cbu01.alicdn.com/img/ibank/O1CN01wtKM90cWBaF1bS3X_!!2217981028295-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN0159NGMBSuXPL1bS0Z_!!2217981028295-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN01XDBrzO445DK1bS12_!!2217981028295-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN019gFnj5QfPuC1bS3X_!!2217981028295-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN01KgN2gQPV09I1bS3d_!!2217981028295-0-cib.jpg"
+        ],
+        "gallery_images": [
+          "https://cbu01.alicdn.com/img/ibank/O1CN01o0wiL9sftwE2BxHU_!!2217981028295-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN01a28FbZrRKAI2BxHU_!!2217981028295-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN0105nJgSEyvBH2BxHU_!!2217981028295-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN01dQNHE6mJruI2BxHU_!!2217981028295-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN01hXewImUnOJL2BxHU_!!2217981028295-0-cib.jpg"
+        ],
+        "gallery_source": "product_gallery_dom",
+        "images": [
+          "https://cbu01.alicdn.com/img/ibank/O1CN01o0wiL9sftwE2BxHU_!!2217981028295-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN01a28FbZrRKAI2BxHU_!!2217981028295-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN0105nJgSEyvBH2BxHU_!!2217981028295-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN01dQNHE6mJruI2BxHU_!!2217981028295-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN01hXewImUnOJL2BxHU_!!2217981028295-0-cib.jpg"
+        ],
+        "max_price_cny": 5.01,
+        "min_price_cny": 5.01,
+        "minimum_quantity": 1,
+        "observed_prices": [
+          {
+            "amount": 5.01,
+            "currency": "CNY",
+            "currency_symbol": "¥",
+            "currency_verified": true,
+            "eligibility": "unspecified",
+            "raw_numeric_text": "5.01",
+            "source": "observed_od_price_dom",
+            "starting_from": true
+          }
+        ],
+        "offer_id": "902736997689",
+        "price_cny": null,
+        "quantity_price_policy": {
+          "quantity_basis": "unknown",
+          "verification_status": "unverified"
+        },
+        "quantity_price_tiers": [],
+        "selected_sku_id": "6319060087741",
+        "service_options": [],
+        "sku_count": 1,
+        "sku_payload_truncated": false,
+        "skus": [
+          {
+            "attributes": [
+              {
+                "group_id": "颜色",
+                "name": "颜色",
+                "value": "超大号收纳箱【加厚竖筋/款式随机承重抗压更强】",
+                "value_id": "超大号收纳箱【加厚竖筋/款式随机承重抗压更强】"
+              }
+            ],
+            "availability": true,
+            "image": null,
+            "label": "超大号收纳箱【加厚竖筋/款式随机承重抗压更强】",
+            "label_verified": true,
+            "minimum_quantity": null,
+            "price_cny": null,
+            "price_source": {
+              "eligibility": "unspecified",
+              "observed_at": "2026-12-12T08:22:55.15Z",
+              "source": "matched_1688_sku_state",
+              "verification_status": "unavailable"
+            },
+            "quantity_price_tiers": [],
+            "sku_id": "6319060087741",
+            "specifications": [],
+            "stock": 53006
+          }
+        ],
+        "title": "收纳箱大容量超大衣服被子玩具整理箱折叠储物箱换季衣物收纳神器"
+      },
+      "sku_evidence": [
+        {
+          "fields": {
+            "currentPrice": {
+              "after_projection": 5.01,
+              "projected": true,
+              "type": "number",
+              "value": 5.01,
+              "value_redacted": false
+            },
+            "discountPrice": {
+              "projected": false,
+              "type": "string",
+              "value": "5.01",
+              "value_redacted": false
+            },
+            "isPromotionSku": {
+              "after_projection": false,
+              "projected": true,
+              "type": "boolean",
+              "value": false,
+              "value_redacted": false
+            },
+            "price": {
+              "projected": false,
+              "type": "string",
+              "value": "5.01",
+              "value_redacted": false
+            },
+            "priceAmount": {
+              "after_projection": 1,
+              "projected": true,
+              "type": "number",
+              "value": 1,
+              "value_redacted": false
+            },
+            "priceNum": {
+              "after_projection": 5.01,
+              "projected": true,
+              "type": "number",
+              "value": 5.01,
+              "value_redacted": false
+            }
+          },
+          "image_fields": {},
+          "offer_id": "902736997689",
+          "sku_id": "6319060087741",
+          "source": "sku_component.props.children.props.children.[entry].props.dataList.[entry]",
+          "spec_id": "31cc26b4365a214fb4a4c81bf6589bed",
+          "stock": 53006
+        },
+        {
+          "fields": {
+            "currentPrice": {
+              "after_projection": null,
+              "projected": true,
+              "type": "null",
+              "value": null,
+              "value_redacted": false
+            },
+            "discountPrice": {
+              "projected": false,
+              "type": "string",
+              "value": "5.01",
+              "value_redacted": false
+            },
+            "isPromotionSku": {
+              "after_projection": false,
+              "projected": true,
+              "type": "boolean",
+              "value": false,
+              "value_redacted": false
+            },
+            "price": {
+              "projected": false,
+              "type": "string",
+              "value": "5.01",
+              "value_redacted": false
+            },
+            "priceAmount": {
+              "after_projection": 1,
+              "projected": true,
+              "type": "number",
+              "value": 1,
+              "value_redacted": false
+            },
+            "priceNum": {
+              "after_projection": 5.01,
+              "projected": true,
+              "type": "number",
+              "value": 5.01,
+              "value_redacted": false
+            }
+          },
+          "image_fields": {},
+          "offer_id": "902736997689",
+          "sku_id": "6319060087741",
+          "source": "sku_component.props.children.props.children.[entry]._owner.stateNode.props.dataManager.params.skuItems.[entry]",
+          "spec_id": "31cc26b4365a214fb4a4c81bf6589bed",
+          "stock": 53006
+        },
+        {
+          "fields": {
+            "priceAmount": {
+              "after_projection": 1,
+              "projected": true,
+              "type": "number",
+              "value": 1,
+              "value_redacted": false
+            },
+            "promotionSku": {
+              "after_projection": false,
+              "projected": true,
+              "type": "boolean",
+              "value": false,
+              "value_redacted": false
+            }
+          },
+          "image_fields": {},
+          "offer_id": "902736997689",
+          "sku_id": "6319060087741",
+          "source": "sku_component.props.children.props.children.[entry]._owner.stateNode.model.tradeModel.skuMap.[entry]",
+          "spec_id": "31cc26b4365a214fb4a4c81bf6589bed",
+          "stock": 53006
+        }
+      ],
+      "pricing_evidence": [
+        {
+          "context": {
+            "beginAmount": 1,
+            "priceRangeMode": false,
+            "skuPriceMode": true,
+            "unitName": "件"
+          },
+          "source": "sku_component.props.children.props.children.[entry].props.options",
+          "tables": {}
+        },
+        {
+          "context": {
+            "unitName": "件"
+          },
+          "source": "sku_component.props.children.props.children.[entry]._owner.stateNode.props",
+          "tables": {}
+        },
+        {
+          "context": {
+            "beginAmount": 1,
+            "unit": "件"
+          },
+          "source": "sku_component.props.children.props.children.[entry]._owner.stateNode.model.tradeModel",
+          "tables": {}
+        },
+        {
+          "context": {},
+          "source": "sku_component.props.children.props.children.[entry]._owner.stateNode.model.tradeModel.offerPriceModel",
+          "tables": {
+            "currentPrices": [
+              {
+                "beginAmount": 1,
+                "price": "5.01"
+              }
+            ]
+          }
+        },
+        {
+          "context": {
+            "beginAmount": 1
+          },
+          "source": "sku_component.props.children.props.children.[entry]._owner.stateNode.model.tradeModel.offerPriceModel.currentPrices.[entry]",
+          "tables": {}
+        },
+        {
+          "context": {
+            "unitName": "件"
+          },
+          "source": "sku_component.props.children.props.children.[entry]._owner.stateNode._reactInternals.return.stateNode.__reactProps$1nrbe1acpwu.children.[entry].props",
+          "tables": {}
+        }
+      ],
+      "price_region": {
+        "children": [
+          {
+            "children": [
+              {
+                "children": [
+                  {
+                    "classes": [],
+                    "computed_strike_through": false,
+                    "count_or_review_hint": false,
+                    "currencies": [],
+                    "recommendation_context": false,
+                    "rendered_text_shape": "价格",
+                    "sku_context": false,
+                    "struck_through": false,
+                    "tag": "span",
+                    "visible": true
+                  }
+                ],
+                "classes": [
+                  "price-prefix"
+                ],
+                "computed_strike_through": false,
+                "count_or_review_hint": false,
+                "currencies": [],
+                "recommendation_context": false,
+                "rendered_text_shape": "价格",
+                "sku_context": false,
+                "struck_through": false,
+                "tag": "span",
+                "visible": true
+              },
+              {
+                "children": [
+                  {
+                    "classes": [
+                      "price-symbol"
+                    ],
+                    "computed_strike_through": false,
+                    "count_or_review_hint": false,
+                    "currencies": [
+                      "¥"
+                    ],
+                    "recommendation_context": false,
+                    "rendered_text_shape": "¥",
+                    "sku_context": false,
+                    "struck_through": false,
+                    "tag": "span",
+                    "visible": true
+                  },
+                  {
+                    "classes": [
+                      "price-integer"
+                    ],
+                    "computed_strike_through": false,
+                    "count_or_review_hint": false,
+                    "currencies": [],
+                    "recommendation_context": false,
+                    "rendered_text_shape": "5",
+                    "sku_context": false,
+                    "struck_through": false,
+                    "tag": "span",
+                    "visible": true
+                  },
+                  {
+                    "classes": [
+                      "price-fraction"
+                    ],
+                    "computed_strike_through": false,
+                    "count_or_review_hint": false,
+                    "currencies": [],
+                    "recommendation_context": false,
+                    "rendered_text_shape": ".",
+                    "sku_context": false,
+                    "struck_through": false,
+                    "tag": "span",
+                    "visible": true
+                  },
+                  {
+                    "classes": [
+                      "price-fraction"
+                    ],
+                    "computed_strike_through": false,
+                    "count_or_review_hint": false,
+                    "currencies": [],
+                    "recommendation_context": false,
+                    "rendered_text_shape": "01",
+                    "sku_context": false,
+                    "struck_through": false,
+                    "tag": "span",
+                    "visible": true
+                  }
+                ],
+                "classes": [
+                  "price-info"
+                ],
+                "computed_strike_through": false,
+                "count_or_review_hint": false,
+                "currencies": [
+                  "¥"
+                ],
+                "recommendation_context": false,
+                "rendered_text_shape": "¥\n5\n.\n01",
+                "sku_context": false,
+                "struck_through": false,
+                "tag": "div",
+                "visible": true
+              },
+              {
+                "children": [
+                  {
+                    "classes": [],
+                    "computed_strike_through": false,
+                    "count_or_review_hint": false,
+                    "currencies": [],
+                    "recommendation_context": false,
+                    "rendered_text_shape": "起",
+                    "sku_context": false,
+                    "struck_through": false,
+                    "tag": "span",
+                    "visible": true
+                  }
+                ],
+                "classes": [
+                  "price-after"
+                ],
+                "computed_strike_through": false,
+                "count_or_review_hint": false,
+                "currencies": [],
+                "recommendation_context": false,
+                "rendered_text_shape": "起",
+                "sku_context": false,
+                "struck_through": false,
+                "tag": "span",
+                "visible": true
+              }
+            ],
+            "classes": [
+              "price-comp"
+            ],
+            "computed_strike_through": false,
+            "count_or_review_hint": false,
+            "currencies": [
+              "¥"
+            ],
+            "recommendation_context": false,
+            "rendered_text_shape": "价格\n¥\n5\n.\n01\n起",
+            "sku_context": false,
+            "struck_through": false,
+            "tag": "div",
+            "visible": true
+          },
+          {
+            "children": [
+              {
+                "children": [],
+                "classes": [],
+                "computed_strike_through": false,
+                "count_or_review_hint": false,
+                "currencies": [],
+                "recommendation_context": false,
+                "rendered_text_shape": "□□□□□□优惠",
+                "sku_context": false,
+                "struck_through": false,
+                "tag": "od-text",
+                "visible": true
+              }
+            ],
+            "classes": [
+              "unlogin-lead"
+            ],
+            "computed_strike_through": false,
+            "count_or_review_hint": false,
+            "currencies": [],
+            "recommendation_context": false,
+            "rendered_text_shape": "□□□□□□优惠",
+            "sku_context": false,
+            "struck_through": false,
+            "tag": "p",
+            "visible": true
+          }
+        ],
+        "classes": [
+          "price-component",
+          "activity-price-component"
+        ],
+        "computed_strike_through": false,
+        "count_or_review_hint": false,
+        "currencies": [
+          "¥"
+        ],
+        "excluded_by_product_scope": false,
+        "matched_region_selectors": [
+          "[class*=\"price-component\"]"
+        ],
+        "parents": [
+          {
+            "classes": [
+              "module-od-main-price",
+              "cart-gap"
+            ],
+            "tag": "div",
+            "visible": true
+          },
+          {
+            "classes": [],
+            "tag": "div",
+            "visible": true
+          },
+          {
+            "classes": [
+              "ms-container",
+              "cart-sider-scrollbar"
+            ],
+            "tag": "div",
+            "visible": true
+          },
+          {
+            "classes": [
+              "scrollbar-wapper"
+            ],
+            "tag": "div",
+            "visible": true
+          }
+        ],
+        "recommendation_context": false,
+        "rendered_text_shape": "价格\n¥\n5\n.\n01\n起\n\n□□□□□□优惠",
+        "sku_context": false,
+        "struck_through": false,
+        "tag": "div",
+        "visible": true
+      },
+      "wait": {
+        "elapsed_ms": 16012,
+        "fingerprint_changes": 1,
+        "limit_ms": 16000,
+        "reason": "data_wait_timeout_not_proof_of_absence",
+        "settled": false,
+        "visibility_samples": [
+          "hidden"
+        ]
+      },
+      "checkpoints": {
+        "extracted": {
+          "detail_duplicate_count": 5,
+          "detail_image_count": 5,
+          "detail_image_observations": 10,
+          "gallery_count": 5,
+          "priced_skus": 0,
+          "sku_count": 1,
+          "stocked_skus": 1,
+          "tier_count": 0,
+          "unmapped_sku_ids": []
+        },
+        "matched_state": {
+          "product_nodes": 19,
+          "sku_bundles": 3
+        },
+        "normalized": {
+          "detail_image_count": 5,
+          "gallery_count": 5,
+          "priced_skus": 0,
+          "sku_count": 1,
+          "stocked_skus": 1,
+          "tier_count": 0
+        }
+      },
+      "image_checks": null
+    },
+    {
+      "offer_id": "902736997689",
+      "request_id": "e600ea1a1a874b2780667d3dfccdbdf1",
+      "diagnostic_mode": "current_visible_tab",
+      "build": {
+        "build_id": "64c151137bc2d94be520",
+        "built_at": "2026-12-12T08:17:14.606Z",
+        "expected_directory": "C:\\laragon\\www\\extention\\build\\customer-extension",
+        "version": "1.0.10"
+      },
+      "product": {
+        "attribute_groups": [
+          {
+            "group_id": "颜色",
+            "name": "颜色",
+            "values": [
+              {
+                "image": null,
+                "label": "超大号收纳箱【加厚竖筋/款式随机承重抗压更强】",
+                "value_id": "超大号收纳箱【加厚竖筋/款式随机承重抗压更强】"
+              }
+            ]
+          }
+        ],
+        "data_quality": {
+          "customer_image_loading": "not_observed",
+          "detail_url_count": 5,
+          "gallery_url_count": 5,
+          "missing_sku_prices": 1,
+          "price_complete": false,
+          "sku_count": 1,
+          "sku_image_url_count": 0,
+          "sku_mapping_complete": true
+        },
+        "detail_images": [
+          "https://cbu01.alicdn.com/img/ibank/O1CN01wtKM90cWBaF1bS3X_!!2217981028295-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN0159NGMBSuXPL1bS0Z_!!2217981028295-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN01XDBrzO445DK1bS12_!!2217981028295-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN019gFnj5QfPuC1bS3X_!!2217981028295-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN01KgN2gQPV09I1bS3d_!!2217981028295-0-cib.jpg"
+        ],
+        "gallery_images": [
+          "https://cbu01.alicdn.com/img/ibank/O1CN01o0wiL9sftwE2BxHU_!!2217981028295-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN01a28FbZrRKAI2BxHU_!!2217981028295-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN0105nJgSEyvBH2BxHU_!!2217981028295-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN01dQNHE6mJruI2BxHU_!!2217981028295-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN01hXewImUnOJL2BxHU_!!2217981028295-0-cib.jpg"
+        ],
+        "gallery_source": "product_gallery_dom",
+        "images": [
+          "https://cbu01.alicdn.com/img/ibank/O1CN01o0wiL9sftwE2BxHU_!!2217981028295-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN01a28FbZrRKAI2BxHU_!!2217981028295-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN0105nJgSEyvBH2BxHU_!!2217981028295-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN01dQNHE6mJruI2BxHU_!!2217981028295-0-cib.jpg",
+          "https://cbu01.alicdn.com/img/ibank/O1CN01hXewImUnOJL2BxHU_!!2217981028295-0-cib.jpg"
+        ],
+        "max_price_cny": 5.01,
+        "min_price_cny": 5.01,
+        "minimum_quantity": 1,
+        "observed_prices": [
+          {
+            "amount": 5.01,
+            "currency": "CNY",
+            "currency_symbol": "¥",
+            "currency_verified": true,
+            "eligibility": "unspecified",
+            "raw_numeric_text": "5.01",
+            "source": "observed_od_price_dom",
+            "starting_from": true
+          }
+        ],
+        "offer_id": "902736997689",
+        "price_cny": null,
+        "quantity_price_policy": {
+          "quantity_basis": "unknown",
+          "verification_status": "unverified"
+        },
+        "quantity_price_tiers": [],
+        "selected_sku_id": "6319060087741",
+        "service_options": [],
+        "sku_count": 1,
+        "sku_payload_truncated": false,
+        "skus": [
+          {
+            "attributes": [
+              {
+                "group_id": "颜色",
+                "name": "颜色",
+                "value": "超大号收纳箱【加厚竖筋/款式随机承重抗压更强】",
+                "value_id": "超大号收纳箱【加厚竖筋/款式随机承重抗压更强】"
+              }
+            ],
+            "availability": true,
+            "image": null,
+            "label": "超大号收纳箱【加厚竖筋/款式随机承重抗压更强】",
+            "label_verified": true,
+            "minimum_quantity": null,
+            "price_cny": null,
+            "price_source": {
+              "eligibility": "unspecified",
+              "observed_at": "2026-12-12T08:29:43.85Z",
+              "source": "matched_1688_sku_state",
+              "verification_status": "unavailable"
+            },
+            "quantity_price_tiers": [],
+            "sku_id": "6319060087741",
+            "specifications": [],
+            "stock": 53006
+          }
+        ],
+        "title": "收纳箱大容量超大衣服被子玩具整理箱折叠储物箱换季衣物收纳神器"
+      },
+      "sku_evidence": [
+        {
+          "fields": {
+            "currentPrice": {
+              "after_projection": 5.01,
+              "projected": true,
+              "type": "number",
+              "value": 5.01,
+              "value_redacted": false
+            },
+            "discountPrice": {
+              "projected": false,
+              "type": "string",
+              "value": "5.01",
+              "value_redacted": false
+            },
+            "isPromotionSku": {
+              "after_projection": false,
+              "projected": true,
+              "type": "boolean",
+              "value": false,
+              "value_redacted": false
+            },
+            "price": {
+              "projected": false,
+              "type": "string",
+              "value": "5.01",
+              "value_redacted": false
+            },
+            "priceAmount": {
+              "after_projection": 1,
+              "projected": true,
+              "type": "number",
+              "value": 1,
+              "value_redacted": false
+            },
+            "priceNum": {
+              "after_projection": 5.01,
+              "projected": true,
+              "type": "number",
+              "value": 5.01,
+              "value_redacted": false
+            }
+          },
+          "image_fields": {},
+          "offer_id": "902736997689",
+          "sku_id": "6319060087741",
+          "source": "sku_component.props.children.props.children.[entry].props.dataList.[entry]",
+          "spec_id": "31cc26b4365a214fb4a4c81bf6589bed",
+          "stock": 53006
+        },
+        {
+          "fields": {
+            "currentPrice": {
+              "after_projection": null,
+              "projected": true,
+              "type": "null",
+              "value": null,
+              "value_redacted": false
+            },
+            "discountPrice": {
+              "projected": false,
+              "type": "string",
+              "value": "5.01",
+              "value_redacted": false
+            },
+            "isPromotionSku": {
+              "after_projection": false,
+              "projected": true,
+              "type": "boolean",
+              "value": false,
+              "value_redacted": false
+            },
+            "price": {
+              "projected": false,
+              "type": "string",
+              "value": "5.01",
+              "value_redacted": false
+            },
+            "priceAmount": {
+              "after_projection": 1,
+              "projected": true,
+              "type": "number",
+              "value": 1,
+              "value_redacted": false
+            },
+            "priceNum": {
+              "after_projection": 5.01,
+              "projected": true,
+              "type": "number",
+              "value": 5.01,
+              "value_redacted": false
+            }
+          },
+          "image_fields": {},
+          "offer_id": "902736997689",
+          "sku_id": "6319060087741",
+          "source": "sku_component.props.children.props.children.[entry]._owner.stateNode.props.dataManager.params.skuItems.[entry]",
+          "spec_id": "31cc26b4365a214fb4a4c81bf6589bed",
+          "stock": 53006
+        },
+        {
+          "fields": {
+            "priceAmount": {
+              "after_projection": 1,
+              "projected": true,
+              "type": "number",
+              "value": 1,
+              "value_redacted": false
+            },
+            "promotionSku": {
+              "after_projection": false,
+              "projected": true,
+              "type": "boolean",
+              "value": false,
+              "value_redacted": false
+            }
+          },
+          "image_fields": {},
+          "offer_id": "902736997689",
+          "sku_id": "6319060087741",
+          "source": "sku_component.props.children.props.children.[entry]._owner.stateNode.model.tradeModel.skuMap.[entry]",
+          "spec_id": "31cc26b4365a214fb4a4c81bf6589bed",
+          "stock": 53006
+        }
+      ],
+      "pricing_evidence": [
+        {
+          "context": {
+            "beginAmount": 1,
+            "priceRangeMode": false,
+            "skuPriceMode": true,
+            "unitName": "件"
+          },
+          "source": "sku_component.props.children.props.children.[entry].props.options",
+          "tables": {}
+        },
+        {
+          "context": {
+            "unitName": "件"
+          },
+          "source": "sku_component.props.children.props.children.[entry]._owner.stateNode.props",
+          "tables": {}
+        },
+        {
+          "context": {
+            "beginAmount": 1,
+            "unit": "件"
+          },
+          "source": "sku_component.props.children.props.children.[entry]._owner.stateNode.model.tradeModel",
+          "tables": {}
+        },
+        {
+          "context": {},
+          "source": "sku_component.props.children.props.children.[entry]._owner.stateNode.model.tradeModel.offerPriceModel",
+          "tables": {
+            "currentPrices": [
+              {
+                "beginAmount": 1,
+                "price": "5.01"
+              }
+            ]
+          }
+        },
+        {
+          "context": {
+            "beginAmount": 1
+          },
+          "source": "sku_component.props.children.props.children.[entry]._owner.stateNode.model.tradeModel.offerPriceModel.currentPrices.[entry]",
+          "tables": {}
+        },
+        {
+          "context": {
+            "unitName": "件"
+          },
+          "source": "sku_component.props.children.props.children.[entry]._owner.stateNode._reactInternals.return.stateNode.__reactProps$1nrbe1acpwu.children.[entry].props",
+          "tables": {}
+        }
+      ],
+      "price_region": {
+        "children": [
+          {
+            "children": [
+              {
+                "children": [
+                  {
+                    "classes": [],
+                    "computed_strike_through": false,
+                    "count_or_review_hint": false,
+                    "currencies": [],
+                    "recommendation_context": false,
+                    "rendered_text_shape": "价格",
+                    "sku_context": false,
+                    "struck_through": false,
+                    "tag": "span",
+                    "visible": true
+                  }
+                ],
+                "classes": [
+                  "price-prefix"
+                ],
+                "computed_strike_through": false,
+                "count_or_review_hint": false,
+                "currencies": [],
+                "recommendation_context": false,
+                "rendered_text_shape": "价格",
+                "sku_context": false,
+                "struck_through": false,
+                "tag": "span",
+                "visible": true
+              },
+              {
+                "children": [
+                  {
+                    "classes": [
+                      "price-symbol"
+                    ],
+                    "computed_strike_through": false,
+                    "count_or_review_hint": false,
+                    "currencies": [
+                      "¥"
+                    ],
+                    "recommendation_context": false,
+                    "rendered_text_shape": "¥",
+                    "sku_context": false,
+                    "struck_through": false,
+                    "tag": "span",
+                    "visible": true
+                  },
+                  {
+                    "classes": [
+                      "price-integer"
+                    ],
+                    "computed_strike_through": false,
+                    "count_or_review_hint": false,
+                    "currencies": [],
+                    "recommendation_context": false,
+                    "rendered_text_shape": "5",
+                    "sku_context": false,
+                    "struck_through": false,
+                    "tag": "span",
+                    "visible": true
+                  },
+                  {
+                    "classes": [
+                      "price-fraction"
+                    ],
+                    "computed_strike_through": false,
+                    "count_or_review_hint": false,
+                    "currencies": [],
+                    "recommendation_context": false,
+                    "rendered_text_shape": ".",
+                    "sku_context": false,
+                    "struck_through": false,
+                    "tag": "span",
+                    "visible": true
+                  },
+                  {
+                    "classes": [
+                      "price-fraction"
+                    ],
+                    "computed_strike_through": false,
+                    "count_or_review_hint": false,
+                    "currencies": [],
+                    "recommendation_context": false,
+                    "rendered_text_shape": "01",
+                    "sku_context": false,
+                    "struck_through": false,
+                    "tag": "span",
+                    "visible": true
+                  }
+                ],
+                "classes": [
+                  "price-info"
+                ],
+                "computed_strike_through": false,
+                "count_or_review_hint": false,
+                "currencies": [
+                  "¥"
+                ],
+                "recommendation_context": false,
+                "rendered_text_shape": "¥\n5\n.\n01",
+                "sku_context": false,
+                "struck_through": false,
+                "tag": "div",
+                "visible": true
+              },
+              {
+                "children": [
+                  {
+                    "classes": [],
+                    "computed_strike_through": false,
+                    "count_or_review_hint": false,
+                    "currencies": [],
+                    "recommendation_context": false,
+                    "rendered_text_shape": "起",
+                    "sku_context": false,
+                    "struck_through": false,
+                    "tag": "span",
+                    "visible": true
+                  }
+                ],
+                "classes": [
+                  "price-after"
+                ],
+                "computed_strike_through": false,
+                "count_or_review_hint": false,
+                "currencies": [],
+                "recommendation_context": false,
+                "rendered_text_shape": "起",
+                "sku_context": false,
+                "struck_through": false,
+                "tag": "span",
+                "visible": true
+              }
+            ],
+            "classes": [
+              "price-comp"
+            ],
+            "computed_strike_through": false,
+            "count_or_review_hint": false,
+            "currencies": [
+              "¥"
+            ],
+            "recommendation_context": false,
+            "rendered_text_shape": "价格\n¥\n5\n.\n01\n起",
+            "sku_context": false,
+            "struck_through": false,
+            "tag": "div",
+            "visible": true
+          },
+          {
+            "children": [
+              {
+                "children": [],
+                "classes": [],
+                "computed_strike_through": false,
+                "count_or_review_hint": false,
+                "currencies": [],
+                "recommendation_context": false,
+                "rendered_text_shape": "□□□□□□优惠",
+                "sku_context": false,
+                "struck_through": false,
+                "tag": "od-text",
+                "visible": true
+              }
+            ],
+            "classes": [
+              "unlogin-lead"
+            ],
+            "computed_strike_through": false,
+            "count_or_review_hint": false,
+            "currencies": [],
+            "recommendation_context": false,
+            "rendered_text_shape": "□□□□□□优惠",
+            "sku_context": false,
+            "struck_through": false,
+            "tag": "p",
+            "visible": true
+          }
+        ],
+        "classes": [
+          "price-component",
+          "activity-price-component"
+        ],
+        "computed_strike_through": false,
+        "count_or_review_hint": false,
+        "currencies": [
+          "¥"
+        ],
+        "excluded_by_product_scope": false,
+        "matched_region_selectors": [
+          "[class*=\"price-component\"]"
+        ],
+        "parents": [
+          {
+            "classes": [
+              "module-od-main-price",
+              "cart-gap"
+            ],
+            "tag": "div",
+            "visible": true
+          },
+          {
+            "classes": [],
+            "tag": "div",
+            "visible": true
+          },
+          {
+            "classes": [
+              "ms-container",
+              "cart-sider-scrollbar"
+            ],
+            "tag": "div",
+            "visible": true
+          },
+          {
+            "classes": [
+              "scrollbar-wapper"
+            ],
+            "tag": "div",
+            "visible": true
+          }
+        ],
+        "recommendation_context": false,
+        "rendered_text_shape": "价格\n¥\n5\n.\n01\n起\n\n□□□□□□优惠",
+        "sku_context": false,
+        "struck_through": false,
+        "tag": "div",
+        "visible": true
+      },
+      "wait": {
+        "elapsed_ms": 16015,
+        "fingerprint_changes": 1,
+        "limit_ms": 16000,
+        "reason": "data_wait_timeout_not_proof_of_absence",
+        "settled": false,
+        "visibility_samples": [
+          "visible"
+        ]
+      },
+      "checkpoints": {
+        "extracted": {
+          "detail_duplicate_count": 5,
+          "detail_image_count": 5,
+          "detail_image_observations": 10,
+          "gallery_count": 5,
+          "priced_skus": 0,
+          "sku_count": 1,
+          "stocked_skus": 1,
+          "tier_count": 0,
+          "unmapped_sku_ids": []
+        },
+        "matched_state": {
+          "product_nodes": 19,
+          "sku_bundles": 3
+        },
+        "normalized": {
+          "detail_image_count": 5,
+          "gallery_count": 5,
+          "priced_skus": 0,
+          "sku_count": 1,
+          "stocked_skus": 1,
+          "tier_count": 0
+        }
+      },
+      "image_checks": {
+        "http_status": "not_exposed_by_image_element",
+        "images": [
+          {
+            "kind": "gallery",
+            "payload_url": "https://cbu01.alicdn.com/img/ibank/O1CN01o0wiL9sftwE2BxHU_!!2217981028295-0-cib.jpg",
+            "probe": {
+              "natural_height": 1080,
+              "natural_width": 1080,
+              "status": "loaded"
+            },
+            "query_redacted": false,
+            "source_dom": null
+          },
+          {
+            "kind": "gallery",
+            "payload_url": "https://cbu01.alicdn.com/img/ibank/O1CN01a28FbZrRKAI2BxHU_!!2217981028295-0-cib.jpg",
+            "probe": {
+              "natural_height": 1080,
+              "natural_width": 1080,
+              "status": "loaded"
+            },
+            "query_redacted": false,
+            "source_dom": null
+          },
+          {
+            "kind": "gallery",
+            "payload_url": "https://cbu01.alicdn.com/img/ibank/O1CN0105nJgSEyvBH2BxHU_!!2217981028295-0-cib.jpg",
+            "probe": {
+              "natural_height": 1080,
+              "natural_width": 1080,
+              "status": "loaded"
+            },
+            "query_redacted": false,
+            "source_dom": null
+          },
+          {
+            "kind": "gallery",
+            "payload_url": "https://cbu01.alicdn.com/img/ibank/O1CN01dQNHE6mJruI2BxHU_!!2217981028295-0-cib.jpg",
+            "probe": {
+              "natural_height": 1080,
+              "natural_width": 1080,
+              "status": "loaded"
+            },
+            "query_redacted": false,
+            "source_dom": null
+          },
+          {
+            "kind": "gallery",
+            "payload_url": "https://cbu01.alicdn.com/img/ibank/O1CN01hXewImUnOJL2BxHU_!!2217981028295-0-cib.jpg",
+            "probe": {
+              "natural_height": 1080,
+              "natural_width": 1080,
+              "status": "loaded"
+            },
+            "query_redacted": false,
+            "source_dom": null
+          },
+          {
+            "kind": "detail",
+            "payload_url": "https://cbu01.alicdn.com/img/ibank/O1CN01wtKM90cWBaF1bS3X_!!2217981028295-0-cib.jpg",
+            "probe": {
+              "natural_height": 1533,
+              "natural_width": 790,
+              "status": "loaded"
+            },
+            "query_redacted": false,
+            "source_dom": null
+          },
+          {
+            "kind": "detail",
+            "payload_url": "https://cbu01.alicdn.com/img/ibank/O1CN0159NGMBSuXPL1bS0Z_!!2217981028295-0-cib.jpg",
+            "probe": {
+              "natural_height": 1349,
+              "natural_width": 790,
+              "status": "loaded"
+            },
+            "query_redacted": false,
+            "source_dom": null
+          },
+          {
+            "kind": "detail",
+            "payload_url": "https://cbu01.alicdn.com/img/ibank/O1CN01XDBrzO445DK1bS12_!!2217981028295-0-cib.jpg",
+            "probe": {
+              "natural_height": 1378,
+              "natural_width": 790,
+              "status": "loaded"
+            },
+            "query_redacted": false,
+            "source_dom": null
+          },
+          {
+            "kind": "detail",
+            "payload_url": "https://cbu01.alicdn.com/img/ibank/O1CN019gFnj5QfPuC1bS3X_!!2217981028295-0-cib.jpg",
+            "probe": {
+              "natural_height": 1533,
+              "natural_width": 790,
+              "status": "loaded"
+            },
+            "query_redacted": false,
+            "source_dom": null
+          },
+          {
+            "kind": "detail",
+            "payload_url": "https://cbu01.alicdn.com/img/ibank/O1CN01KgN2gQPV09I1bS3d_!!2217981028295-0-cib.jpg",
+            "probe": {
+              "natural_height": 1539,
+              "natural_width": 790,
+              "status": "loaded"
+            },
+            "query_redacted": false,
+            "source_dom": null
+          }
+        ],
+        "probe_count": 10,
+        "referrer_policy": "no-referrer",
+        "scope": "source_tab_asset_probe_not_customer_acceptance",
+        "total_valid_image_references": 10
+      }
+    }
+  ]
+}

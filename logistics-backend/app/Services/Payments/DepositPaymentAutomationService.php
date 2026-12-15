@@ -31,7 +31,7 @@ class DepositPaymentAutomationService
         return DB::transaction(function () use ($voucher) {
             Customer::query()->lockForUpdate()->findOrFail($voucher->customer_id);
             $locked = PaymentVoucher::query()->with(['paymentAccount', 'order'])->lockForUpdate()->findOrFail($voucher->id);
-            if ($locked->voucher_type !== 'deposit' || $locked->status !== PaymentVoucher::STATUS_WAITING_PAYMENT) {
+            if (! $locked->isDeposit() || $locked->status !== PaymentVoucher::STATUS_WAITING_PAYMENT) {
                 throw new HttpException(422, 'Phiếu không đủ điều kiện chuẩn bị đối soát đặt cọc tự động.');
             }
             $amount = (int) round((float) $locked->remaining_amount);
@@ -61,7 +61,7 @@ class DepositPaymentAutomationService
                     'status' => 'pending',
                     'expires_at' => now()->addMinutes(max(60, (int) config('sepay.deposit_intent_ttl_minutes', 10080))),
                     'metadata' => [
-                        'purpose' => 'order_deposit',
+                        'purpose' => $locked->voucher_type === 'shipping_deposit' ? 'shipping_deposit' : 'order_deposit',
                         'sepay_account_id' => $mapping['sepay_account_id'],
                         'verified_bank_code' => $mapping['bank_code'],
                         'verified_account_number' => $mapping['account_number'],

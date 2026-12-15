@@ -5,7 +5,7 @@ export type RevenueReportInput = {
   dateFrom: string; dateTo: string; groupBy: RevenueGroupBy;
   warehouseId?: string; cnWarehouseId?: string; routeId?: string; partnerId?: string;
   customerId?: string; customerGroup?: string; serviceCode?: string; paymentMethod?: string;
-  paymentStatus?: string; costStatus?: string; includeDemo?: boolean;
+  paymentStatus?: string; costStatus?: string; includeDemo?: boolean; orderKind?: string; vasServiceCode?: string;
   detailPage?: number; detailPageSize?: number; detailSortField?: string; detailSortDirection?: 'asc' | 'desc';
   detailSearch?: string; freightMissingOnly?: boolean;
 };

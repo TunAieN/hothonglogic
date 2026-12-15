@@ -1,5 +1,44 @@
 # Hothonglogic Chrome Extension
 
+## Admin 2.0 — VietTrung Order
+
+Build riêng bằng `node scripts/build-admin-extension.mjs` từ repository root.
+Script cập nhật fingerprint vào `extension-src/config/build-info.js`, đồng bộ ba
+hàm thuần từ Customer background vào `extension-src/admin-core/`, rồi xuất
+`build/admin-extension`. Không chạy Customer build và không sửa lõi shared/content.
+
+Chrome hiện load Admin trực tiếp từ `extension-src`. Giữ đường dẫn này và bấm
+**Reload riêng VietTrung Order — Trợ lý nhân viên** tại `chrome://extensions` để
+giữ ID, token, cấu hình và giỏ hàng. Không uninstall; không reload Customer.
+
+Side Panel gồm Sản phẩm, Giỏ hàng, Khách hàng, Cài đặt. Admin orchestration nằm
+trong `background/extraction.js`, dùng cùng parser/Product Contract với Customer
+và chỉ sao chép các hàm thuần MAIN/frame/isolated vào bản Admin. Manifest dùng
+`admin-content/observer.js` riêng, tránh đăng ký lại listener của content Customer.
+
+Mặc định GraphQL `http://127.0.0.1:8000/graphql`, form Admin
+`http://127.0.0.1:5174/orders/external/create`. Chỉ giá trị legacy local trỏ
+`5173/orders/external/create` được sửa cổng khi đọc cấu hình. Các cấu hình khác
+và storage giữ nguyên. External protocol `STAFF_PRODUCT_EXTRACT` chỉ nhận origin
+local 5174 và yêu cầu phiên nhân viên. Production cần khai báo origin chính xác
+trong background và manifest trước khi phát hành.
+
+Giá thiếu giữ null, không thể chuyển bản nháp có giá thiếu. Giá SKU, bậc số lượng,
+MOQ và tồn kho được kiểm tra ở Admin consumer. Quy tắc cộng gộp giá sỉ chỉ áp dụng
+khi nguồn xác minh phạm vi. Chọn/bỏ chọn dòng giỏ sẽ tính lại bậc giá. Chỉnh màu
+hoặc cỡ thủ công làm mất liên kết SKU/giá cũ và yêu cầu kiểm tra lại.
+
+Form hiện có tiếp tục nhận `payload` qua URL, chỉ chứa dữ liệu dòng được chọn và
+customer ID, không chứa token hay hồ sơ liên hệ. Shop/SKU/provenance giữ trong
+bản nháp; SKU/thuộc tính được ghi thêm vào note khi submit vì backend hiện không
+có cột SKU trong `OrderItemInput`. Backend giữ toàn bộ quyền quyết định phí mua
+hộ, tỷ giá chính thức, VIP, đặt cọc và thanh toán. Mở form không tạo đơn thật.
+
+Validation: `node scripts/validate-extension.mjs`,
+`node scripts/admin-extension.test.mjs`, `node scripts/admin-extraction.test.mjs`,
+`node scripts/admin-extension-ui.test.mjs`. Evidence và rollback riêng Admin tại
+`artifacts/admin-extension-upgrade/`; xem báo cáo `docs/admin-extension-upgrade.md`.
+
 Vanilla JavaScript Chrome Extension (Manifest V3) used to extract product data from Taobao/Tmall, maintain a local cart, authenticate against the existing GraphQL API, and open the Admin Panel external-order form with the current draft payload.
 
 ## Architecture

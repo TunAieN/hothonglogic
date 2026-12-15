@@ -1,3 +1,4 @@
+import { render } from "./renderWithQuery";
 import React from 'react';
 import { Modal } from 'antd';
 import { EvidenceGallery, EvidenceUpload } from '../src/pages/support-center/EvidenceGallery';
@@ -5,7 +6,7 @@ import { ProposalWorkspace } from '../src/pages/support-center/ProposalWorkspace
 import { EvidenceXhr } from './evidenceXhr';
 import '../../customer-web/node_modules/@testing-library/jest-dom/vitest.js';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { CaseDetail } from '../src/pages/support-center/CaseDetail';
 import { currentCustomerStep, stepState } from '../src/pages/support-center/customerWorkflow';
 import { trapCustomerModalTab } from '../src/pages/support-center/customerModalFocus';
@@ -155,6 +156,16 @@ it('separates customer case owner tabs from assigned work and shows an owned cas
 });
 
 function proposalCase(){const c=detail(procedure([step('intake',true,true),step('proposal',false,true)],'proposal'));c.type='cancel';c.group='cancel';c.status='verifying';c.assignee={id:10,name:'QA CSKH'};c.proposal={issues:[],can_submit:true,draft:null};c.investigation!.procedure!.verification_complete=true;return c;}
+it('allows financial policy responsibility on an enrolled refund case and opens the approved finance workspace',async()=>{
+ const c=Object.assign(proposalCase(),{type:'refund' as const,group:'refund',financial_adjustment_available:true});
+ c.resolution={id:7,version:2,plan:'refund',root_cause:'shop_shortage',responsible_party:'shop',findings:'QA approved partial goods credit',compensation_limit_vnd:0,evidence_attachment_id:3,proposed_by:10,approved_by:11};
+ c.approval=null;const finance=vi.fn();render(<ProposalWorkspace value={c} permissions={['update']} busy={false} run={async w=>{await w();}} onFinance={finance} onMessages={vi.fn()}/>);
+ await waitFor(()=>expect(screen.getByRole('button',{name:'Mở đề xuất tài chính theo chứng từ'})).toBeEnabled());
+ expect(screen.getByLabelText('Trách nhiệm phát sinh')).toBeVisible();
+ expect(screen.getByLabelText('Trách nhiệm phát sinh')).toBeDisabled();
+ fireEvent.click(screen.getByRole('button',{name:'Mở đề xuất tài chính theo chứng từ'}));expect(finance).toHaveBeenCalledOnce();
+ expect(request).not.toHaveBeenCalled();
+});
 const proof={id:91,name:'QA-protected.png',mime:'image/png',size:120,internal:true,uploaded_by:'QA buyer',created_at:'2026-12-07T00:00:00Z',work_ids:[6]};
 it('saves an incomplete server draft without validation, proposal or financial calls',async()=>{
  request.mockResolvedValue({draft:{draft_version:42,saved_at:'2026-12-07T00:00:00Z'}});const dirty=vi.fn();render(<ProposalWorkspace value={proposalCase()} permissions={['update']} busy={false} run={async w=>{await w();}} onFinance={vi.fn()} onMessages={vi.fn()} onDirtyChange={dirty}/>);

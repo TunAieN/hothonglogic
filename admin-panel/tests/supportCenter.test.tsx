@@ -1,8 +1,10 @@
+import { render } from "./renderWithQuery";
 import React from 'react';
 import { EvidenceXhr } from './evidenceXhr';
 import '../../customer-web/node_modules/@testing-library/jest-dom/vitest.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { setQaContext } from '../src/pages/support-center/qaContextState';
 import { MemoryRouter } from 'react-router';
 import { SupportCenterPage } from '../src/pages/support-center';
 import { CaseDetail } from '../src/pages/support-center/CaseDetail';
@@ -40,6 +42,19 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('Support center administration', () => {
+  it('keeps the same unsent reply mounted while the QA context reloads the case', async () => {
+    render(<SupportCenterPage module="customer" />);
+    fireEvent.click(await screen.findByRole('button', { name: detail.code }));
+    fireEvent.click(await screen.findByRole('tab', { name: /Trao đổi/ }));
+    const input = screen.getByLabelText('Nội dung phản hồi');
+    fireEvent.change(input, { target: { value: 'QA draft across context refresh' } });
+    const previous = moduleCall.mock.calls.length;
+    await act(async () => { setQaContext('sales'); });
+    await waitFor(() => expect(moduleCall.mock.calls.length).toBeGreaterThan(previous));
+    expect(screen.getByLabelText('Nội dung phản hồi')).toBe(input);
+    expect(input).toHaveValue('QA draft across context refresh');
+    await act(async () => { setQaContext(''); });
+  });
   it('reloads the latest case after a conflict without remounting the unsent reply draft', async () => {
     let version = detail.version;
     moduleCall.mockImplementation((_module, path) => Promise.resolve(path.startsWith('/7') ? { case: { ...detail, version } } : workspace));
@@ -60,7 +75,7 @@ describe('Support center administration', () => {
   it('loads the compact customer workspace and keeps reply attachments inline alongside the evidence tab', async () => {
     render(<SupportCenterPage module="customer" />);
     await screen.findByRole('heading', { name: 'Hỗ trợ khách hàng' });
-    await waitFor(() => expect(moduleCall).toHaveBeenCalledWith('customer', expect.stringContaining('?')));
+    await waitFor(() => expect(moduleCall).toHaveBeenCalledWith('customer', expect.stringContaining('?'), undefined, { signal: expect.any(AbortSignal) }));
     expect(screen.getByText('Chờ phản hồi')).toBeTruthy();
     fireEvent.click(await screen.findByRole('button', { name: detail.code }));
     await screen.findByRole('tab', { name: 'Tổng quan' });
@@ -74,7 +89,7 @@ describe('Support center administration', () => {
     moduleCall.mockImplementation((_module, path) => Promise.resolve(path.startsWith('/7') ? { case: incident } : { ...workspace, data: [incident] }));
     render(<SupportCenterPage module="incidents" />);
     await screen.findByRole('heading', { name: 'Xử lý sự cố' });
-    await waitFor(() => expect(moduleCall).toHaveBeenCalledWith('incidents', expect.stringContaining('?')));
+    await waitFor(() => expect(moduleCall).toHaveBeenCalledWith('incidents', expect.stringContaining('?'), undefined, { signal: expect.any(AbortSignal) }));
     expect(screen.getByText('Chờ đối tác')).toBeTruthy(); expect(screen.getByText('Tổng sự cố')).toBeTruthy();
     fireEvent.click(await screen.findByRole('button', { name: detail.code }));
     expect(await screen.findByRole('tab', { name: 'Điều tra & phân công' })).toBeTruthy();
@@ -246,7 +261,7 @@ describe('Support center administration', () => {
     expect(screen.queryByText('Nguyễn Minh Anh')).toBeNull();
     fireEvent.click(screen.getAllByText('YC-QA-7')[0]);
     await screen.findByRole('tab', { name: 'Thông tin & liên kết' });
-    expect(request).toHaveBeenCalledWith('/7');
+    expect(request).toHaveBeenCalledWith('/7', undefined, { signal: expect.any(AbortSignal) });
     expect(screen.queryByRole('tab', { name: 'Phê duyệt & tài chính' })).not.toBeNull();
   });
   it('sends internal notes explicitly and does not expose finance actions without permissions', async () => {

@@ -1,4 +1,4 @@
-import { Boxes, PackageCheck, SearchCheck, ShieldCheck } from "lucide-react";
+import { Boxes, PackageCheck, ShieldCheck } from "lucide-react";
 
 export const pricingConfig = {
   status: "unavailable",
@@ -26,10 +26,8 @@ export const pricingConfig = {
 };
 
 export const additionalServices = [
-  { id: "inspection", title: "Kiểm hàng", description: "Kiểm tra số lượng hoặc ngoại quan theo yêu cầu.", status: "contact", price: null, icon: SearchCheck },
-  { id: "packing", title: "Đóng gói / Đóng kiện", description: "Gia cố kiện hàng theo đặc điểm hàng hóa.", status: "contact", price: null, icon: Boxes },
-  { id: "insurance", title: "Bảo hiểm hàng hóa", description: "Điều kiện áp dụng cần theo chính sách được xác nhận.", status: "unavailable", price: null, icon: ShieldCheck },
-  { id: "storage", title: "Lưu kho", description: "Thời gian và mức phí chờ cấu hình chính thức.", status: "unavailable", price: null, icon: PackageCheck },
+  { id: "wooden", title: "Đóng gỗ", description: "Gia cố kiện hàng bằng khung hoặc thùng gỗ phù hợp.", status: "contact", price: null, icon: Boxes },
+  { id: "shock_protection", title: "Bọc chống sốc", description: "Bảo vệ sản phẩm bằng lớp đệm phù hợp.", status: "contact", price: null, icon: ShieldCheck },
 ];
 
 export const pricingNotes = [

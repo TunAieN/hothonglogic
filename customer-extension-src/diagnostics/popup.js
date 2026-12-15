@@ -25,6 +25,8 @@ function refresh() {
       const fields = document.createElement('p');
       const terminal = ['completed', 'failed', 'timed_out'].includes(record.run_status);
       fields.textContent = terminal && record.product ? `Kết quả dữ liệu: ${record.outcome} · Ảnh: ${record.product.images.length} · SKU: ${record.product.sku_count ?? record.product.skus.length} · Giá: ${record.product.price_cny ?? 'chưa xác định'} CNY · MOQ: ${record.product.minimum_quantity ?? 'chưa xác định'}` : terminal ? `Bước dừng: ${record.phase}. Chưa có kết luận về dữ liệu sản phẩm.` : `Bước: ${record.phase}. Kết quả chưa hoàn tất.`;
+      if (terminal && record.product?.data_quality) fields.textContent += ` · Giá SKU chưa xác định: ${record.product.data_quality.missing_sku_prices}. Số ảnh trên là URL thu thập, chưa phải số ảnh Customer tải thành công.`;
+      if (record.image_checks?.images) fields.textContent += ` Kiểm tra ảnh công khai trên tab nguồn: ${record.image_checks.images.filter((image) => image.probe?.status === 'loaded').length} tham chiếu tải được (không thay nghiệm thu Customer).`;
       const reason = document.createElement('small');
       reason.textContent = [...(record.environment_limitations || []), ...(record.extraction?.wait?.settled === false ? ['Dữ liệu chưa ổn định khi hết thời gian chờ; chưa chứng minh trường không tồn tại'] : []), record.error_code || record.status_reason || '', record.isolated_error?.message || record.isolated_error?.code || '', ...(record.isolated_error?.source_frames || []), ...Object.entries(record.extraction?.missing_reasons || {}).map(([field, code]) => `${field}: ${code}`)].filter(Boolean).join(' · ');
       article.append(heading, details, fields, reason); get('records').append(article);

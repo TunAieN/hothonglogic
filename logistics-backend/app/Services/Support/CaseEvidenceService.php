@@ -47,6 +47,7 @@ class CaseEvidenceService
     {
         $ids = $case->refunds()->get(['basis_attachment_id', 'receipt_attachment_id'])->flatMap(fn ($r) => [$r->basis_attachment_id, $r->receipt_attachment_id]);
         $ids = $ids->concat($case->workItems()->where('department', 'accounting')->pluck('evidence_attachment_id'));
+        if(\App\Services\Finance\FinancialSchema::installed())$ids=$ids->concat(\App\Models\FinancialAdjustment::where('support_case_id',$case->id)->pluck('evidence_attachment_id'));
         foreach ($case->actions()->where('action', 'evidence_added')->where('data->category', 'payment')->get() as $action) {
             $ids = $ids->concat($action->data['attachment_ids'] ?? []);
         }

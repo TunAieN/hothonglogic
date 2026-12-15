@@ -7,16 +7,34 @@ export function read1688PageState(expectedOfferId, options = {}) {
   if (!/(^|\.)1688\.com$/.test(location.hostname) || offerId !== expectedOfferId) return { error: 'MAIN_OFFER_ID_MISMATCH', states: [] };
   // offer_details was observed in the real Chrome export (2026-12-03), not guessed.
   const roots = ['__INIT_DATA', '__INIT_DATA__', '__GLOBAL_DATA', '__GLOBAL_DATA__', '__ICE_APP_CONTEXT__', '__INITIAL_STATE__', '__NEXT_DATA__', 'offer_details'];
-  const scalarKeys = new Set(['offerId', 'offerID', 'productId', 'subject', 'offerSubject', 'offerTitle', 'productTitle', 'title', 'companyName', 'sellerName', 'shopUrl', 'sellerUrl', 'salePrice', 'offerPrice', 'beginAmount', 'minOrderQuantity', 'minimumOrderQuantity', 'unit', 'unitName', 'currency', 'priceCurrency', 'currencyCode', 'hasSku', 'hasVariants']);
+  const scalarKeys = new Set(['offerId', 'offerID', 'productId', 'subject', 'offerSubject', 'offerTitle', 'productTitle', 'title', 'companyName', 'sellerName', 'shopUrl', 'sellerUrl', 'salePrice', 'offerPrice', 'beginAmount', 'minOrderQuantity', 'minimumOrderQuantity', 'unit', 'unitName', 'currency', 'priceCurrency', 'currencyCode', 'hasSku', 'hasVariants', 'skuPriceMode', 'priceRangeMode']);
   const nestedKeys = new Set(['skuModel', 'skuBase', 'skuCore', 'skuInfoMap', 'sku2info', 'skuMap', 'skuProps', 'props', 'skus', 'skuList', 'imageList', 'images', 'priceModel', 'skuRangePrices', 'rangePrices', 'priceRanges', 'currentPrices', 'quantity_price_policy', 'serviceOptions', 'customizationOptions']);
   const productKeys = new Set([...scalarKeys, ...nestedKeys, 'pid', 'propId', 'prop', 'id', 'name', 'vid', 'valueId', 'value', 'label', 'values', 'propValues', 'valueList', 'children', 'image', 'imageUrl', 'imgUrl', 'originalImageURI', 'fullPath', 'skuId', 'sku_id', 'specId', 'specAttrs', 'propPath', 'properties', 'price', 'priceText', 'priceValue', 'quantity', 'stock', 'amountOnSale', 'canBookCount', 'inventory', 'available', 'availability', 'disabled', 'soldOut', 'minimumQuantity', 'quantityPriceTiers', 'startQuantity', 'startAmount', 'minQuantity', 'minimum_quantity', 'price_cny']);
   const mapKeys = new Set(['skuInfoMap', 'sku2info', 'skuMap']);
   nestedKeys.add('productAttributes'); productKeys.add('productAttributes');
   nestedKeys.add('detailImages'); productKeys.add('detailImages');
+  nestedKeys.add('offerPriceModel'); productKeys.add('offerPriceModel');
   scalarKeys.add('moq_scope');
   for (const key of ['moq_scope', 'verification_status', 'quantity_basis', 'mixed_sku_allowed', 'applies_to_all_skus', 'source', 'propName', 'picture', 'imageUrlOriginal', 'maximum_quantity', 'maxQuantity', 'endQuantity', 'eligibility']) productKeys.add(key);
   for (const key of ['attrName', 'attrValue', 'valueName', 'nameValue', 'skuName', 'specName', 'skuImage', 'specImage', 'skuAttributes', 'attributes', 'color', 'size', 'prop_path']) productKeys.add(key);
+  // Observed in the user's 1.0.9 skuMap/dataList, not guessed API fields.
+  const priceFields = ['priceAmount', 'price', 'discountPrice', 'currentPrice', 'priceNum', 'promotionSku', 'isPromotionSku', 'currency', 'priceCurrency', 'currencyCode', 'priceUnit'];
+  for (const key of [...priceFields, 'currentLabelProps', 'valueKey']) productKeys.add(key);
   const own = (object, key) => { try { return Object.getOwnPropertyDescriptor(object, key)?.value; } catch { return undefined; } };
+  const projectedUrl = (value) => {
+    try {
+      const url = new URL(value, location.href);
+      if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) return undefined;
+      if (/(^|\.)alicdn\.com$/.test(url.hostname) && /\/(?:imgextra|bao\/uploaded|img\/ibank)\//.test(url.pathname)) {
+        // Keep asset transformations/query parameters. Private parameters never
+        // leave MAIN; diagnostic exports continue to redact all URL queries.
+        for (const name of [...url.searchParams.keys()]) if (/token|cookie|secret|password|auth|session|credential/i.test(name)) url.searchParams.delete(name);
+        url.hash = '';
+        return url.href;
+      }
+      return url.origin + url.pathname;
+    } catch { return undefined; }
+  };
   let projected = 0;
   const project = (value, key = '', depth = 0) => {
     if (++projected > 30000 || depth > 12) return undefined;
@@ -31,7 +49,7 @@ export function read1688PageState(expectedOfferId, options = {}) {
     if (typeof value === 'string') {
       if (value.length > 1000) return undefined;
       if (/^(?:https?:)?\/\//.test(value)) {
-        try { const url = new URL(value, location.href); return url.origin + url.pathname; } catch { return undefined; }
+        return projectedUrl(value);
       }
       return value;
     }
@@ -52,6 +70,18 @@ export function read1688PageState(expectedOfferId, options = {}) {
     return Object.keys(output).length ? output : undefined;
   };
   const states = [], runtimeRoots = [], schemaSamples = [], skuSchemas = [], rejectedOfferIds = new Set();
+  const skuEvidence = [], componentRows = [], pricingEvidence = [];
+  const priceSample = (value, depth = 0) => {
+    if (value === null || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))) return value;
+    if (typeof value === 'string') return /^(?:[¥￥]?\s*\d+(?:\.\d{1,6})?(?:\s*[-~～–]\s*\d+(?:\.\d{1,6})?)?\s*(?:CNY|RMB|元|分|起)?|CNY|RMB|人民币|fen|cent|元|分|台|件|双|个|套|箱|包)$/i.test(value.trim()) ? value.trim() : undefined;
+    if (!value || typeof value !== 'object' || depth >= 2 || Array.isArray(value)) return undefined;
+    const output = {};
+    for (const key of ['amount', 'value', 'price', 'priceText', 'currency', 'unit', 'priceUnit']) {
+      const sample = priceSample(own(value, key), depth + 1);
+      if (sample !== undefined) output[key] = sample;
+    }
+    return Object.keys(output).length ? output : undefined;
+  };
   const safeField = (key) => /^[A-Za-z_$][\w$-]{0,79}$/.test(key) && !/token|cookie|secret|password|auth|session|user|account|contact|phone|email/i.test(key);
   let visited = 0;
   const seen = new WeakSet();
@@ -60,6 +90,60 @@ export function read1688PageState(expectedOfferId, options = {}) {
     seen.add(value);
     const id = own(value, 'offerId') ?? own(value, 'offerID') ?? own(value, 'productId') ?? inheritedId;
     if (id != null && String(id) !== expectedOfferId) { if (/^\d+$/.test(String(id))) rejectedOfferIds.add(String(id)); return; }
+    if (String(id) === expectedOfferId && pricingEvidence.length < 30) {
+      const context = {};
+      for (const field of ['unitName', 'unit', 'currency', 'priceCurrency', 'currencyCode', 'priceUnit', 'beginAmount', 'skuPriceMode', 'priceRangeMode']) {
+        const sample = priceSample(own(value, field));
+        if (sample !== undefined) context[field] = sample;
+      }
+      const tables = {};
+      for (const key of ['priceRanges', 'rangePrices', 'skuRangePrices', 'currentPrices']) {
+        const rows = own(value, key);
+        if (!Array.isArray(rows)) continue;
+        tables[key] = rows.slice(0, 50).map((row) => {
+          const output = {};
+          for (const field of ['startQuantity', 'startAmount', 'beginAmount', 'minQuantity', 'minimum_quantity', 'endQuantity', 'maximum_quantity', ...priceFields]) {
+            const sample = priceSample(own(row, field));
+            if (sample !== undefined) output[field] = sample;
+          }
+          return output;
+        });
+      }
+      if (Object.keys(context).length || Object.keys(tables).length) pricingEvidence.push({ source: path, context, tables });
+    }
+    const skuId = own(value, 'skuId') ?? own(value, 'sku_id');
+    if (String(id) === expectedOfferId && /^\d+$/.test(String(skuId || '')) && skuEvidence.length < 300) {
+      const projectedRow = { ...(project(value) || {}) };
+      const fields = {};
+      for (const field of priceFields) {
+        const descriptor = Object.getOwnPropertyDescriptor(value, field);
+        if (!descriptor) continue;
+        const raw = own(value, field), sample = priceSample(raw);
+        fields[field] = { type: descriptor.get ? 'accessor_skipped' : raw === null ? 'null' : typeof raw,
+          ...(sample !== undefined ? { value: sample } : {}), value_redacted: sample === undefined,
+          projected: Object.hasOwn(projectedRow, field) };
+      }
+      const labelProps = own(value, 'currentLabelProps');
+      const images = {};
+      for (const [field, src] of [['image', own(value, 'image')], ['imageUrl', own(value, 'imageUrl')], ['currentLabelProps.imageUrl', own(labelProps, 'imageUrl')]]) {
+        if (typeof src !== 'string') continue;
+        try { const url = new URL(src, location.href); if (/(^|\.)alicdn\.com$/.test(url.hostname) && /\/(?:imgextra|bao\/uploaded|img\/ibank)\//.test(url.pathname)) images[field] = projectedUrl(src); } catch {}
+      }
+      skuEvidence.push({ offer_id: expectedOfferId, sku_id: String(skuId), spec_id: typeof own(value, 'specId') === 'string' && /^[\w-]{1,100}$/.test(own(value, 'specId')) ? own(value, 'specId') : null,
+        source: path, fields, image_fields: images, stock: typeof own(value, 'canBookCount') === 'number' ? own(value, 'canBookCount') : null });
+      if (/^sku_component\./.test(path) && /\.(?:dataList|skuItems)\./.test(path) && componentRows.length < 300) {
+        // Currency is resolved in the purchase adapter from the matched offer,
+        // not guessed here or required to live directly on every SKU object.
+        projectedRow.__1688_component = true;
+        projectedRow.__1688_source = path;
+        componentRows.push(projectedRow);
+      }
+      for (const [field, evidence] of Object.entries(fields)) {
+        evidence.projected = Object.hasOwn(projectedRow, field);
+        const after = priceSample(own(projectedRow, field));
+        if (after !== undefined) evidence.after_projection = after;
+      }
+    }
     if (schemaSamples.length < 80 && (depth <= 4 || String(id) === expectedOfferId)) {
       try { schemaSamples.push({ path, field_names: Object.keys(value).filter(safeField).slice(0, 40), matched_offer: String(id) === expectedOfferId }); } catch {}
     }
@@ -70,6 +154,11 @@ export function read1688PageState(expectedOfferId, options = {}) {
         const entries = Object.keys(payload).slice(0, 3).map((entry) => own(payload, entry)).filter((entry) => entry && typeof entry === 'object');
         skuSchemas.push({ field: key, container_type: Array.isArray(payload) ? 'array' : 'object', count: Object.keys(payload).length,
           entries: entries.map((entry) => ({ field_names: Object.keys(entry).filter(safeField).slice(0, 50),
+            price_field_types: Object.fromEntries(Object.keys(entry).filter((field) => safeField(field) && /price|discount|promotion|amount|stock/i.test(field)).slice(0, 30).map((field) => {
+              const value = own(entry, field);
+              return [field, { type: value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value,
+                ...(value && typeof value === 'object' ? { field_names: Object.keys(value).filter(safeField).slice(0, 20) } : {}) }];
+            })),
             spec_attr_field_names: (Array.isArray(own(entry, 'specAttrs')) ? own(entry, 'specAttrs') : []).slice(0, 2).filter((attr) => attr && typeof attr === 'object').map((attr) => Object.keys(attr).filter(safeField).slice(0, 20)) })) });
       }
     }
@@ -87,7 +176,7 @@ export function read1688PageState(expectedOfferId, options = {}) {
     }
     let keys; try { keys = Object.keys(value).slice(0, 300); } catch { return; }
     for (const key of keys) {
-      if (/cart|order|recommend|related|user|account|token|cookie|auth|password|session|address|receiver|recipient|contact|phone|email|profile/i.test(key)) continue;
+      if (/cart|order|recommend|related|buyer|user|account|token|cookie|auth|password|session|address|receiver|recipient|contact|phone|email|profile/i.test(key)) continue;
       visit(own(value, key), id, depth + 1, safeField(key) ? `${path}.${key}` : `${path}.[entry]`);
     }
   };
@@ -108,7 +197,7 @@ export function read1688PageState(expectedOfferId, options = {}) {
           if (/^\s*</.test(content) && typeof DOMParser !== 'undefined') {
             const inert = new DOMParser().parseFromString(content, 'text/html');
             const detailImages = [...inert.querySelectorAll('img')].slice(0, 250).map((img) => img.getAttribute('data-original') || img.getAttribute('data-src') || img.getAttribute('src')).map((src) => {
-              try { const asset = new URL(src, location.href); return /(^|\.)alicdn\.com$/.test(asset.hostname) && /\/(?:imgextra|bao\/uploaded|img\/ibank)\//.test(asset.pathname) ? asset.origin + asset.pathname : null; } catch { return null; }
+              try { const asset = new URL(src, location.href); return /(^|\.)alicdn\.com$/.test(asset.hostname) && /\/(?:imgextra|bao\/uploaded|img\/ibank)\//.test(asset.pathname) ? projectedUrl(src) : null; } catch { return null; }
             }).filter(Boolean);
             if (detailImages.length) { states.push({ offerId: expectedOfferId, detailImages }); contentDecode.detail_image_count = detailImages.length; }
           }
@@ -205,5 +294,10 @@ export function read1688PageState(expectedOfferId, options = {}) {
       componentReaders.push({ source: 'observed_sku_component', visible: scope.getClientRects().length > 0, node_count: nodes.length, runtime_field_names: [...fields].slice(0, 40), matched_product_nodes: states.length - before });
     }
   }
-  return { states, component_readers: componentReaders, sku_schemas: skuSchemas, schema_samples: schemaSamples, runtime_candidate_names: runtimeCandidateNames, rejected_offer_ids: [...rejectedOfferIds].slice(0, 20), runtime_roots: runtimeRoots, visited_nodes: visited, returned_product_nodes: states.length, offer_id: offerId, ready_state: document.readyState };
+  if (componentRows.length) states.push({ offerId: expectedOfferId, skuInfoMap: componentRows });
+  return { states, sku_evidence: skuEvidence, pricing_evidence: pricingEvidence, projection_checkpoints: { source_sku_records: skuEvidence.length,
+    source_price_fields: skuEvidence.reduce((sum, row) => sum + Object.keys(row.fields).length, 0),
+    projected_price_fields: skuEvidence.reduce((sum, row) => sum + Object.values(row.fields).filter((field) => field.projected).length, 0),
+    component_rows: componentRows.length, component_image_rows: componentRows.filter((row) => row.currentLabelProps?.imageUrl).length },
+    component_readers: componentReaders, sku_schemas: skuSchemas, schema_samples: schemaSamples, runtime_candidate_names: runtimeCandidateNames, rejected_offer_ids: [...rejectedOfferIds].slice(0, 20), runtime_roots: runtimeRoots, visited_nodes: visited, returned_product_nodes: states.length, offer_id: offerId, ready_state: document.readyState };
 }

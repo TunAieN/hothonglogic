@@ -447,7 +447,7 @@ class OrderCurrencyWorkflowTest extends TestCase
 
         $retried = app(OrderResolver::class)->confirmDepositPayment(null, [
             'order_id' => $firstOrder->id,
-            'input' => ['amount_vnd' => 126000, 'transaction_code' => 'BANK-DUP-2', 'note' => 'Đã đối chiếu sao kê ngân hàng.'],
+            'input' => ['amount_vnd' => 126000, 'transaction_code' => 'BANK-DUP', 'note' => 'Đã đối chiếu sao kê ngân hàng.'],
         ]);
 
         $this->assertSame('deposited', $retried->status);
@@ -594,6 +594,21 @@ class OrderCurrencyWorkflowTest extends TestCase
         $this->assertSame(0, (int) $fresh->product_total_vnd);
         $this->assertNull($fresh->exchange_rate);
         $this->assertNull($fresh->exchange_rate_locked_at);
+    }
+
+    public function test_currency_backfill_never_prices_consignment_goods_even_with_explicit_apply(): void
+    {
+        $purchase = $this->createLegacyOrderMissingProductSnapshot('49.26', 'receiving');
+        $consignment = $this->createOrderWithItems([['price_cny' => '99.50', 'quantity' => 2]], 'receiving');
+        $consignment->forceFill(['service_order_kind' => 'consignment', 'purchase_fee_eligible' => false,
+            'total_amount' => 0, 'product_total_cny' => 0, 'product_total_vnd' => 0, 'exchange_rate' => null, 'exchange_rate_locked_at' => null])->save();
+        $before = $consignment->fresh()->getAttributes();
+        foreach ([['--product-cny-only' => true], ['--exchange-rate' => '3600']] as $mode) {
+            $this->artisan('orders:backfill-currency', $mode + ['--order-id' => [$consignment->id], '--apply' => true])->assertExitCode(0);
+            $this->assertSame($before, $consignment->fresh()->getAttributes());
+        }
+        $this->artisan('orders:backfill-currency', ['--product-cny-only' => true, '--order-id' => [$purchase->id], '--apply' => true])->assertExitCode(0);
+        $this->assertSame('49.26', (string) $purchase->fresh()->product_total_cny);
     }
 
     public function test_product_cny_only_backfill_updates_explicit_order_without_touching_voucher_or_status(): void

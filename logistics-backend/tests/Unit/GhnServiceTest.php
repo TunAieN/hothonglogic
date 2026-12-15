@@ -12,6 +12,26 @@ use Tests\TestCase;
 
 class GhnServiceTest extends TestCase
 {
+    public function test_voucher_packing_dimensions_reach_carrier_without_changing_database_weight(): void
+    {
+        config(['services.ghn.from_district_id'=>1454,'services.ghn.from_ward_code'=>'21211']);
+        $client=Mockery::mock(GhnClient::class);
+        $client->shouldReceive('wards')->with(1482)->andReturn([['WardCode'=>'1A0607','DistrictID'=>1482,'WardName'=>'QA']]);
+        $client->shouldReceive('availableServices')->with(1482,1454)->andReturn([['service_id'=>200,'service_type_id'=>2,'short_name'=>'QA']]);
+        $client->shouldReceive('calculateFee')->once()->with(Mockery::on(fn($p)=>$p['weight']===1000 && $p['length']===31 && $p['width']===20 && $p['height']===15))
+            ->andReturn(['total'=>38500,'service_fee'=>38500,'insurance_fee'=>0]);
+        $package=new VnPackage(['actual_weight'=>1,'cn_weight_snapshot'=>100,'actual_length'=>10,'actual_width'=>10,'actual_height'=>10]);
+        $service=new GhnService($client);
+        $base=['to_district_id'=>1482,'to_ward_code'=>'1A0607'];
+        $quote=$service->quote($base+['length_cm'=>30.1,'width_cm'=>20,'height_cm'=>15],collect([$package]));
+        $this->assertSame(38500.0,$quote['total']);
+        $this->assertSame(10.0,$package->actual_length);
+        foreach ([['length_cm'=>0,'width_cm'=>10,'height_cm'=>10],['length_cm'=>10],['length_cm'=>INF,'width_cm'=>10,'height_cm'=>10]] as $invalid) {
+            try {$service->quote($base+$invalid,collect([$package]));$this->fail('Invalid dimensions accepted');}
+            catch(HttpException $error){$this->assertSame(422,$error->getStatusCode());}
+        }
+    }
+
     public function test_wards_rejects_an_invalid_district_before_calling_ghn(): void
     {
         $client = Mockery::mock(GhnClient::class);

@@ -17,6 +17,9 @@ return [
 
     'driver' => 'bcrypt',
 
+    // Preserve the existing password hashes when upgrading from Laravel 10.
+    'rehash_on_login' => false,
+
     /*
     |--------------------------------------------------------------------------
     | Bcrypt Options

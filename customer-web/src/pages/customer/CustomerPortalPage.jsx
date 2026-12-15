@@ -23,7 +23,8 @@ import { changeCustomerPassword, CustomerAuthError } from "../../api/customerAut
 import { useCustomerSession } from "../../components/auth/customerSessionContext.js";
 import { RealCartAndDraftsPage, RealCreateOrderPage, RealOrderDetailPage, RealOrdersPage } from "./RealPurchasePages.jsx";
 import RealCustomerDashboard from "./RealCustomerDashboard.jsx";
-import { ConsignmentComingSoon, RealConsignmentsPage, RealTrackingPage } from "./RealCustomerLogisticsPages.jsx";
+import { RealTrackingPage } from "./RealCustomerLogisticsPages.jsx";
+import ConsignmentWorkspace from './ConsignmentWorkspace.jsx';
 import { RealCustomerPricingPage, RealOrderPaymentsPage, RealWalletPage } from "./RealCustomerFinancePages.jsx";
 import { CheckCircle2, Eye, EyeOff, IdCard, LockKeyhole, Mail, Phone, ShieldCheck, UserRound } from "lucide-react";
 import { getCustomerNotifications } from "../../api/customerPortal.js";
@@ -147,9 +148,9 @@ function AuthenticatedPortal({ pathname, account, signOut }) {
   } else if (pathname === portalRoutes.overview) {
     content = <RealCustomerDashboard account={account} routes={portalRoutes} />;
   } else if (pathname === portalRoutes.consignmentCreate) {
-    content = <ConsignmentComingSoon routes={portalRoutes} />;
+    content = <ConsignmentWorkspace routes={portalRoutes} create />;
   } else if (pathname === portalRoutes.consignments) {
-    content = <RealConsignmentsPage routes={portalRoutes} />;
+    content = <ConsignmentWorkspace routes={portalRoutes} />;
   } else if (pathname === portalRoutes.tracking) {
     content = <RealTrackingPage routes={portalRoutes} />;
   } else if (pathname === portalRoutes.wallet) {

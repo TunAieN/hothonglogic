@@ -12,6 +12,41 @@ use Tests\TestCase;
 
 class GhnClientTest extends TestCase
 {
+    public function test_carrier_authentication_failure_is_safe_and_distinct_from_configuration_failure(): void
+    {
+        app()->detectEnvironment(fn () => 'local');
+        config(['services.ghn.mode'=>'test','services.ghn.test_base_url'=>GhnClient::STAGING_URL,
+            'services.ghn.staging_credentials_confirmed'=>true]);
+        Http::fake(fn()=>Http::response(['code'=>401,'message'=>'private carrier response'],401));
+        try { app(GhnResolver::class)->provinces();$this->fail('Unauthorized GHN response accepted'); }
+        catch(UserError $error){
+            $this->assertStringContainsString('GHN từ chối xác thực',$error->getMessage());
+            $this->assertStringNotContainsString('private carrier response',$error->getMessage());
+        }
+        config(['services.ghn.token'=>'']);
+        try { app(GhnResolver::class)->provinces();$this->fail('Missing token accepted'); }
+        catch(UserError $error){$this->assertStringContainsString('Cấu hình kết nối GHN',$error->getMessage());}
+        Http::assertSentCount(1);
+    }
+
+    public function test_local_environment_allows_lookup_but_not_order_creation_on_main_database(): void
+    {
+        app()->detectEnvironment(fn () => 'local');
+        config(['services.ghn.mode'=>'test','services.ghn.test_base_url'=>GhnClient::STAGING_URL,
+            'services.ghn.staging_credentials_confirmed'=>true,'services.ghn.staging_create_order_enabled'=>true]);
+        Http::preventStrayRequests();
+        Http::fake([GhnClient::STAGING_URL.'/master-data/province*'=>Http::response(['code'=>200,'data'=>[['ProvinceID'=>201,'ProvinceName'=>'QA']]])]);
+        $this->assertCount(1, app(GhnClient::class)->provinces());
+        // Lazy connection configuration only: isolated() rejects before opening PDO.
+        config(['database.default'=>'mysql','database.connections.mysql.host'=>'127.0.0.1',
+            'database.connections.mysql.port'=>3310,'database.connections.mysql.database'=>'logistics_system']);
+        \Illuminate\Support\Facades\DB::purge('mysql');
+        $this->assertFalse(\App\Services\Shipping\GhnStagingEnvironment::isolated());
+        try {app(GhnClient::class)->createOrder([]);$this->fail('Main database authorized carrier creation');}
+        catch(HttpException $error){$this->assertSame(403,$error->getStatusCode());}
+        Http::assertSentCount(1);
+    }
+
     public function test_task_staging_cap_and_carrier_error_are_independent(): void
     {
         config([

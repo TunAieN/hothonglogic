@@ -13,6 +13,8 @@ use App\Services\Orders\OrderDepositPolicyService;
 use App\Services\Orders\OrderPricingService;
 use App\Services\Payments\PaymentVoucherService;
 use App\Support\BusinessWriteGuard;
+use App\Support\ListRelationSelection;
+use GraphQL\Type\Definition\ResolveInfo;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
@@ -28,12 +30,60 @@ class OrderResolver
         private readonly OrderDepositPolicyService $depositPolicyService,
     ) {}
 
-    public function list($_, array $args): Builder
+    public function list($_, array $args, mixed $context = null, ?ResolveInfo $info = null): Builder
     {
-        $filter = $args['filter'] ?? [];
+        return $this->filteredOrders($args['filter'] ?? [])
+            ->with(ListRelationSelection::relations($info, [
+                'items' => ['items'], 'customer' => ['customer'],
+                'creator' => ['creator'], 'accountManager' => ['accountManager'], 'approver' => ['approver'],
+                'purchaseAssignment' => ['purchaseAssignment.owner'],
+                'cn_packages' => ['cnPackages.warehouse', 'cnPackages.orderTracking'],
+                'order_trackings' => ['orderTrackings.trackingItems.orderItem', 'orderTrackings.packages'],
+                'depositVoucher' => ['depositVoucher.transactions'], 'deliveryRequest' => ['deliveryRequest.address'],
+                'depositPolicySnapshot' => ['depositPolicySnapshot'],
+            ], $this->orderRelations()))
+            ->latest('created_at')
+            ->latest('id');
+    }
 
+    public function serviceOrderKind(Order $order): string
+    {
+        return $order->service_order_kind ?? 'purchase';
+    }
+
+    public function consignmentDeclaredTotals(Order $order): array
+    {
+        if ($order->service_order_kind !== 'consignment'
+            || (\App\Services\Orders\ConsignmentPilot::archived($order) && (int) Auth::id() !== config('consignment.pilot.staff_id'))) return [];
+
+        $assigned = config('cn_warehouse.batch_warehouse_assignments', [])[Auth::id()] ?? null;
+        if ($assigned !== null && ! in_array((int) $order->consignmentDetail?->cn_warehouse_id, array_map('intval', $assigned), true)) return [];
+
+        return app(\App\Services\Orders\ConsignmentDeclarationItems::class)->totals($order);
+    }
+
+    public function statusCounts($_, array $args): array
+    {
+        $counts = $this->filteredOrders($args['filter'] ?? [])->toBase()
+            ->selectRaw('COUNT(CASE WHEN status = ? THEN 1 END) AS pending, COUNT(CASE WHEN status = ? THEN 1 END) AS purchasing',
+                ['pending', 'purchasing'])
+            ->first();
+
+        return ['pending' => (int) $counts->pending, 'purchasing' => (int) $counts->purchasing];
+    }
+
+    private function filteredOrders(array $filter): Builder
+    {
         return Order::query()
-            ->with($this->orderRelations())
+            ->when($this->filled($filter, 'service_order_kind'), function (Builder $query) use ($filter) {
+                $kind = $filter['service_order_kind'];
+                $query->where(function (Builder $scope) use ($kind) {
+                    $scope->where('service_order_kind', $kind);
+                    if ($kind === 'purchase') {
+                        $scope->orWhereNull('service_order_kind');
+                    }
+                });
+            })
             ->when($this->filled($filter, 'search'), function (Builder $query) use ($filter) {
                 $search = trim((string) $filter['search']);
 
@@ -77,9 +127,7 @@ class OrderResolver
                 'created_at',
                 '<=',
                 $filter['created_to'],
-            ))
-            ->latest('created_at')
-            ->latest('id');
+            ));
     }
 
     public function create($_, array $args)
@@ -108,10 +156,16 @@ class OrderResolver
                 $orderAttributes['creation_source'] = Order::SOURCE_ADMIN_PORTAL;
             }
             $order = Order::create($orderAttributes);
+            app(\App\Services\Fees\PurchaseFeeService::class)->enrollPurchase($order);
 
             foreach ($input['items'] as $item) {
                 $createdItem = $order->items()->create($this->normalizeOrderItemPayload($item));
                 $this->pricingService->recalculateOrderItemAmounts($createdItem);
+            }
+            if (! empty($args['services_at_creation'])) {
+                app(\App\Services\Fees\ValueAddedService::class)->enroll(
+                    $order, ['services' => $args['services_at_creation']], null, (int) Auth::id(),
+                );
             }
 
             $freshOrder = $this->pricingService->recalculateOrderTotals($order->fresh('items'));
@@ -133,6 +187,14 @@ class OrderResolver
             \App\Models\Customer::lockForUpdate()->findOrFail($customerId);
             $order = Order::query()->lockForUpdate()->findOrFail($args['id']);
             $input = $args['input'];
+            $recordEdit = isset($input['expected_revision']);
+            if (isset($input['expected_revision'])) {
+                app(\App\Services\Auth\PermissionService::class)->authorize(Auth::user(), 'orders.update');
+                abort_unless(hash_equals($this->editRevision($order, true), $input['expected_revision']), 409, 'Đơn hàng đã thay đổi. Hãy tải lại trước khi lưu.');
+                unset($input['expected_revision']);
+            }
+            $editBefore = $recordEdit ? $order->only(['customer_id', 'account_manager_id', 'note', 'status']) : [];
+            $itemsBefore = $recordEdit ? $order->items()->lockForUpdate()->get()->toArray() : [];
             abort_unless((int)$order->customer_id===(int)$customerId,409,'Khách hàng của đơn đã thay đổi.');
             abort_if($order->status === 'cancelled' && (($input['status'] ?? $order->status) !== 'cancelled' || isset($input['items'])), 422, 'Đơn đã hủy; không thể khởi động lại xử lý mua.');
 
@@ -169,6 +231,9 @@ class OrderResolver
 
             if (array_key_exists('items', $input) && is_array($input['items'])) {
                 $nextItems = $input['items'];
+            }
+            if ($nextItems !== null && collect($nextItems)->contains(fn ($row) => isset($row['id']) || array_key_exists('editor_json', $row))) {
+                abort_unless(!empty($args['input']['expected_revision']), 422, 'Cần tải phiên bản đơn hàng trước khi sửa sản phẩm.');
             }
 
             if ($nextItems !== null && $order->exchange_rate_locked_at) {
@@ -223,12 +288,7 @@ class OrderResolver
             }
 
             if ($nextItems !== null) {
-                $order->items()->delete();
-
-                foreach ($nextItems as $item) {
-                    $createdItem = $order->items()->create($this->normalizeOrderItemPayload($item));
-                    $this->pricingService->recalculateOrderItemAmounts($createdItem, $order->exchange_rate);
-                }
+                $this->syncEditableItems($order, $nextItems);
             }
 
             $freshOrder = $order->fresh('items');
@@ -248,6 +308,12 @@ class OrderResolver
                 AuditLog::create(['user_id' => Auth::id(), 'action' => 'order_deposit_setup', 'entity_type' => 'Order', 'entity_id' => $order->id,
                     'before_data' => $depositBefore, 'after_data' => [...$freshOrder->only(['order_code', 'status', 'approved_by', 'approved_at']),
                         'confirmation_key' => $input['confirmation_key'] ?? 'legacy-confirm:'.$order->id.':'.Auth::id(), 'request_hash' => $confirmationHash], 'created_at' => now()]);
+            }
+            if (! $settingDeposit && $recordEdit) {
+                AuditLog::create(['user_id' => Auth::id(), 'action' => 'order_updated', 'entity_type' => 'Order', 'entity_id' => $order->id,
+                    'before_data' => [...$editBefore, 'items' => $itemsBefore],
+                    'after_data' => [...$freshOrder->only(['customer_id', 'account_manager_id', 'note', 'status']), 'items' => $freshOrder->items()->get()->toArray()],
+                    'ip' => request()?->ip(), 'created_at' => now()]);
             }
             return $freshOrder->fresh()->load($this->orderRelations());
         });
@@ -514,8 +580,160 @@ class OrderResolver
         return $this->isStatusOnlyTransitionAllowed($order, ['status' => $input['status']]);
     }
 
-    private function normalizeOrderItemPayload(array $item): array
+    private function editRevision(Order $order, bool $lock = false): string
     {
+        $items = $order->items()->orderBy('id');
+        $trackings = $order->orderTrackings()->orderBy('id');
+        if ($lock) { $items->lockForUpdate(); $trackings->lockForUpdate(); }
+        return hash('sha256', json_encode([$order->getAttributes(), $items->get()->map->getAttributes()->all(), $trackings->get()->map->getAttributes()->all()]));
+    }
+
+    private function itemLinked(OrderItem $item, bool $lock = false): bool
+    {
+        foreach (['trackingItems', 'packageItems', 'taobaoPurchaseItems'] as $relation) {
+            $query = $item->$relation();
+            if ($lock) $query->lockForUpdate();
+            if ($query->first(['id'])) return true;
+        }
+        return false;
+    }
+
+    private function itemsFinanciallyLocked(Order $order): bool
+    {
+        return (bool) $order->exchange_rate_locked_at
+            || ($order->purchase_fee_eligible && \App\Models\OrderServiceCharge::where('order_id', $order->id)->exists())
+            || $order->paymentVouchers()->exists();
+    }
+
+    /** Read-only presentation of the existing update gates; no status transitions or snapshots. */
+    public function editContext(Order $order, array $args): string
+    {
+        $permission = app(\App\Services\Auth\PermissionService::class);
+        $canUpdate = $permission->allows(Auth::user(), 'orders.update');
+        if (isset($args['items'])) abort_unless($canUpdate && $this->isOrderEditable($order) && !$this->itemsFinanciallyLocked($order), 409, 'Đơn không còn cho phép sửa sản phẩm. Hãy tải lại dữ liệu.');
+        $items = $order->items()->get();
+        $draft = isset($args['items']) ? collect($args['items'])->map(fn ($row) => new OrderItem($this->normalizeOrderItemPayload($row))) : $items;
+        $total = '0.00'; $vnd = 0;
+        $rate = $order->exchange_rate_locked_at ? $order->exchange_rate : $this->pricingService->getActiveExchangeRate()?->rate;
+        foreach ($draft as $item) {
+            abort_unless($item->quantity > 0 && is_finite((float)$item->price_cny) && $item->price_cny >= 0, 422, 'Giá hoặc số lượng không hợp lệ.');
+            $line = $this->pricingService->multiplyCnyByQuantity((string)$item->price_cny, $item->quantity);
+            $total = $this->pricingService->addCny($total, $line);
+            if ($rate) $vnd += $this->pricingService->convertCnyToVnd($line, (string)$rate);
+        }
+        $fee = app(\App\Services\Fees\PurchaseFeeService::class);
+        $quote = isset($args['items']) && !$this->itemsFinanciallyLocked($order) && $order->purchase_fee_eligible
+            ? $fee->quote($rate && $draft->every(fn ($item) => $item->price_cny > 0) ? $vnd : null, true) : $fee->forOrder($order);
+        $history = $permission->allows(Auth::user(), 'audit_logs.read')
+            ? AuditLog::with('user')->where('entity_type', 'Order')->where('entity_id', $order->id)->latest('id')->limit(20)->get()->map(fn ($log) => ['id'=>$log->id, 'action'=>$log->action, 'name'=>$log->user?->name, 'at'=>$log->created_at?->toISOString()])->all() : [];
+        return json_encode(['revision'=>$this->editRevision($order), 'core'=>$canUpdate && $this->isOrderEditable($order),
+            'products'=>$canUpdate && $this->isOrderEditable($order) && !$this->itemsFinanciallyLocked($order),
+            'tracking'=>$canUpdate && $this->canManageOrderTrackings($order, ['packages'=>[]]),
+            'receiver_locked'=>(bool)$order->deliveryRequest()->exists(), 'shipping'=>app(\App\Services\Orders\CrossBorderShipping::class)->present($order), 'rate'=>$rate, 'rate_locked'=>(bool)$order->exchange_rate_locked_at,
+            'total_cny'=>$total, 'total_vnd'=>$rate ? $vnd : null, 'fee'=>$quote, 'history'=>$history,
+            'items'=>$items->map(fn ($item) => ['id'=>(string)$item->id, 'linked'=>$this->itemLinked($item),
+                'editor'=>\App\Services\Orders\ShopSourceSnapshot::authenticated($item->getRawOriginal('note'))['order_edit'] ?? null])->all()], JSON_THROW_ON_ERROR);
+    }
+
+    private function syncEditableItems(Order $order, array $rows): void
+    {
+        abort_if($this->itemsFinanciallyLocked($order), 409, 'Đơn đã có chứng từ hoặc khóa tài chính; không thể sửa sản phẩm.');
+        abort_if(count($rows) === 0 || count($rows) > 500, 422, 'Đơn phải có từ 1 đến 500 sản phẩm.');
+        $existing = $order->items()->lockForUpdate()->get()->keyBy('id'); $seen = [];
+        foreach ($rows as $row) {
+            $id = isset($row['id']) ? (string)$row['id'] : null;
+            abort_if($id !== null && (!isset($existing[$id]) || isset($seen[$id])), 422, 'Sản phẩm không thuộc đơn hoặc bị trùng ID.');
+            abort_unless(trim($row['product_name'] ?? '') !== '' && is_int($row['quantity']) && $row['quantity'] > 0
+                && $row['quantity'] <= 1000000 && is_finite((float)$row['price_cny']) && $row['price_cny'] > 0 && $row['price_cny'] < 1000000000, 422, 'Tên, giá xác nhận hoặc số lượng sản phẩm không hợp lệ.');
+            foreach (['product_link','product_image'] as $urlKey) if (!empty($row[$urlKey])) {
+                abort_unless(filter_var($row[$urlKey], FILTER_VALIDATE_URL) && in_array(strtolower(parse_url($row[$urlKey], PHP_URL_SCHEME)), ['http','https'], true), 422, 'URL sản phẩm hoặc ảnh không hợp lệ.');
+            }
+            $payload = $this->normalizeOrderItemPayload($row, $id !== null ? $existing[$id] : null);
+            $this->validateSourceSelection($row, $rows);
+            $item = $id !== null ? $existing[$id] : $order->items()->make();
+            $item->fill($payload);
+            abort_if($id !== null && $item->isDirty() && $this->itemLinked($existing[$id], true), 409, 'Sản phẩm đã liên kết mua hàng, mã vận đơn hoặc kiện hàng; không thể chỉnh sửa.');
+            $item->save();
+            $this->pricingService->recalculateOrderItemAmounts($item, $order->exchange_rate);
+            if ($id !== null) $seen[$id] = true;
+        }
+        foreach ($existing as $id => $item) if (!isset($seen[$id])) {
+            abort_if($this->itemLinked($item, true), 409, 'Sản phẩm đã có liên kết nghiệp vụ; không thể xóa.');
+            $item->delete();
+        }
+    }
+
+    public function validateSourceSelection(array $row, array $rows): void
+    {
+        if (!isset($row['editor_json'])) return;
+        $editor = json_decode($row['editor_json'], true);
+        abort_unless(is_array($editor), 422, 'Dữ liệu nguồn sản phẩm không hợp lệ.');
+        $source = $editor['source'] ?? null;
+        if (!$source) return;
+        abort_unless(is_array($source), 422, 'Dữ liệu nguồn sản phẩm không hợp lệ.');
+        $sku = collect($source['skus'] ?? [])->first(fn ($candidate) => !empty($candidate['sku_id']) && ($candidate['sku_id'] === ($editor['sku_id'] ?? null)));
+        if ($source['has_variants'] ?? false) {
+            abort_unless(($source['sku_extraction_complete'] ?? false) && $sku, 422, 'Cần chọn SKU hợp lệ từ dữ liệu nguồn đầy đủ.');
+        }
+        if ($sku) {
+            parse_str((string)parse_url($row['product_link'] ?? '', PHP_URL_QUERY), $query);
+            $urlSku = $query['skuId'] ?? $query['sku_id'] ?? null;
+            if ($urlSku !== null) abort_unless($urlSku === $sku['sku_id'], 422, 'SKU trên link không khớp phân loại đã chọn.');
+            abort_if(($sku['availability'] ?? null) === false || (isset($sku['stock']) && $row['quantity'] > $sku['stock']), 422, 'Số lượng vượt tồn kho SKU nguồn.');
+            abort_if($row['quantity'] < ($sku['minimum_quantity'] ?? 1), 422, 'Số lượng chưa đạt mức đặt tối thiểu của SKU.');
+            abort_unless(($editor['attributes'] ?? []) === ($sku['attributes'] ?? []), 422, 'Thuộc tính không khớp SKU đã chọn.');
+        }
+        $quantity = $row['quantity'];
+        if (($source['moq_scope'] ?? null) === 'offer') {
+            $quantity = collect($rows)->filter(fn ($other) => \App\Services\Orders\ShopSourceSnapshot::sameProduct($row['product_link'] ?? null, $other['product_link'] ?? null))->sum('quantity');
+        }
+        abort_if($quantity < ($source['minimum_quantity'] ?? 1), 422, 'Số lượng chưa đạt mức đặt tối thiểu của sản phẩm nguồn.');
+    }
+
+    private function normalizeOrderItemPayload(array $item, ?OrderItem $existing = null): array
+    {
+        unset($item['id']);
+        if (array_key_exists('editor_json', $item)) {
+            $editor = json_decode($item['editor_json'] ?? '', true);
+            abort_unless(is_array($editor) && strlen($item['editor_json'] ?? '') <= 1000000, 422, 'Dữ liệu nguồn sản phẩm không hợp lệ hoặc vượt giới hạn.');
+            \Illuminate\Support\Facades\Validator::make($editor, [
+                'sku_id'=>'nullable|string|max:200', 'attributes'=>'sometimes|array|max:100',
+                'attributes.*'=>'array', 'attributes.*.name'=>'required|string|max:500', 'attributes.*.value'=>'required|string|max:1000',
+                'reference_price'=>'nullable|numeric|min:0', 'price_confirmed'=>'sometimes|boolean',
+                'images'=>'sometimes|array|max:100', 'images.*'=>'url:http,https',
+                'source'=>'sometimes|array', 'source.shop_source'=>'nullable|array', 'source.normalized_url'=>'nullable|url:http,https', 'source.source_url'=>'nullable|url:http,https',
+                'source.has_variants'=>'sometimes|boolean', 'source.sku_extraction_complete'=>'sometimes|boolean',
+                'source.minimum_quantity'=>'nullable|integer|min:1', 'source.skus'=>'sometimes|array|max:5000',
+                'source.skus.*'=>'array', 'source.skus.*.sku_id'=>'nullable|string|max:200',
+                'source.skus.*.stock'=>'nullable|integer|min:0', 'source.skus.*.availability'=>'nullable|boolean',
+                'source.skus.*.minimum_quantity'=>'nullable|integer|min:1', 'source.skus.*.attributes'=>'sometimes|array|max:100',
+            ])->validate();
+            // Keep the SKU contract needed to reopen the editor, not extraction
+            // diagnostics/detail-page HTML in the existing TEXT note column.
+            if (isset($editor['source'])) {
+                $editor['source'] = \Illuminate\Support\Arr::only($editor['source'], ['platform','product_id','normalized_url','source_url','title','main_image','price_cny','has_variants','sku_extraction_complete','skus','minimum_quantity','quantity_price_policy','quantity_price_tiers','moq_scope','shop_source','extracted_at']);
+                $editor['source']['skus'] = array_map(fn ($sku) => \Illuminate\Support\Arr::only($sku, ['sku_id','label','attributes','price_cny','image','stock','availability','minimum_quantity','quantity_price_tiers']), $editor['source']['skus'] ?? []);
+            }
+            unset($editor['price_confirmed_by'], $editor['price_confirmed_at']);
+            if (($editor['price_confirmed'] ?? false) === true) {
+                $editor['price_confirmed_by'] = Auth::id();
+                $editor['price_confirmed_at'] = now()->toISOString();
+            }
+            unset($item['editor_json']);
+            $sourceUrl = $editor['source']['normalized_url'] ?? $editor['source']['source_url'] ?? null;
+            if ($sourceUrl) abort_unless(\App\Services\Orders\ShopSourceSnapshot::sameProduct($sourceUrl, $item['product_link'] ?? null), 422, 'Dữ liệu nguồn không khớp sản phẩm hiện tại.');
+            $sameProduct = $existing && (\App\Services\Orders\ShopSourceSnapshot::sameProduct($existing->product_link, $item['product_link'] ?? null) || $existing->product_link === ($item['product_link'] ?? null));
+            $preserved = $sameProduct && empty($editor['source']) ? \App\Services\Orders\ShopSourceSnapshot::authenticated($existing->getRawOriginal('note')) : null;
+            // The legacy seller field may contain a display name or a URL.
+            // Only an explicitly supplied HTTP(S) URL is a URL identity claim;
+            // keep it intact so the existing snapshot mismatch guard still runs.
+            $sellerValue = trim((string) ($item['seller'] ?? ''));
+            $sellerUrl = preg_match('~^https?:~i', $sellerValue) ? $sellerValue : null;
+            $source = $preserved ?? \App\Services\Orders\ShopSourceSnapshot::fromInput(['product_url' => $item['product_link'] ?? '', 'shop_source' => $editor['source']['shop_source'] ?? [], 'seller_url'=>$sellerUrl, 'seller' => $item['seller'] ?? null, 'shop_name'=>$item['shop_name'] ?? null]);
+            $source['order_edit'] = $editor;
+            $item['note'] = \App\Services\Orders\ShopSourceSnapshot::append($item['note'] ?? null, $source);
+            abort_if(strlen($item['note']) > 60000, 422, 'Dữ liệu SKU và ảnh vượt dung lượng lưu của dòng sản phẩm. Bản nháp chưa được lưu.');
+        }
         $seller = $this->normalizeOptionalString($item['seller'] ?? null);
         $shopId = $this->normalizeOptionalString($item['shop_id'] ?? null);
         $shopName = $this->normalizeOptionalString($item['shop_name'] ?? null);
@@ -559,8 +777,67 @@ class OrderResolver
         return 'unknown-seller';
     }
 
-    private function syncOrderTrackings(Order $order, array $trackingsInput): void
+    /** Shared gates for the central workspace and the existing order workflow. */
+    public function trackingCapabilities(OrderTracking $tracking): array
     {
+        if ($tracking->order?->service_order_kind === 'consignment') {
+            $reason = 'Điều chỉnh vận đơn tại luồng nghiệp vụ ký gửi.';
+            return ['can_edit' => false, 'can_delete' => false, 'edit_reason' => $reason, 'delete_reason' => $reason];
+        }
+        $permissions = app(\App\Services\Auth\PermissionService::class);
+        $reason = ! $permissions->allows(Auth::user(), 'orders.update') ? 'Bạn chưa có quyền sửa đơn hàng.'
+            : (! $this->canUpdateOrder($tracking->order, ['packages' => []]) ? 'Trạng thái đơn hàng không cho phép quản lý vận đơn.' : null);
+        $hasPackages = $tracking->relationLoaded('packages') ? $tracking->packages->isNotEmpty() : $tracking->packages()->exists();
+        if (! $reason && $hasPackages) $reason = 'Vận đơn đã liên kết kiện hàng. Xử lý tại Kho Trung Quốc.';
+        $deleteReason = $reason;
+        $hasPurchases = $tracking->relationLoaded('taobaoPurchaseOrders') ? $tracking->taobaoPurchaseOrders->isNotEmpty() : $tracking->taobaoPurchaseOrders()->exists();
+        if (! $deleteReason && $hasPurchases) $deleteReason = 'Vận đơn đã liên kết đơn mua; luồng hiện tại không cho phép xóa.';
+        return ['can_edit' => $reason === null, 'can_delete' => $deleteReason === null, 'edit_reason' => $reason, 'delete_reason' => $deleteReason];
+    }
+
+    public function trackingRevision(OrderTracking $tracking): string
+    {
+        return hash('sha256', json_encode([$tracking->getAttributes(),
+            $tracking->trackingItems()->orderBy('id')->get()->map->getAttributes()->all(),
+            $tracking->taobaoPurchaseOrders()->orderBy('taobao_purchase_orders.id')->pluck('taobao_purchase_orders.id')->all(),
+            $tracking->packages()->orderBy('id')->get(['id', 'received_at', 'updated_at'])->toArray()]));
+    }
+
+    /** Narrow adapter: never updates order status, pricing or unrelated tracking rows. */
+    public function manageTracking($_, array $args): bool
+    {
+        BusinessWriteGuard::assertEnabled(__METHOD__);
+        $permissions = app(\App\Services\Auth\PermissionService::class);
+        $permissions->authorize(Auth::user(), 'orders.read');
+        $permissions->authorize(Auth::user(), 'orders.update');
+        return DB::transaction(function () use ($args) {
+            $anchor = OrderTracking::findOrFail($args['id']);
+            $order = Order::lockForUpdate()->findOrFail($anchor->order_id);
+            $rows = $order->orderTrackings()->lockForUpdate()->orderBy('id')->get();
+            $tracking = $rows->firstWhere('id', $anchor->id);
+            abort_unless($tracking && hash_equals($this->trackingRevision($tracking), $args['revision']), 409, 'Vận đơn đã thay đổi. Hãy tải lại trước khi lưu.');
+            // Warehouse writers lock the same tracking row before linking/receiving.
+            $capability = $this->trackingCapabilities($tracking);
+            $deleting = $args['delete'] ?? false;
+            abort_unless($capability[$deleting ? 'can_delete' : 'can_edit'], 422, $capability[$deleting ? 'delete_reason' : 'edit_reason']);
+            $input = $args['input'] ?? [];
+            if (! $deleting) {
+                validator($input, ['tracking_number' => ['required', 'string', 'max:100', 'regex:/^[A-Za-z0-9_-]+$/D'], 'carrier' => ['nullable', 'string', 'max:100'], 'note' => ['nullable', 'string', 'max:1000']])->validate();
+            }
+            $before = $tracking->toArray();
+            $payloads = $rows->filter(fn ($row) => ! $deleting || $row->id !== $tracking->id)->map(function ($row) use ($tracking, $input) {
+                $payload = $row->only(['id', 'tracking_number', 'carrier', 'dispatched_at', 'note']);
+                return $row->id === $tracking->id ? array_replace($payload, $input) : $payload;
+            })->values()->all();
+            $this->syncOrderTrackings($order, $payloads, (string) $tracking->id);
+            AuditLog::create(['user_id' => Auth::id(), 'action' => $deleting ? 'order_tracking_deleted' : 'order_tracking_updated', 'entity_type' => OrderTracking::class, 'entity_id' => (string) $tracking->id, 'before_data' => $before, 'after_data' => $deleting ? ['order_id' => $order->id] : $tracking->fresh()->toArray(), 'ip' => request()?->ip(), 'user_agent' => request()?->userAgent(), 'created_at' => now()]);
+            return true;
+        }, 3);
+    }
+
+    private function syncOrderTrackings(Order $order, array $trackingsInput, ?string $onlyTrackingId = null): void
+    {
+        abort_if($order->service_order_kind === 'consignment', 422, 'Điều chỉnh vận đơn tại luồng nghiệp vụ ký gửi.');
         $orderItems = $order->items()->get()->keyBy(fn (OrderItem $item) => (string) $item->id);
         $existingTrackingsCollection = $order->orderTrackings()
             ->with(['trackingItems', 'packages' => fn ($packages) => $packages->lockForUpdate()])
@@ -593,6 +870,10 @@ class OrderResolver
         $keepTrackingIds = [];
 
         foreach ($trackingPayloads as $payload) {
+            if ($onlyTrackingId !== null && $payload['id'] !== $onlyTrackingId) {
+                $keepTrackingIds[] = $payload['id'];
+                continue;
+            }
             if ($payload['taobao_purchase_order_ids'] !== null) {
                 app(\App\Services\Orders\DomesticTrackingPurchase::class)->single($payload['taobao_purchase_order_ids']);
             }

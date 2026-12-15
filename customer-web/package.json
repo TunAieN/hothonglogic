@@ -4,7 +4,9 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "node ../ops/runtime-cli.mjs dev customer",
+    "dev:stop": "node ../ops/runtime-cli.mjs dev:stop customer",
+    "serve": "node ../ops/runtime-cli.mjs serve customer",
     "build": "vite build",
     "lint": "eslint .",
     "test": "vitest run",

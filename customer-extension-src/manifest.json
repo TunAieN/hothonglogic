@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "VietTrung Order - Trợ lý sản phẩm",
-  "version": "1.0.7",
+  "version": "1.0.11",
   "description": "Tự động đọc sản phẩm Taobao, Tmall và 1688 khi khách dán link trên VietTrung Order.",
   "background": {
     "service_worker": "background/background.js",

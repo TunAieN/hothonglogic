@@ -216,6 +216,7 @@ export const ShippingTaskDetailPage = () => {
       </Card>
       <Card title={<><WalletOutlined />Thông tin tài chính</>} className="shipping-panel shipping-task-payment-card">
         <FinancialLine label="Tiền hàng" value={formatDetailVnd(financials?.product_total)} />
+        <FinancialLine label="Phí mua hộ" value={formatDetailVnd(financials?.purchase_fee_total)} />
         <FinancialLine label="Cước TQ → VN" value={formatDetailVnd(financials?.weight_shipping_total)} />
         <FinancialLine label="Cước nội địa trên phiếu" value={formatDetailVnd(financials?.domestic_shipping_total)} />
         <FinancialLine label="Phụ phí" value={formatDetailVnd(financials?.surcharge_total)} />

@@ -1,0 +1,39 @@
+type OperationsLookupField { label: String!, value: String! }
+type OperationsLookupLink { kind: String!, code: String!, route: String! }
+type OperationsLookupItem {
+  key: String!
+  kind: String!
+  code: String!
+  title: String!
+  status: String
+  match: String!
+  route: String
+  fields: [OperationsLookupField!]!
+  links: [OperationsLookupLink!]!
+  links_truncated: Boolean!
+  relation_state: String!
+}
+type OperationsLookupGroup {
+  key: String!
+  category: String!
+  title: String!
+  status: String!
+  total: Int
+  page: Int!
+  has_more: Boolean!
+  reference: String
+  items: [OperationsLookupItem!]!
+}
+type OperationsLookupResult {
+  groups: [OperationsLookupGroup!]!
+  searched: Boolean!
+}
+extend type Query {
+  operationsLookupEvent(id: ID! @eq @rules(apply: ["integer", "min:1"])): SepayWebhookEvent
+    @guard(with: ["api"])
+    @permission(requires: "payments.read")
+    @find(model: "App\\Models\\SepayWebhookEvent")
+  operationsLookup(term: String = "", group: String = "all", page: Int = 1, first: Int = 5): OperationsLookupResult!
+    @guard(with: ["api"])
+    @field(resolver: "App\\GraphQL\\Resolvers\\OperationsLookupResolver@search")
+}

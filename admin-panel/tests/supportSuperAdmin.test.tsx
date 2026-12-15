@@ -1,7 +1,8 @@
+import { render } from "./renderWithQuery";
 import React from 'react';
 import '../../customer-web/node_modules/@testing-library/jest-dom/vitest.js';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { AssignedWorkInbox } from '../src/pages/support-center/AssignedWorkInbox';
 import { SupportQaControl, SupportQaSimulation } from '../src/pages/support-center/SupportQaControl';
 import { getQaContext, setQaContext, supportQaHeaders } from '../src/pages/support-center/qaContextState';
@@ -89,7 +90,7 @@ it('switches QA context inside a work dialog without replacing the actor or losi
 it('does not show QA controls from client storage when the backend disables them', async () => {
   localStorage.setItem('is_super_admin', 'true'); localStorage.setItem('qa_enabled', 'true');
   render(<SupportQaControl />);
-  await waitFor(() => expect(request).toHaveBeenCalledWith('/work-context'));
+  await waitFor(() => expect(request).toHaveBeenCalledWith('/work-context', undefined, { signal: expect.any(AbortSignal) }));
   expect(screen.queryByLabelText('Kiểm thử với vai trò')).toBeNull();
   localStorage.removeItem('is_super_admin'); localStorage.removeItem('qa_enabled');
 });

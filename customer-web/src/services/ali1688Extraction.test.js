@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { cwd } from 'node:process';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { mapExtensionProduct, sameProduct, supplementProduct, extractionDiagnosticMessage } from './customerExtension.js';
-import { priceForQuantity } from './skuSelection.js';
+import { priceForQuantity, skuMatchesSelection } from './skuSelection.js';
 import { read1688PageState } from '../../../customer-extension-src/background/ali1688-main.js';
 
 // Synthetic schema fixtures only. These are not captures of the reported offer.
@@ -21,6 +21,66 @@ beforeEach(() => {
   }
 });
 afterEach(() => vi.useRealTimers());
+
+it('keeps the observed 起 starting price separate from a fixed product/SKU unit price', () => {
+  // Reconstruct the actual diagnostic element tree, including the price-after
+  // sibling outside price-info (not an invented placement of 起).
+  const evidence = JSON.parse(readFileSync(resolve(cwd(), '../scripts/fixtures/1688-price-image-evidence-20261212.json'), 'utf8'));
+  const snapshot = evidence.records.find((record) => record.request_id === '4785ddaec76c470f989bd615200ec09d').price_region;
+  const build = (row) => {
+    const element = document.createElement(row.tag); element.className = (row.classes || []).join(' ');
+    element.getClientRects = () => row.visible ? [{}] : [];
+    if (row.children?.length) row.children.forEach((child) => element.append(build(child)));
+    else element.textContent = row.rendered_text_shape || '';
+    return element;
+  };
+  const module = document.createElement('div'); module.className = 'module-od-main-price'; module.append(build(snapshot)); document.body.append(module);
+  const rendered = context.VietTrung1688RenderedPrice.read(context.VietTrungSkuExtractor.openProductDocument(document));
+  expect(rendered.price_cny).toBeNull();
+  expect(rendered.min_price_cny).toBe(101);
+  expect(rendered.starting_from).toBe(true);
+});
+
+it('keeps separator-containing options filterable through extraction, normalization and bridge', () => {
+  // Synthetic schema regression; it does not assert real prices for the reported offer.
+  const labels = ['Network|Model【Black】', 'Network|Model【Red】'];
+  const states = [state({ skuProps: [{ prop: 'Color', value: labels.map((name) => ({ name })) }] }),
+    state({ skuInfoMap: labels.map((name, index) => ({ skuId: String(1111111 + index), specAttrs: name, stock: index ? 0 : 4 })) })];
+  const raw = context.VietTrungSkuExtractor.extract1688(document, url, states);
+  const normalized = context.VietTrungProductContract.normalizeProduct(raw);
+  const mapped = mapExtensionProduct(normalized);
+  const group = mapped.attribute_groups[0];
+  for (const value of group.values) {
+    expect(mapped.skus.filter((sku) => skuMatchesSelection(sku, { [group.group_id]: value.value_id }))).toHaveLength(1);
+  }
+  expect(mapped.skus.map((sku) => sku.price_cny)).toEqual([null, null]);
+  expect(mapped.skus.map((sku) => sku.stock)).toEqual([4, 0]);
+  expect(mapped.diagnostics.data_checkpoints.extracted.priced_skus).toBe(0);
+  expect(mapped.diagnostics.data_checkpoints.normalized.sku_count).toBe(2);
+  expect(mapped.diagnostics.data_checkpoints.bridge.sku_count).toBe(2);
+});
+
+it('preserves product asset queries from MAIN to gallery/detail/SKU data and the bridge', () => {
+  const src = 'https://cbu01.alicdn.com/img/ibank/main.jpg?quality=90&format=webp';
+  const result = vm.runInContext(`(${read1688PageState.toString()})('123')`, vm.createContext({
+    window: { __INIT_DATA: state({ imageList: [src], detailImages: [src], skuProps: [{ prop: 'Color', value: [{ name: 'Black', imageUrl: src }] }], skuInfoMap: [{ skuId: '1111111', specAttrs: 'Black', stock: 4 }] }) },
+    document, location: new URL(url), URL,
+  }));
+  const raw = context.VietTrungSkuExtractor.extract1688(document, url, result.states);
+  const mapped = mapExtensionProduct(context.VietTrungProductContract.normalizeProduct(raw));
+  expect(mapped.images).toEqual([src]);
+  expect(mapped.detail_images).toEqual([src]);
+  expect(mapped.skus[0].image).toBe(src);
+});
+
+it('does not let an empty image list hide later matched gallery and description evidence', () => {
+  const gallery = 'https://cbu01.alicdn.com/img/ibank/gallery.jpg';
+  const details = 'https://cbu01.alicdn.com/img/ibank/details.jpg';
+  const result = context.VietTrungSkuExtractor.extract1688(document, url, [state({ imageList: [], detailImages: [] }),
+    state({ imageList: [gallery], detailImages: [details] })]);
+  expect(result.gallery_images).toEqual([gallery]);
+  expect(result.detail_images).toEqual([details]);
+});
 
 it('keeps lazy product gallery, shadow detail images and SKU photos in separate collections', () => {
   document.body.innerHTML = '<div class="detail-gallery"><img src="https://example.test/placeholder.svg" data-src="https://cbu01.alicdn.com/img/ibank/gallery.jpg_80x80.jpg_.webp"></div><v-detail-8 class="html-description"></v-detail-8><div class="module-od-sku-selection"><img src="https://cbu01.alicdn.com/img/ibank/variant.jpg_sum.jpg"></div>';
@@ -255,21 +315,23 @@ it('does not rebind another offer or SKU model to the verified iframe offer', ()
   expect(result.selected_sku_id).toBeNull();
 });
 
-it('retries incomplete data until late price/SKU arrives and remains bounded', async () => {
+it('separates a stable DOM snapshot from normalized completeness and keeps absent data bounded', async () => {
   vi.useFakeTimers();
   context.setInterval = setInterval; context.clearInterval = clearInterval; context.Date = Date;
   put(state());
   let finished = false;
   const pending = context.HothonglogicProductScraper.extractProductInfoAsync().then((result) => { finished = true; return result; });
-  await vi.advanceTimersByTimeAsync(4000);
-  expect(finished).toBe(false);
-  put(state({ salePrice: 19, hasSku: false }));
   await vi.advanceTimersByTimeAsync(2500);
-  expect((await pending).price_cny).toBe(19);
-  put(state());
+  expect(finished).toBe(true);
+  expect((await pending).diagnostics.wait).toMatchObject({ settled: true, scope: 'dom_observation', normalized_complete: false });
+  put(state({ salePrice: 19, hasSku: false }));
+  const fresh = context.HothonglogicProductScraper.extractProductInfoAsync();
+  await vi.advanceTimersByTimeAsync(2500);
+  expect((await fresh).price_cny).toBe(19);
+  document.body.innerHTML = '';
   const incomplete = context.HothonglogicProductScraper.extractProductInfoAsync();
   await vi.advanceTimersByTimeAsync(16000);
-  expect((await incomplete).extraction_status).toBe('partial');
+  expect((await incomplete).diagnostics.wait).toMatchObject({ settled: false, reason: 'data_wait_timeout_not_proof_of_absence' });
 });
 
 it('supplements gaps without weakening verified data or mixing offers', () => {

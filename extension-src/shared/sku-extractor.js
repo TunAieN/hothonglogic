@@ -74,8 +74,16 @@
       return group && option ? { group_id: group.group_id, value_id: option.value_id, name: group.name, value: option.label } : null;
     }).filter(Boolean);
   }
-  const priceFrom = (info) => [info?.price_cny, info?.priceText, info?.priceValue, info?.promotionPrice, info?.discountPrice, info?.price?.priceText, info?.price?.price, typeof info?.price === "object" ? null : info?.price]
-    .map(number).find((value) => value !== null) ?? null;
+  // Taobao's selected-SKU response puts the displayed sale price in subPrice;
+  // price can be labelled 优惠前 (before discount). Never parse a range as a unit price.
+  const scalarPrice = (value) => {
+    const amount = text(value).replace(/^[¥￥]\s*/, '').replace(/,/g, '');
+    return /^\d+(?:\.\d+)?$/.test(amount) ? Number(amount) : null;
+  };
+  const priceFrom = (info) => [info?.price_cny, info?.subPrice?.priceText, info?.promotionPrice?.priceText,
+    typeof info?.promotionPrice === 'object' ? null : info?.promotionPrice, info?.discountPrice,
+    info?.priceText, info?.priceValue, info?.price?.priceText, info?.price?.price, typeof info?.price === "object" ? null : info?.price]
+    .map(scalarPrice).find((value) => value !== null) ?? null;
   const quantityFrom = (info) => number(first(info?.quantity, info?.stock, info?.amountOnSale, info?.canBookCount, info?.inventory));
   const availabilityFrom = (info) => {
     if (typeof info?.availability === "boolean") return info.availability;
@@ -97,6 +105,8 @@
     const groups = normalizeGroups(first(base.props, base.skuProps, container?.skuProps), baseUrl);
     const infoMap = first(core.sku2info, core.skuInfoMap, base.skuInfoMap, container?.skuMap, container?.skuInfoMap) || {};
     const descriptors = list(first(base.skus, base.skuList, container?.skuList));
+    const selectedId = new URL(baseUrl).searchParams.get('skuId');
+    const selectedPriceOnly = core.skuItem?.hideOtherPrice === true || core.skuItem?.hideOtherPrice === 'true';
     const normalized = [];
     const seen = new Set();
     const push = (descriptor, mapKey = "") => {
@@ -113,7 +123,7 @@
         attributes,
         color: attributes.find((attribute) => semantic(attribute.name) === "color")?.value || null,
         size: attributes.find((attribute) => semantic(attribute.name) === "size")?.value || null,
-        price_cny: priceFrom(info),
+        price_cny: selectedPriceOnly && skuId !== selectedId ? null : priceFrom(info) ?? priceFrom(descriptor),
         image: image(first(info?.image, info?.imageUrl, descriptor?.image, chosenImage), baseUrl),
         availability: availabilityFrom(info),
         stock: quantityFrom(info),
@@ -136,15 +146,71 @@
   }
 
   function price1688(info, includeConditional = true) {
-    const currency = info?.currency || info?.priceCurrency || info?.currencyCode || info?.price?.currency;
+    const currency = info?.currency || info?.priceCurrency || info?.currencyCode || info?.price?.currency || info?.priceUnit;
     if (currency && !/^(?:CNY|RMB|人民币|¥|￥|元)$/i.test(text(currency))) return null;
-    const candidates = [info?.price_cny, info?.priceText, info?.priceValue, info?.price?.priceText, info?.price?.price, typeof info?.price === 'object' ? null : info?.price, ...(includeConditional ? [info?.promotionPrice, info?.discountPrice] : [])];
+    const candidates = [info?.price_cny,
+      info?.priceText, info?.priceValue, info?.price?.priceText, info?.price?.price, typeof info?.price === 'object' ? null : info?.price,
+      ...(includeConditional ? [info?.promotionPrice, info?.discountPrice] : [])];
     for (const candidate of candidates) {
       if (candidate == null || candidate === '') continue;
       const amount = text(candidate).replace(/^[¥￥]\s*/, '');
       if (/^\d+(?:\.\d{1,6})?$/.test(amount)) return Number(amount);
     }
     return null;
+  }
+  // Price observations retain their explicit SKU identity until offer currency
+  // and pricing mode have been read. priceAmount is a quantity in the real
+  // 1.0.10 capture (1 while all monetary fields are 5.01), never a unit price.
+  function observation1688(record, baseUrl) {
+    const output = { sku_id: text(first(record.skuId, record.sku_id)), spec_id: text(record.specId) || null,
+      offer_id: text(first(record.offerId, record.offerID, record.productId)) || new URL(baseUrl).pathname.match(/\/offer\/(\d+)/)?.[1],
+      component: record.__1688_component === true || Object.hasOwn(record, 'currentPrice') || Object.hasOwn(record, 'priceNum'),
+      source: /^sku_component\.[\w$.[\]-]{1,400}$/.test(record.__1688_source || '') ? record.__1688_source : 'matched_1688_sku_state' };
+    for (const field of ['currentPrice', 'priceNum', 'price', 'discountPrice']) {
+      const value = field === 'price' && record.price && typeof record.price === 'object' ? first(record.price.priceText, record.price.price) : record[field];
+      const parsed = scalarPrice(value);
+      if (parsed != null && parsed >= 0) output[field] = parsed;
+    }
+    output.currency = text(first(record.currency, record.priceCurrency, record.currencyCode, record.price?.currency, record.priceUnit)) || null;
+    output.promotion = record.isPromotionSku === true || record.promotionSku === true || ['conditional_unverified', 'account', 'promotion'].includes(record.eligibility);
+    return output;
+  }
+  function resolve1688SkuPrices(skus, context) {
+    return skus.map((sku) => {
+      const observations = (sku.price_observations || []).filter((row) => row.sku_id === sku.sku_id && row.offer_id === context.offer_id);
+      if (!observations.some((row) => row.component)) return sku;
+      const specIds = [...new Set(observations.map((row) => row.spec_id).filter(Boolean))];
+      const source = { source: '1688_matched_sku_components', currency: context.currency || null,
+        currency_source: context.currency_source || null, sku_id: sku.sku_id, spec_id: specIds.length === 1 ? specIds[0] : null };
+      const unavailable = (reason) => ({ ...sku, price_cny: null, price_source: { ...source, verification_status: 'unavailable', reason } });
+      if (specIds.length > 1) return unavailable('CONFLICTING_SPEC_IDS');
+      if (observations.some((row) => row.currency && !/^(?:CNY|RMB|人民币|¥|￥|元)$/i.test(row.currency))) return unavailable('SKU_CURRENCY_OR_UNIT_NOT_CNY');
+      const explicitCny = observations.some((row) => /^(?:CNY|RMB|人民币|¥|￥|元)$/i.test(row.currency || ''));
+      const inheritedCny = context.currency === 'CNY' && context.sku_price_mode === true && context.price_range_mode === false && !context.foreign_currency;
+      if (!explicitCny && !inheritedCny) return unavailable('SKU_CURRENCY_CONTEXT_UNVERIFIED');
+      const promotional = observations.some((row) => row.promotion);
+      const candidates = observations.flatMap((row) => {
+        // For a conditional current price, require currentPrice/priceNum to
+        // agree. A discountPrice alone never selects the cheapest candidate.
+        const fields = promotional ? ['currentPrice', 'priceNum'] : ['currentPrice', 'priceNum', 'price'];
+        return fields.filter((field) => row[field] != null).map((field) => ({ field, value: row[field], source: row.source }));
+      });
+      const amounts = [...new Set(candidates.map((entry) => entry.value))];
+      if (amounts.length !== 1) return unavailable(amounts.length ? 'CONFLICTING_SKU_PRICE_OBSERVATIONS' : 'NO_USABLE_SKU_PRICE');
+      if (!explicitCny && new Set(candidates.map((entry) => entry.field)).size < 2) return unavailable('INSUFFICIENT_SKU_PRICE_CORROBORATION');
+      const chosen = candidates[0];
+      return { ...sku, ...(specIds[0] ? { spec_id: specIds[0] } : {}), price_cny: chosen.value,
+        price_source: { ...source, currency: 'CNY', currency_source: explicitCny ? 'sku_currency' : context.currency_source,
+          field: chosen.field, corroborated_fields: [...new Set(candidates.map((entry) => entry.field))],
+          observations: candidates, verification_status: 'observed_corroborated', eligibility: promotional ? 'conditional_unverified' : 'public' } };
+    });
+  }
+  function attributes1688(value, groups) {
+    // A source value may itself contain |, > or :. Match the whole value first.
+    // Ambiguous labels cannot establish a property/value identity.
+    const exact = groups.flatMap((group) => group.values.filter((option) => option.label === text(value)).map((option) => ({ group_id: group.group_id, value_id: option.value_id, name: group.name, value: option.label })));
+    if (exact.length) return exact.length === 1 ? exact : [];
+    return /^(?:[^:;]+:[^:;]+)(?:;[^:;]+:[^:;]+)*;?$/.test(text(value)) ? attributesFromPath(value, groups) : attributesFromLabels(value, groups);
   }
   const tiers1688 = (values) => list(values).map((tier) => ({
     minimum_quantity: number(first(tier.minimum_quantity, tier.startQuantity, tier.startAmount, tier.beginAmount, tier.minQuantity, tier.start)),
@@ -167,9 +233,10 @@
     const infoById = new Map(records.map(([key, value]) => [explicitId(value) || (!Array.isArray(rawMap) && /^\d{6,}$/.test(key) ? key : ''), value]).filter(([id]) => id));
     const descriptors = [base.skus, base.skuList, container?.skuList].find((value) => Array.isArray(value) && value.length) || [];
     const descriptorIds = new Set(descriptors.map(explicitId).filter(Boolean));
-    const sourceRows = descriptors.length ? [...descriptors.map((value) => [null, { ...value, ...infoById.get(explicitId(value)) }]), ...records.filter(([key, value]) => !descriptorIds.has(explicitId(value) || key))] : records;
+    const sourceRows = descriptors.length ? [...descriptors.map((value) => [null, { ...value, ...Object.fromEntries(Object.entries(infoById.get(explicitId(value)) || {}).filter(([, field]) => field != null && field !== '')) }]), ...records.filter(([key, value]) => !descriptorIds.has(explicitId(value) || key))] : records;
     const readable = (value) => typeof value === 'string' && !/^\d+$/.test(text(value)) && !/^(?:\d+:\d+[;,]?)+$/.test(text(value)) && !/^\[object /.test(value) ? text(value) : '';
     const seen = new Set();
+    const priceObservations = sourceRows.map(([, record]) => observation1688(record, baseUrl));
     const skus = sourceRows.map(([mapKey, record]) => {
       const id = explicitId(record) || (!Array.isArray(rawMap) && !descriptors.length && /^\d{6,}$/.test(mapKey || '') ? mapKey : null);
       if (!id || id === '0' || seen.has(id)) return null;
@@ -186,21 +253,22 @@
       if (Array.isArray(rawAttrs)) rawAttrs.forEach((attr) => addAttribute(first(attr.attrName, attr.propName, attr.name), first(attr.attrValue, attr.valueName, attr.value, attr.nameValue), first(attr.propId, attr.pid), first(attr.valueId, attr.vid)));
       else if (rawAttrs && typeof rawAttrs === 'object') Object.entries(rawAttrs).forEach(([name, value]) => { if (typeof value === 'string' || typeof value === 'number') addAttribute(name, value); });
       const path = first(record.propPath, record.prop_path, record.properties, typeof rawAttrs === 'string' ? rawAttrs : null, readable(mapKey));
-      for (const attr of String(path || '').includes(':') ? attributesFromPath(path, groups) : attributesFromLabels(path, groups)) if (!attributes.some((entry) => entry.group_id === attr.group_id)) attributes.push(attr);
+      for (const attr of attributes1688(path, groups)) if (!attributes.some((entry) => entry.group_id === attr.group_id)) attributes.push(attr);
       // Explicit named row fields remain specifications unless the source group matches.
       for (const [key, name] of [['color', '颜色'], ['size', '尺码']]) if (readable(record[key])) addAttribute(name, record[key]);
       const sourceLabel = first(readable(record.specName), readable(record.skuName), readable(record.name), readable(record.label));
       const attributeLabel = attributes.map((attr) => attr.value).join(' / ');
       const label = sourceLabel && attributeLabel && !sourceLabel.includes(attributeLabel) && !attributeLabel.includes(sourceLabel) ? `${sourceLabel} (${attributeLabel})` : sourceLabel || attributeLabel || readable(path) || specifications.map((attr) => `${attr.name}: ${attr.value}`).join(' / ') || null;
       const linkedImage = attributes.map((attr) => groups.find((group) => group.group_id === attr.group_id)?.values.find((value) => value.value_id === attr.value_id)?.image).find(Boolean);
-      return { sku_id: id, combination_id: text(path) || null, label, label_verified: Boolean(label), attributes, specifications,
+      const observations = priceObservations.filter((row) => row.sku_id === id);
+      return { sku_id: id, ...(record.specId ? { spec_id: text(record.specId) } : {}), combination_id: text(path) || null, label, label_verified: Boolean(label), attributes, specifications,
         color: attributes.find((attr) => semantic(attr.name) === 'color')?.value || readable(record.color) || null,
         size: attributes.find((attr) => semantic(attr.name) === 'size')?.value || readable(record.size) || null,
-        image: original1688Image(first(record.image, record.imageUrl, record.skuImage, record.specImage, linkedImage), baseUrl),
-        price_cny: price1688(record), stock: quantityFrom(record), availability: availabilityFrom(record),
+        image: original1688Image(first(record.image, record.imageUrl, record.skuImage, record.specImage, record.currentLabelProps?.imageUrl, linkedImage), baseUrl),
+        price_cny: observations.some((row) => row.component) ? null : price1688(record), price_observations: observations, stock: quantityFrom(record), availability: availabilityFrom(record),
         minimum_quantity: number(first(record.minimumQuantity, record.beginAmount, record.minOrderQuantity)),
         quantity_price_tiers: tiers1688(first(record.quantityPriceTiers, record.rangePrices, record.skuRangePrices)),
-        price_source: { source: 'matched_1688_sku_state', eligibility: record.eligibility || (price1688(record, false) == null && price1688(record) != null ? 'conditional_unverified' : 'unspecified'), verification_status: price1688(record) != null ? 'observed' : 'unavailable' } };
+        price_source: { source: 'matched_1688_sku_state', eligibility: record.eligibility || (record.promotionSku === true || record.isPromotionSku === true || (price1688(record, false) == null && price1688(record) != null) ? 'conditional_unverified' : 'unspecified'), verification_status: price1688(record) != null ? 'observed' : 'unavailable' } };
     }).filter(Boolean);
     return { attribute_groups: groups, skus, quantity_price_tiers: tiers1688(first(container?.skuRangePrices, base.skuRangePrices, core.skuRangePrices, container?.rangePrices)),
       has_variants: groups.length > 0 || skus.length > 1,
@@ -446,11 +514,12 @@
         for (const key of ['image', 'price_cny', 'stock', 'availability', 'minimum_quantity', 'combination_id']) if (existing[key] == null && candidate[key] != null) { existing[key] = candidate[key]; if (key === 'price_cny') existing.price_source = candidate.price_source; }
         if (!existing.label_verified && candidate.label_verified) { existing.label = candidate.label; existing.label_verified = true; }
         for (const key of ['attributes', 'specifications', 'quantity_price_tiers']) if (!existing[key]?.length && candidate[key]?.length) existing[key] = candidate[key];
+        existing.price_observations = [...(existing.price_observations || []), ...(candidate.price_observations || [])];
       }
       skuData.skus = [...byId.values()];
       for (const sku of skuData.skus) {
         const path = sku.combination_id || sku.label;
-        const linked = String(path || '').includes(':') ? attributesFromPath(path, skuData.attribute_groups) : attributesFromLabels(path, skuData.attribute_groups);
+        const linked = attributes1688(path, skuData.attribute_groups);
         if (!sku.attributes.length && linked.length) sku.attributes = linked;
         const label = sku.attributes.map((attr) => attr.value).join(' / ');
         if (label) {
@@ -493,13 +562,21 @@
     const rawStateCurrency = find('priceCurrency', 'currencyCode', 'currency');
     const stateCurrency = globalThis.VietTrung1688RenderedPrice?.currencyFor(rawStateCurrency) || (rawStateCurrency != null ? 'UNRECOGNIZED' : null);
     const statePriceAllowed = stateCurrency === 'CNY' || (!stateCurrency && !rendered.foreign_currency_observed && !rendered.unverified_currency_observed);
+    const pricingContext = { offer_id: offerId,
+      currency: stateCurrency || (rendered.observed_currencies?.length === 1 && rendered.observed_currencies[0] === 'CNY' ? 'CNY' : null),
+      currency_source: stateCurrency === 'CNY' ? 'matched_offer_currency' : 'same_offer_product_dom_CNY',
+      sku_price_mode: typeof find('skuPriceMode') === 'boolean' ? find('skuPriceMode') : null,
+      price_range_mode: typeof find('priceRangeMode') === 'boolean' ? find('priceRangeMode') : null,
+      foreign_currency: Boolean(rendered.foreign_currency_observed || rendered.unverified_currency_observed || (stateCurrency && stateCurrency !== 'CNY')) };
     const statePrice = statePriceAllowed ? find("salePrice", "offerPrice") : null;
     const fallbackPriceAllowed = !rendered.foreign_currency_observed && !rendered.unverified_currency_observed;
     const rawPrice = first(statePrice, fallbackPriceAllowed ? first(domText('.price-now .price, .price-now, [class*="price-component"] [class*="price-text"]'), documentRef.querySelector('meta[property="product:price:amount"]')?.content) : null);
-    const price = rendered.quantity_price_tiers.length ? null : rendered.price_cny ?? scalarPrice(rawPrice) ?? null;
+    const price = rendered.quantity_price_tiers.length || rendered.starting_from ? null : rendered.price_cny ?? scalarPrice(rawPrice) ?? null;
     const range = text(rawPrice).match(/(\d+(?:\.\d+)?)\s*[-~～–]\s*(\d+(?:\.\d+)?)/);
-    const priceModel = find("priceModel") || {};
-    const stateTiers = statePriceAllowed ? tiers1688(first(find("skuRangePrices", "rangePrices", "priceRanges"), priceModel.currentPrices)) : [];
+    const currentPrices = nodes.flatMap((node) => [node.currentPrices, node.offerPriceModel?.currentPrices, node.priceModel?.currentPrices]).find((value) => Array.isArray(value) && value.length);
+    const legacyPriceModel = find('priceModel') || {};
+    const stateTiers = statePriceAllowed ? tiers1688(first(find("skuRangePrices", "rangePrices", "priceRanges"),
+      pricingContext.currency === 'CNY' && !pricingContext.foreign_currency ? currentPrices : null, legacyPriceModel.currentPrices)) : [];
     const tiers = rendered.quantity_price_tiers.length ? rendered.quantity_price_tiers : stateTiers;
     for (const item of tiers.length || !fallbackPriceAllowed ? [] : documentRef.querySelectorAll('.price-item, .price-range-item')) {
       const price = scalarPrice(item.querySelector('.price, .price-text')?.textContent);
@@ -513,7 +590,7 @@
       const skuId = node.getAttribute('data-sku-id');
       if (!skuId || domSkus.some((sku) => sku.sku_id === skuId)) continue;
       const path = node.getAttribute('data-prop-path') || node.getAttribute('data-spec-attrs');
-      const attributes = text(path).includes(':') ? attributesFromPath(path, groups) : attributesFromLabels(path, groups);
+      const attributes = attributes1688(path, groups);
       const rowFields = [];
       const table = node.closest('table, [role="table"]');
       if (table) {
@@ -531,16 +608,33 @@
         image: image(node.querySelector('img')?.src, baseUrl), stock,
         availability: node.matches('[disabled], [aria-disabled="true"], .sold-out, .disabled') ? false : stock === null ? null : stock > 0 });
     }
-    const skus = (skuData?.skus.length ? skuData.skus.map((sku) => {
+    let skus = (skuData?.skus.length ? skuData.skus.map((sku) => {
       const row = domSkus.find((entry) => entry.sku_id === sku.sku_id);
       const safe = statePriceAllowed ? sku : { ...sku, price_cny: null, quantity_price_tiers: [] };
       return row ? { ...safe, label: safe.label || row.label, label_verified: safe.label_verified || row.label_verified, image: safe.image || row.image, specifications: safe.specifications?.length ? safe.specifications : row.specifications, stock: safe.stock ?? row.stock, price_cny: safe.price_cny ?? row.price_cny } : safe;
     }) : domSkus).map((sku) => ({ ...sku, image: original1688Image(sku.image, baseUrl) }));
+    skus = resolve1688SkuPrices(skus, pricingContext);
+    let quantityPolicy = find('quantity_price_policy') || { verification_status: 'unverified', quantity_basis: 'unknown' };
+    if (quantityPolicy.verification_status !== 'verified' && pricingContext.currency === 'CNY' && !pricingContext.foreign_currency) {
+      if (pricingContext.sku_price_mode === true && pricingContext.price_range_mode === false) quantityPolicy = {
+        verification_status: 'verified', quantity_basis: 'sku', mixed_sku_allowed: false, applies_to_all_skus: false, source: 'matched_offer_skuPriceMode' };
+      else if (pricingContext.price_range_mode === true && pricingContext.sku_price_mode === false) quantityPolicy = {
+        verification_status: 'verified', quantity_basis: 'offer', mixed_sku_allowed: false, applies_to_all_skus: true, source: 'matched_offer_priceRangeMode_no_mixed_sku_assumption' };
+      else if (pricingContext.sku_price_mode === true) quantityPolicy = {
+        verification_status: 'unverified', quantity_basis: 'unknown', applies_to_all_skus: false, source: 'sku_quantity_price_scope_unverified' };
+    }
+    // A single real SKU makes the observed currentPrices table unambiguous.
+    // Never copy the offer's starting/minimum table to multiple SKU prices.
+    if (skus.length === 1 && pricingContext.sku_price_mode === true && pricingContext.price_range_mode === false && tiers.length
+      && skus[0].price_cny != null && tiers[0].price_cny === skus[0].price_cny && !skus[0].quantity_price_tiers?.length) {
+      skus[0].quantity_price_tiers = tiers.map((tier) => ({ ...tier, eligibility: skus[0].price_source?.eligibility || tier.eligibility }));
+      skus[0].minimum_quantity ??= tiers[0].minimum_quantity;
+    }
     groups.forEach((group) => group.values.forEach((value) => { value.image = original1688Image(value.image, baseUrl); }));
     const simpleVerified = find("hasSku", "hasVariants") === false;
     const complete = skuData?.skus.length ? skuData.sku_extraction_complete && (groups.length > 0 || simpleVerified) : domSkus.length ? groups.length > 0 && domSkus.every((sku) => sku.attributes.length === groups.length) : simpleVerified && !groups.length;
     // The SKU panel's images are variant thumbnails, never the product gallery.
-    const stateGallery = galleryNodes.flatMap((node) => [node.imageList, node.images]).find(Array.isArray);
+    const stateGallery = galleryNodes.flatMap((node) => [node.imageList, node.images]).find((value) => Array.isArray(value) && value.length);
     let gallery = options.frameContext ? [] : list(stateGallery).map((entry) => typeof entry === "string" ? entry : first(entry?.originalImageURI, entry?.imageUrl, entry?.fullPath)).filter(Boolean);
     const productAsset = (src) => {
       const asset = original1688Image(src, baseUrl);
@@ -561,7 +655,7 @@
     // and are independent of header/footer/profile images.
     // Description and all-img fallbacks used to mix color swatches into gallery.
     gallery = [...new Set(gallery.map((src) => original1688Image(src, baseUrl)).filter(Boolean))];
-    const detailImages = options.frameContext ? [] : list(find('detailImages')).map((entry) => productAsset(typeof entry === 'string' ? entry : entry?.imageUrl)).filter(Boolean);
+    const detailImages = options.frameContext ? [] : nodes.flatMap((node) => list(node.detailImages)).map((entry) => productAsset(typeof entry === 'string' ? entry : entry?.imageUrl)).filter(Boolean);
     if (!options.frameContext) {
       for (const img of documentRef.querySelectorAll('.html-description img, .detail-description img, #desc-lazyload-container img')) { const src = lazyImage(img); if (src) detailImages.push(src); }
       for (const root of documentRef.roots) if (root.host?.classList?.contains('html-description')) for (const img of root.querySelectorAll('img')) { const src = lazyImage(img); if (src) detailImages.push(src); }
@@ -606,6 +700,11 @@
         observed_prices: rendered.observed_prices, state_currency: stateCurrency || null, state_prices_accepted: statePriceAllowed, price_value_type: typeof rawPrice, price_candidate_status: rawPrice == null ? (rendered.observed_prices.length ? 'observed_renderer_currency_checked' : 'no_scalar_candidate_read') : price != null ? 'scalar_recognized' : range ? 'range_recognized' : 'candidate_format_unrecognized', price_text_has_range: Boolean(range), image_list_count: gallery.length,
         main_product_nodes_received: pageStates.length,
         sku_mapping: skuData?.mapping_diagnostics || { adapter: '1688_document_sku_rows', row_count: domSkus.length },
+        data_checkpoints: { matched_state: { product_nodes: nodes.length, sku_bundles: skuBundles.length },
+          extracted: { sku_count: skus.length, priced_skus: skus.filter((sku) => sku.price_cny != null).length,
+            stocked_skus: skus.filter((sku) => sku.stock != null).length, unmapped_sku_ids: skus.filter((sku) => sku.attributes.length !== groups.length).slice(0, 100).map((sku) => sku.sku_id),
+            gallery_count: gallery.length, detail_image_count: new Set(detailImages).size, detail_image_observations: detailImages.length,
+            detail_duplicate_count: detailImages.length - new Set(detailImages).size, tier_count: tiers.length } },
         adapters_attempted: ['1688_embedded_json', '1688_document_dom', ...(pageStates.length ? ['1688_main_runtime'] : [])],
         adapters_with_data: [...(nodes.length ? [pageStates.length ? 'matched_main_or_embedded_state' : 'matched_embedded_state'] : []), ...(title || gallery.length || domSkus.length || priceRegions ? ['document_dom_or_metadata'] : [])],
         iframe_count: frames.length, iframes: frames, open_shadow_root_count: shadows.length,
@@ -614,7 +713,7 @@
         missing_reasons: reasons, storage_product_used: false,
       },
       observed_prices: rendered.observed_prices,
-      quantity_price_policy: find('quantity_price_policy') || { verification_status: 'unverified', quantity_basis: 'unknown' },
+      quantity_price_policy: quantityPolicy,
       moq_scope: ['offer', 'sku'].includes(find('moq_scope')) ? find('moq_scope') : 'unknown',
       service_options: list(find('serviceOptions', 'customizationOptions')),
       product_attributes: list(find('productAttributes')),
@@ -643,5 +742,5 @@
     };
   }
 
-  globalThis.VietTrungSkuExtractor = Object.freeze({ normalizeContainer, normalize1688Container, bestFromStates, balancedValue, extract, extract1688, focused1688Evidence, openProductDocument, semantic });
+  globalThis.VietTrungSkuExtractor = Object.freeze({ normalizeContainer, normalize1688Container, resolve1688SkuPrices, bestFromStates, balancedValue, extract, extract1688, focused1688Evidence, openProductDocument, semantic });
 })();

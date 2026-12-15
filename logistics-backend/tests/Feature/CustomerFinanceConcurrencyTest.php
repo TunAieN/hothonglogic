@@ -39,7 +39,8 @@ class CustomerFinanceConcurrencyTest extends TestCase
 
         $this->runConcurrently([$fixture['events'][0], $fixture['events'][0]]);
 
-        $this->assertSame('processed', SepayWebhookEvent::query()->findOrFail($fixture['events'][0])->status);
+        $event = SepayWebhookEvent::query()->findOrFail($fixture['events'][0]);
+        $this->assertSame('processed', $event->status, (string) $event->reconciliation_reason);
         $this->assertSame(1, CustomerBalanceLedger::query()->where('customer_id', $fixture['customer']->id)->count());
         $this->assertSame(180000, (int) CustomerBalanceLedger::query()->where('customer_id', $fixture['customer']->id)->value('balance_after'));
     }
@@ -64,8 +65,8 @@ class CustomerFinanceConcurrencyTest extends TestCase
 
     private function requireForkingMysqlQa(): void
     {
-        if (PHP_OS_FAMILY === 'Windows' || ! function_exists('pcntl_fork')) {
-            $this->markTestSkipped('Concurrency test requires pcntl on the Linux MySQL QA runner.');
+        if (! function_exists('pcntl_fork') && ! function_exists('proc_open')) {
+            $this->markTestSkipped('Concurrency test requires pcntl or independent proc_open workers.');
         }
         $this->assertApprovedMysqlTestConnection();
     }
@@ -96,6 +97,8 @@ class CustomerFinanceConcurrencyTest extends TestCase
             'bank_code' => 'MB',
             'account_number' => $account->account_number,
         ]]]);
+        $mapping = app(\App\Services\Payments\SepayAccountRegistry::class)->mappingFor($account);
+        $this->assertNotNull($mapping, 'Fixture must use an actually verified receiving account.');
 
         $intentIds = [];
         $eventIds = [];
@@ -111,6 +114,11 @@ class CustomerFinanceConcurrencyTest extends TestCase
                 'idempotency_key' => 'concurrency-'.$suffix.'-'.$index,
                 'status' => 'pending',
                 'expires_at' => now()->addHour(),
+                'metadata' => [
+                    'verified_bank_code' => $mapping['bank_code'],
+                    'verified_account_number' => $mapping['account_number'],
+                    'sepay_account_id' => $mapping['sepay_account_id'],
+                ],
             ]);
             $event = SepayWebhookEvent::query()->create([
                 'provider_transaction_id' => 'provider-'.$suffix.'-'.$index,
@@ -137,6 +145,10 @@ class CustomerFinanceConcurrencyTest extends TestCase
 
     private function runConcurrently(array $eventIds): void
     {
+        if (PHP_OS_FAMILY === 'Windows' || ! function_exists('pcntl_fork')) {
+            $this->runProcessWorkers($eventIds);
+            return;
+        }
         DB::disconnect();
         $children = [];
         foreach ($eventIds as $eventId) {
@@ -161,5 +173,49 @@ class CustomerFinanceConcurrencyTest extends TestCase
             $this->assertTrue(pcntl_wifexited($status) && pcntl_wexitstatus($status) === 0, 'Worker concurrency thất bại.');
         }
         DB::reconnect();
+    }
+
+    private function runProcessWorkers(array $eventIds): void
+    {
+        $directory = storage_path('framework/testing/customer-finance-'.bin2hex(random_bytes(12)));
+        mkdir($directory, 0700, true);
+        file_put_contents($directory.'/config.json', json_encode([
+            'event_ids' => $eventIds, 'verified_accounts' => config('sepay.verified_accounts'),
+        ], JSON_THROW_ON_ERROR));
+        $processes = [];
+        DB::disconnect();
+        try {
+            foreach ($eventIds as $index => $eventId) {
+                $process = proc_open([PHP_BINARY, base_path('tests/Support/customer-finance-worker.php'), $directory, (string) $index, (string) $eventId], [
+                    0 => ['pipe', 'r'], 1 => ['file', $directory.'/'.$index.'.out', 'w'],
+                    2 => ['file', $directory.'/'.$index.'.err', 'w'],
+                ], $pipes, base_path(), null, ['bypass_shell' => true]);
+                $this->assertIsResource($process, 'Không thể tạo worker độc lập.');
+                fclose($pipes[0]);
+                $processes[$index] = $process;
+            }
+            $deadline = microtime(true) + 20;
+            do {
+                $ready = array_filter(array_keys($processes), fn ($index) => is_file($directory.'/'.$index.'.ready'));
+                if (count($ready) === count($processes)) break;
+                usleep(1000);
+            } while (microtime(true) < $deadline);
+            $this->assertCount(count($processes), $ready, 'Worker chưa vượt physical QA gate và tới barrier.');
+            file_put_contents($directory.'/release', 'start');
+            $results = [];
+            foreach ($processes as $index => $process) {
+                $this->assertSame(0, proc_close($process), 'Worker concurrency thất bại: '.file_get_contents($directory.'/'.$index.'.err'));
+                unset($processes[$index]);
+                $results[] = json_decode(file_get_contents($directory.'/'.$index.'.out'), true, 512, JSON_THROW_ON_ERROR);
+            }
+            $this->assertLessThanOrEqual(min(array_column($results, 'finished')), max(array_column($results, 'started')), 'Các worker phải thực sự chạy chồng thời gian.');
+        } finally {
+            foreach ($processes as $process) {
+                if (is_resource($process)) { proc_terminate($process); proc_close($process); }
+            }
+            foreach (glob($directory.'/*') as $file) if (is_file($file)) unlink($file);
+            rmdir($directory);
+            DB::reconnect();
+        }
     }
 }

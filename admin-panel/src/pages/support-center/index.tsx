@@ -1,4 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { ContextMessageButton } from '../customer-notifications/context';
+import { useMessageContext } from '../customer-notifications/useMessageContext';
+import { isReadCancellation } from "../../shared/data/readRequests";
+import { getQaContext, subscribeQaContext } from "./qaContextState";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Alert, Button, Card, Empty, Form, Input, Modal, Select, Space, Spin, Table, Tag, Tabs, message } from 'antd';
 import { useGetIdentity } from '@refinedev/core';
 import { ReloadOutlined, PlusOutlined, CustomerServiceOutlined, SearchOutlined } from '@ant-design/icons';
@@ -24,7 +28,14 @@ export function SupportCenterPage({ module }: { module?: SupportModule }) {
   }, [module]);
   const incident = module === 'incidents';
   const title = incident ? 'Xử lý sự cố' : module ? 'Hỗ trợ khách hàng' : 'Trung tâm xử lý yêu cầu & sự cố';
-  const read = useCallback(<T,>(path = '') => module ? moduleRequest<T>(module, path) : caseRequest<T>(path), [module]);
+  const qaContext = useSyncExternalStore(subscribeQaContext, getQaContext);
+  const read = useCallback(<T,>(path = '', signal?: AbortSignal) => {
+    // A context change invalidates active list/detail reads even when the path is identical.
+    void qaContext;
+    return module
+      ? signal ? moduleRequest<T>(module, path, undefined, { signal }) : moduleRequest<T>(module, path)
+      : signal ? caseRequest<T>(path, undefined, { signal }) : caseRequest<T>(path);
+  }, [module, qaContext]);
   const { data: identity } = useGetIdentity<{ id: string | number }>();
   const [confirmModal, confirmContext] = Modal.useModal();
   const dirty = useRef(false);
@@ -32,11 +43,14 @@ export function SupportCenterPage({ module }: { module?: SupportModule }) {
   const [workspace, setWorkspace] = useState<Workspace>();
   const [selected, setSelected] = useState<Detail>();
   const [selectedId, setSelectedId] = useState<number | null>(() => Number(new URLSearchParams(location.search).get('case')) || null);
+  useMessageContext(selectedId ? {kind:'support',id:String(selectedId)} : null);
   const [filters, setFilters] = useState({ type: '', status: '', department: '', category: '', assigned_to: '', priority: '', q: '', page: 1 });
   const [dateRange, setDateRange] = useState({ from: '', to: '' });
   const [pendingWork] = useState<Record<number, { updated: string; text: string }>>({});
   const [loading, setLoading] = useState(false);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [detailReadBlocked, setDetailReadBlocked] = useState(false);
+  const detailReadId = useRef<number | null>(null);
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const [error, setError] = useState('');
@@ -53,18 +67,24 @@ export function SupportCenterPage({ module }: { module?: SupportModule }) {
   const [form] = Form.useForm();
   const optionsSequence = useRef({ order: 0, customer: 0 });
   const searchOptions = async (kind: 'order' | 'customer', q: string) => { const sequence = ++optionsSequence.current[kind]; try { const result = await caseRequest<{ data: { id: number; order_code: string; code: string; name: string }[] }>(`/options?${new URLSearchParams({ kind, q })}`); if (sequence === optionsSequence.current[kind]) setWorkspace(v => v ? { ...v, [kind === 'order' ? 'orders' : 'customers']: result.data } : v); } catch (reason) { setDetailError(reason instanceof Error ? reason.message : 'Không thể tra cứu.'); } };
+  const workspaceRead = useRef<AbortController | null>(null);
   const load = useCallback(async () => {
+    workspaceRead.current?.abort();
+    const controller = new AbortController(); workspaceRead.current = controller;
     setLoading(true); setError('');
-    try { const params = new URLSearchParams(Object.entries({...filters, ...(module === 'customer' ? { case_scope: caseScope } : {})}).filter(([, v]) => v !== '').map(([k, v]) => [k, String(v)])); setWorkspace(await read<Workspace>(`?${params}`)); }
-    catch (e) { setError(e instanceof Error ? e.message : 'Không thể tải hồ sơ.'); }
-    finally { setLoading(false); }
+    try { const params = new URLSearchParams(Object.entries({...filters, ...(module === 'customer' ? { case_scope: caseScope } : {})}).filter(([, v]) => v !== '').map(([k, v]) => [k, String(v)])); const result = await read<Workspace>(`?${params}`, controller.signal); if (!controller.signal.aborted) setWorkspace(result); }
+    catch (e) { if (!controller.signal.aborted && !isReadCancellation(e)) setError(e instanceof Error ? e.message : 'Không thể tải hồ sơ.'); }
+    finally { if (!controller.signal.aborted) setLoading(false); }
   }, [filters, read, module, caseScope]);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void load(); return () => { workspaceRead.current?.abort(); }; }, [load]);
   useEffect(() => {
-    if (!selectedId) { setSelected(undefined); return; }
-    let active = true; setSelected(undefined); setDetailLoading(true); setDetailError('');
-    read<{ case: Detail }>(`/${selectedId}`).then(result => { if (active) setSelected(result.case); }).catch(e => { if (active) setDetailError(e.message); }).finally(() => { if (active) setDetailLoading(false); });
-    return () => { active = false; };
+    if (!selectedId) { detailReadId.current = null; setSelected(undefined); return; }
+    const controller = new AbortController(); let active = true;
+    // Refresh the same case in place when QA context changes; retain its unsent draft.
+    if (detailReadId.current !== selectedId) setSelected(undefined);
+    detailReadId.current = selectedId; setDetailLoading(true); setDetailReadBlocked(false); setDetailError('');
+    read<{ case: Detail }>(`/${selectedId}`, controller.signal).then(result => { if (active) { setSelected(result.case); setDetailReadBlocked(false); } }).catch(e => { if (active) { setDetailError(e.message); setDetailReadBlocked(true); } }).finally(() => { if (active) setDetailLoading(false); });
+    return () => { active = false; controller.abort(); };
   }, [selectedId, read]);
   useEffect(() => {
     if (!selectedId) return;
@@ -91,6 +111,7 @@ export function SupportCenterPage({ module }: { module?: SupportModule }) {
     try {
       // Keep the same case component mounted so local form drafts survive a 409.
       setSelected((await read<{ case: Detail }>(`/${selectedId}`)).case);
+      setDetailReadBlocked(false);
       setDetailError('');
     } catch (reason) { setDetailError(reason instanceof Error ? reason.message : 'Không thể tải lại hồ sơ.'); }
     finally { lock.current = false; setBusy(false); }
@@ -130,11 +151,12 @@ export function SupportCenterPage({ module }: { module?: SupportModule }) {
         ...(module ? [{ title: incident ? 'Ảnh hưởng / hạn' : 'Ưu tiên / hạn', key: 'due', render: (_: unknown, c: CaseRow) => <><Tag color={['high', 'urgent'].includes(c.priority) ? 'red' : undefined}>{({ low: 'Thấp', normal: 'Bình thường', high: 'Cao', urgent: 'Khẩn cấp' } as Record<string, string>)[c.priority]}</Tag><small>{date(c.due_at)}</small></> }] : []),
         ...(module === 'customer' ? [{ title: 'Công việc đang chờ', key: 'work', render: (_: unknown, c: CaseRow) => <span className="csr-pending-work">{pendingWork[c.id]?.updated === c.updated_at ? pendingWork[c.id].text : 'Mở hồ sơ để xem công việc'}</span> }, { title: '', key: 'open', render: (_: unknown, c: CaseRow) => <Button onClick={event => { event.stopPropagation(); setSelectedId(c.id); }}>Xử lý</Button> }] : [{ title: 'Cập nhật', dataIndex: 'updated_at', render: date }]),
       ]} />
-    </Card><Card className="case-center__preview" title="Chi tiết hồ sơ">{preview ? <><span className="case-center__code">{preview.code}</span><Tag color={colors[preview.status]}>{statuses[preview.status]}</Tag><h2>{preview.title}</h2><dl><dt>Khách hàng</dt><dd>{preview.customer?.name || 'Chưa xác định'}</dd><dt>Đơn liên quan</dt><dd>{preview.order?.order_code || 'Chưa liên kết'}</dd><dt>Người phụ trách</dt><dd>{preview.assignee?.name || departments[preview.department]}</dd></dl><p>Cập nhật: {date(preview.updated_at)}</p><Button block type="primary" onClick={() => setSelectedId(preview.id)}>Mở hồ sơ & xử lý</Button></> : <Empty description="Chọn hồ sơ để xem chi tiết" />}</Card></div>
+    </Card><Card className="case-center__preview" title="Chi tiết hồ sơ">{preview ? <><span className="case-center__code">{preview.code}</span><ContextMessageButton kind="support" id={String(preview.id)} /><Tag color={colors[preview.status]}>{statuses[preview.status]}</Tag><h2>{preview.title}</h2><dl><dt>Khách hàng</dt><dd>{preview.customer?.name || 'Chưa xác định'}</dd><dt>Đơn liên quan</dt><dd>{preview.order?.order_code || 'Chưa liên kết'}</dd><dt>Người phụ trách</dt><dd>{preview.assignee?.name || departments[preview.department]}</dd></dl><p>Cập nhật: {date(preview.updated_at)}</p><Button block type="primary" onClick={() => setSelectedId(preview.id)}>Mở hồ sơ & xử lý</Button></> : <Empty description="Chọn hồ sơ để xem chi tiết" />}</Card></div>
     <h2 className="case-center__workflow-title">{incident ? 'Điều tra sự cố' : 'Quy trình hỗ trợ khách'}</h2><section className="case-center__workflow">{[['Tiếp nhận', 'Khách hoặc kho tạo hồ sơ'], ['Phân công & xác minh', 'Đúng bộ phận chịu trách nhiệm'], ['Đề xuất & phê duyệt', 'Theo căn cứ và quyền xử lý'], ['Giải quyết & thông báo', 'Lưu kết quả và chứng từ']].map(([title, text], i) => <article key={title}><i>{i + 1}</i><div><strong>{title}</strong><small>{text}</small></div></article>)}</section>
     </div>}<Modal open={!!selectedId} centered width={module === 'customer' ? expanded ? 'calc(100vw - 20px)' : 1540 : 1120} style={{ maxWidth: module === 'customer' ? 'calc(100vw - 24px)' : '92vw' }} className={`sc-detail-modal sc-detail-modal--${module || 'legacy'}${module === 'customer' ? ` csr-shell${expanded ? ' csr-expanded' : ''}` : ''}`}  closable={!busy} keyboard={!busy} mask={{ closable: !busy }} onCancel={closeDetail} footer={null} destroyOnHidden title={module === 'customer' ? <SupportCaseHeader value={selected} actorId={identity ? Number(identity.id) : undefined} expanded={expanded} onExpand={() => setExpanded(value => !value)} /> : <div className="sc-modal-heading"><span className="sc-modal-heading__icon"><CustomerServiceOutlined aria-hidden /></span><div><p>{incident ? 'Hồ sơ sự cố' : 'Chi tiết yêu cầu hỗ trợ'} <span>· {selected?.code || 'Đang tải hồ sơ…'}</span></p><h2>{selected?.title || 'Yêu cầu hỗ trợ'}</h2>{selected && <><Tag color={colors[selected.status]}>{statuses[selected.status]}</Tag><small className="sc-modal-context">{selected.customer?.name || 'Chưa xác định khách'} · {selected.order?.order_code || 'Chưa liên kết đơn'} · {selected.assignee?.name || 'Chưa phân công'}</small></>}</div></div>}>
       {detailError && <Alert className="sc-detail-error" type="error" showIcon title={detailError} action={selected && <Button disabled={busy} onClick={() => void refreshDetail()}>Tải lại hồ sơ, giữ bản nháp</Button>} />}
-      {detailLoading ? <div className="sc-detail-loading"><Spin description="Đang tải hồ sơ…"><div /></Spin></div> : selected ? <CaseDetail key={selected.id} value={selected} permissions={permissions} busy={busy} run={run} onClose={closeDetail} onDirtyChange={reportDirty} actorId={identity ? Number(identity.id) : undefined} module={module} catalog={workspace?.catalog} /> : <Empty description="Không thể mở hồ sơ" />}
+      {selected && !busy && !detailLoading && !detailReadBlocked && <div style={{ marginBottom: 12 }}><ContextMessageButton kind="support" id={String(selected.id)} /></div>}
+      {selected ? <CaseDetail key={selected.id} value={selected} permissions={permissions} busy={busy || detailLoading || detailReadBlocked} run={run} onClose={closeDetail} onDirtyChange={reportDirty} actorId={identity ? Number(identity.id) : undefined} module={module} catalog={workspace?.catalog} /> : detailLoading ? <div className="sc-detail-loading"><Spin description="Đang tải hồ sơ…"><div /></Spin></div> : <Empty description="Không thể mở hồ sơ" />}
     </Modal>
     <Modal centered className="sc-create-modal" width={680} title={incident ? 'Ghi nhận sự cố thực tế' : 'Tạo yêu cầu hỗ trợ'} open={createOpen} onCancel={() => { if (!busy) setCreateOpen(false); }} footer={null} destroyOnHidden>{detailError && <Alert type="error" title={detailError} />}{incident ? <IncidentCreateForm busy={busy} run={run} onCreated={id => { setCreateOpen(false); setSelectedId(id); }} /> : <Form form={form} layout="vertical" initialValues={{ type: 'support', category: module ? 'consultation' : 'order' }} onFinish={data => run(async () => { const result = await caseRequest<{ id: number }>('', { ...data, idempotency_key: createKey }); setCreateKey(crypto.randomUUID()); form.resetFields(); setCreateOpen(false); setSelectedId(result.id); })}>
       {module === 'customer' ? <Form.Item name="type" hidden><Input /></Form.Item> : <Form.Item name="type" label="Loại hồ sơ" rules={[{ required: true }]}><Select options={Object.entries(types).filter(([key]) => ['support', 'cancel', 'refund'].includes(key) && permissions.includes(`${key}.read`)).map(([value, label]) => ({ value, label }))} /></Form.Item>}

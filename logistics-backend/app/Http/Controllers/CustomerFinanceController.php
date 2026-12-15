@@ -135,16 +135,47 @@ class CustomerFinanceController extends Controller
             ->when(app(PaymentCollectionService::class)->installed(), fn ($query) => $query->with('collectionAuthorization'))
             ->latest('id')->paginate(min(100, max(1, (int) $request->query('per_page', 20))));
 
+        app(\App\Services\Finance\FinancialReadService::class)->preloadVoucherDocuments($rows->items());
         return response()->json([
             'data' => collect($rows->items())->map(fn ($voucher) => $this->voucherPayload($voucher))->values(),
             'meta' => ['current_page' => $rows->currentPage(), 'last_page' => $rows->lastPage(), 'total' => $rows->total()],
         ]);
     }
 
+    public function voucher(Request $request, int $voucher): JsonResponse
+    {
+        $row = PaymentVoucher::where('customer_id', $this->customerId($request))->whereKey($voucher)
+            ->with(['paymentAccount', 'order', 'transactions', 'deliveryRequest', 'items'])
+            ->when(app(PaymentCollectionService::class)->installed(), fn ($query) => $query->with('collectionAuthorization'))
+            ->first();
+        abort_unless($row, 404, 'Không tìm thấy phiếu thanh toán thuộc tài khoản của bạn.');
+        app(\App\Services\Finance\FinancialReadService::class)->preloadVoucherDocuments([$row]);
+        return response()->json(['voucher' => $this->voucherPayload($row)]);
+    }
+
     public function notifications(Request $request): JsonResponse
     {
         $customerId = $this->customerId($request);
-        $rows = CustomerNotification::query()->where('customer_id', $customerId)
+        $query = CustomerNotification::query()->where('customer_id', $customerId);
+        $filter = Validator::make($request->query(), [
+            'category' => ['nullable', 'in:all,order,payment,warehouse,delivery,support,general'],
+            'unread' => ['nullable', 'in:1'],
+            'page' => ['nullable', 'integer', 'min:1'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+        ])->validate();
+        if (($filter['unread'] ?? null) === '1') {
+            $query->whereNull('read_at');
+        }
+        $categories = [
+            'order' => ['order', 'purchase'],
+            'payment' => ['deposit', 'payment', 'deposit_requested', 'deposit_paid', 'deposit_reminder', 'deposit_reconciliation', 'voucher_payment_requested', 'voucher_paid', 'voucher_reconciliation', 'checkout_voucher_issued'],
+            'warehouse' => ['cn_warehouse', 'vn_warehouse', 'pickup_warehouse_confirmation'],
+            'delivery' => ['delivery'], 'support' => ['support', 'information', 'support_case_updated'], 'general' => ['general'],
+        ];
+        if (isset($categories[$filter['category'] ?? ''])) {
+            $query->whereIn('type', $categories[$filter['category']]);
+        }
+        $rows = $query
             ->latest('id')->paginate(min(100, max(1, (int) $request->query('per_page', 20))));
 
         return response()->json([
@@ -153,6 +184,8 @@ class CustomerFinanceController extends Controller
                 'type' => $notification->type,
                 'title' => $notification->title,
                 'body' => $notification->body,
+                'source' => $notification->metadata['source'] ?? ($notification->type === 'deposit_reminder' && $notification->sent_by ? 'staff' : 'system'),
+                'priority' => $notification->metadata['priority'] ?? 'normal',
                 'action_url' => $notification->action_url,
                 'sent_at' => $notification->sent_at?->toIso8601String(),
                 'read_at' => $notification->read_at?->toIso8601String(),
@@ -208,7 +241,7 @@ class CustomerFinanceController extends Controller
     {
         $data = Validator::make($request->all(), ['idempotency_key' => ['required', 'string', 'max:100'], 'vip_cod_prepayment_vnd' => 'sometimes|integer|min:1'])->validate();
         $owned = PaymentVoucher::query()->where('customer_id', $this->customerId($request))->findOrFail($voucher);
-        $enabled = $owned->voucher_type === 'deposit'
+        $enabled = $owned->isDeposit()
             ? config('sepay.deposit_auto_confirmation_enabled') === true
             : config('sepay.direct_voucher_payment_enabled') === true;
         if (! $enabled) {
@@ -309,7 +342,7 @@ class CustomerFinanceController extends Controller
 
     private function voucherPayload(PaymentVoucher $voucher): array
     {
-        $checkoutMethod = $voucher->voucher_type !== 'deposit' ? $voucher->deliveryRequest?->checkout_method : null;
+        $checkoutMethod = ! $voucher->isDeposit() ? $voucher->deliveryRequest?->checkout_method : null;
         $carrier = $checkoutMethod === 'cod' ? GhnStagingDispatch::customerSummary($voucher->id) : null;
 
         return [
@@ -317,14 +350,17 @@ class CustomerFinanceController extends Controller
             'status' => $voucher->status, 'total_vnd' => $this->ledgerService->vnd($voucher->getRawOriginal('total_amount')),
             'paid_vnd' => $this->ledgerService->vnd($voucher->getRawOriginal('paid_amount')),
             'remaining_vnd' => $this->finance->voucherRemaining($voucher),
+            'financial_position'=>app(\App\Services\Finance\FinancialReadService::class)->positionSummary($voucher),
+            'financial_adjustments'=>app(\App\Services\Finance\FinancialReadService::class)->voucherDocuments($voucher),
             'checkout_method' => $checkoutMethod,
             'carrier_collection_status' => $carrier['carrier_cod_state'] ?? null,
             'can_pay_checkout_cod_directly' => $voucher->relationLoaded('collectionAuthorization')
                 && app(PaymentCollectionService::class)->checkoutCodPaymentFallback($voucher, $voucher->collectionAuthorization),
-            ...($voucher->voucher_type !== 'deposit' && GhnStagingDispatch::paymentHeld($voucher->id)
+            ...(! $voucher->isDeposit() && GhnStagingDispatch::paymentHeld($voucher->id)
                 ? ['direct_payment_held' => true] : []),
             'content' => $voucher->note ?: ($voucher->order?->code ? 'Thanh toán đơn '.$voucher->order->code : null),
             'charge_breakdown' => $this->shippingChargeBreakdown($voucher),
+            'gross_before_deductions_vnd' => $this->ledgerService->vnd($voucher->componentSubtotal()),
             'order_code' => $voucher->order?->code,
             'expires_at' => $voucher->expires_at?->toIso8601String(),
             'paid_at' => $voucher->paid_at?->toIso8601String(),
@@ -335,27 +371,28 @@ class CustomerFinanceController extends Controller
     private function shippingChargeBreakdown(PaymentVoucher $voucher): array
     {
         $items = $voucher->items->groupBy('item_type');
-        if (! $items->has(ChinaPurchaseShipping::ITEM_TYPE)) {
+        if ($items->isEmpty()) {
             return [];
         }
         $lines = [];
-        foreach ([
+        $labels = [
             'order_amount' => 'Tiền hàng',
+            'purchase_fee' => 'Phí mua hộ',
+            'deposit' => 'Tiền đặt cọc',
             ChinaPurchaseShipping::ITEM_TYPE => 'Phí vận chuyển nội địa Trung Quốc',
             'weight_fee' => 'Cước Trung Quốc → Việt Nam',
             'domestic_shipping' => 'Phí giao nội địa Việt Nam',
             'surcharge' => 'Phụ phí',
             PaymentVoucherItem::TYPE_DEPOSIT_APPLIED => 'Tiền cọc đã áp dụng',
             PaymentVoucherItem::TYPE_CUSTOMER_CREDIT => 'Tiền dư đã áp dụng',
-        ] as $type => $label) {
-            if (! $items->has($type)) {
-                continue;
-            }
-            if ($type === ChinaPurchaseShipping::ITEM_TYPE) {
+        ];
+        foreach ($items as $type => $group) {
+            $label = $labels[$type] ?? null;
+            if ($type === ChinaPurchaseShipping::ITEM_TYPE || $label === null) {
                 foreach ($items[$type] as $item) {
                     $code = $item->metadata['purchase_code'] ?? '';
                     $lines[] = [
-                        'id' => $type.'-'.$item->id, 'description' => $code === '' ? $label : $label.' · '.$code,
+                        'id' => $type.'-'.$item->id, 'description' => $code === '' ? ($label ?? $item->description ?? $type) : $label.' · '.$code,
                         'amount_vnd' => $this->ledgerService->vnd($item->amount),
                     ];
                 }
@@ -363,6 +400,15 @@ class CustomerFinanceController extends Controller
                 continue;
             }
             $lines[] = ['id' => $type, 'description' => $label, 'amount_vnd' => $this->ledgerService->vnd($items[$type]->sum('amount'))];
+        }
+
+        // Older vouchers can store an official discount in the voucher header
+        // without a deduction item. Display it only when those stored figures
+        // reconcile exactly; never fabricate an adjustment for a fee voucher.
+        $legacyDiscount = $this->ledgerService->vnd($voucher->getRawOriginal('discount_amount')) - $voucher->itemDiscountTotal();
+        if (! $items->has('purchase_fee') && $legacyDiscount > 0
+            && array_sum(array_column($lines, 'amount_vnd')) - $legacyDiscount === $this->ledgerService->vnd($voucher->getRawOriginal('total_amount'))) {
+            $lines[] = ['id' => 'legacy_discount', 'description' => 'Khấu trừ theo phiếu gốc', 'amount_vnd' => -$legacyDiscount];
         }
 
         return $lines;

@@ -22,6 +22,12 @@ class VietnamWarehouseResolver
         return $this->service->findBatchByCode($args['batch_code']);
     }
 
+    public function batches(): Builder
+    {
+        // Reuse the established warehouse assignment scope; VN read does not grant CN operations.
+        return app(CnBatchResolver::class)->list()->whereHas('vnBatchReceipt');
+    }
+
     public function vietnamWarehouseReceipt($_, array $args): array
     {
         $batch = $this->service->findBatchByCode($args['batch_code']);

@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useLocation } from "react-router";
 import { Alert, Button, Card, Input, Select, Space, Table, Typography } from "antd";
 import { useGetIdentity } from "@refinedev/core";
 import { crossBorderRequest } from "../../providers/crossBorderTransport";
@@ -14,6 +15,8 @@ type Workspace = { offerings: Offering[]; packages: Package[]; batches: PartnerB
 
 export function PartnerBatchPage() {
   const { data: user } = useGetIdentity<User>();
+  const {search:lookupSearch}=useLocation();
+  const lastLookup=useRef<string|null>(null);
   const [data, setData] = useState<Workspace>();
   const [offering, setOffering] = useState<number>();
   const [tracking, setTracking] = useState("");
@@ -32,12 +35,20 @@ export function PartnerBatchPage() {
     if (offering) query.set("offering_id", String(offering));
     if (tracking.trim()) query.set("tracking", tracking.trim());
     void crossBorderRequest<Workspace>(`partner-transport?${query}`, "GET", undefined, abort.signal).then((result) => {
-      if (!abort.signal.aborted) { setData(result); setLoading(false); }
+      if (!abort.signal.aborted) {
+        setData(result); setLoading(false);
+        const id = new URLSearchParams(lookupSearch).get('batch');
+        if (id && id!==lastLookup.current && hasPermission(user, 'cn_batches.read')) {
+          const found=result.batches.find(batch => String(batch.id) === id);
+          if(found)setReviewBatch(found);else setError('Không tìm thấy lô trong phạm vi được phép xem.');
+          lastLookup.current=id;
+        }
+      }
     }).catch((reason) => {
       if (!abort.signal.aborted) { setError(reason.message); setLoading(false); }
     });
     return () => abort.abort();
-  }, [offering, tracking, revision]);
+  }, [offering, tracking, revision, lookupSearch, user]);
 
   const refresh = () => { setLoading(true); setRevision((value) => value + 1); };
   const create = async () => {

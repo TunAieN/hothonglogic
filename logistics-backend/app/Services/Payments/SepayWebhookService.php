@@ -147,16 +147,16 @@ class SepayWebhookService
                     if (! $voucher || (int) $voucher->customer_id !== (int) $intent->customer_id) {
                         return $this->reconcile($event, 'voucher_customer_mismatch');
                     }
-                    if ($voucher->order?->status === 'cancelled' || $voucher->status === 'cancelled') {
+                    if (($voucher->order?->status === 'cancelled' && !\App\Services\Finance\FinancialCancellationService::isApprovedSettlement($voucher)) || $voucher->status === 'cancelled') {
                         return $this->reconcile($event, 'order_or_voucher_cancelled');
                     }
                     if ($voucher && GhnStagingDispatch::paymentHeld($voucher->id, lock: true)) {
                         return $this->reconcile($event, 'ghn_staging_cod_held');
                     }
-                    if ($voucher?->voucher_type === 'deposit' && config('sepay.deposit_auto_confirmation_enabled') !== true) {
+                    if ($voucher?->isDeposit() && config('sepay.deposit_auto_confirmation_enabled') !== true) {
                         return $this->reconcile($event, 'deposit_auto_confirmation_disabled');
                     }
-                    if ($voucher?->voucher_type !== 'deposit' && config('sepay.direct_voucher_payment_enabled') !== true) {
+                    if (! $voucher?->isDeposit() && config('sepay.direct_voucher_payment_enabled') !== true) {
                         return $this->reconcile($event, 'direct_voucher_payment_disabled');
                     }
                     $vipCodPrepayment = (bool) ($intent->metadata['vip_cod_prepayment'] ?? false);
@@ -181,7 +181,7 @@ class SepayWebhookService
                     );
                     $intent->update(['status' => 'completed', 'completed_at' => now(),
                         'payment_transaction_id' => $result['transaction']->id]);
-                    if ($result['voucher']->voucher_type === 'deposit') {
+                    if ($result['voucher']->isDeposit()) {
                         $this->notifications->depositPaid($result['voucher'], $result['transaction']);
                     } elseif ($result['voucher']->status === PaymentVoucher::STATUS_PAID) {
                         $this->notifications->voucherPaid($result['voucher'], $result['transaction']);
@@ -199,6 +199,18 @@ class SepayWebhookService
                 return $event->fresh();
             });
         } catch (Throwable $exception) {
+            // No raw SQL, bindings, bank details or exception object in logs.
+            try {
+                $details = ['event_id' => $eventId, 'exception_class' => $exception::class];
+                if ($exception instanceof QueryException) {
+                    $details['sqlstate'] = $exception->errorInfo[0] ?? null;
+                    $details['driver_code'] = $exception->errorInfo[1] ?? null;
+                }
+                $details['trace'] = array_map(static fn (array $frame) => array_intersect_key($frame, array_flip(['file', 'line', 'class', 'function'])), array_slice($exception->getTrace(), 0, 12));
+                \Illuminate\Support\Facades\Log::error('sepay.processing_failed', $details);
+            } catch (Throwable) {
+                // Persistence/retry must not depend on log storage availability.
+            }
             return $this->recordProcessingFailure($eventId, $exception);
         }
     }
@@ -364,7 +376,11 @@ class SepayWebhookService
             return null;
         }
         try {
-            return Carbon::parse((string) $value);
+            // SePay's timezone-less transactionDate is Vietnam local time.
+            // Normalize explicit offsets too before Eloquent writes a zone-less
+            // SQL datetime, so expiry comparisons use the application's clock.
+            return Carbon::parse((string) $value, 'Asia/Ho_Chi_Minh')
+                ->setTimezone((string) config('app.timezone', 'UTC'));
         } catch (Throwable) {
             return null;
         }

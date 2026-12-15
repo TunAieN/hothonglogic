@@ -2,7 +2,7 @@
 export function displayText(value) {
   if (value == null) return '';
   if (typeof value !== 'object') return String(value);
-  try { return JSON.stringify(value, null, 2); } catch { return 'Không thể hiển thị chi tiết dữ liệu này.'; }
+  return 'Chi tiết này chưa có định dạng hiển thị. Vui lòng mở trang liên quan hoặc liên hệ nhân viên.';
 }
 
 export function formatMessageBlocks(value) {
@@ -26,6 +26,15 @@ export function formatMessageBlocks(value) {
   lines.forEach((line, index) => {
     const trimmed = line.trim();
     if (!trimmed) { pushParagraph(); return; }
+    const tableCells = row => row.trim().replace(/^\||\|$/g, '').split('|').map(cell => cell.trim());
+    const separator = row => /^\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?$/.test(row.trim());
+    if (separator(line) && index > 0 && blocks.at(-1)?.type === 'table') return;
+    if (trimmed.includes('|') && separator(lines[index + 1] || '')) {
+      pushParagraph(); blocks.push({ type: 'table', headers: tableCells(line), rows: [] }); return;
+    }
+    if (trimmed.includes('|') && blocks.at(-1)?.type === 'table' && lines[index - 1]?.trim()) {
+      blocks.at(-1).rows.push(tableCells(line)); return;
+    }
     const heading = trimmed.match(/^#{1,4}\s+(.+?)\s*#*$/);
     const note = trimmed.match(/^(Lưu ý|Ghi chú|Ví dụ|Cảnh báo|Quan trọng|Note|Warning):\s*(.*)$/iu);
     const item = trimmed.match(/^(?:([-•*])\s+|(\d{1,3})[.)]\s+)(.+)$/);

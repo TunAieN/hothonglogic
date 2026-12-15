@@ -1,4 +1,21 @@
 .workspace { display: grid; gap: 14px; margin-top: 14px; color: #14283f; font-size: 13px; min-width: 0; }
+.shippingBody { display: grid; gap: 14px; padding: 14px; min-width: 0; }
+.deliveryColumns { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); align-items: start; gap: 14px; }
+.shippingCard .service { padding: 12px; gap: 10px 16px; min-height: 74px; border-radius: 10px; }
+.shippingCard .serviceName { flex-basis: 170px; }
+.shippingCard .serviceRoute { min-width: 0; }
+.shippingCard .serviceRoute > span { overflow-wrap: anywhere; }
+.shippingCard .header { padding: 12px; }
+.shippingCard .header h2 { font-size: 14px; }
+.shippingCard .shipmentRow { flex-wrap: wrap; }
+.shippingCard .journey { margin-left: 42px; }
+.shippingCard .address { -webkit-line-clamp: unset; }
+.emptyShipment { display: grid; justify-items: center; gap: 12px; padding: 16px; color: #52657e; background: linear-gradient(#fff,#f4f8ff); }
+.emptyShipment p { margin: 0; justify-self: start; font-size: 12px; }
+.emptyShipment > svg { color: #a8c8ef; margin-block: 10px; }
+.progressActions { padding: 14px 16px; border-top: 1px solid #e2e9f2; }
+.progressActions > div { margin: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.progressActions :is(button,a) { min-height: 39px; border-radius: 9px; font-size: 12px; }
 .card { min-width: 0; border: 1px solid #e2e9f2; border-radius: 14px; background: #fff; overflow: hidden; }
 .header { display: flex; align-items: center; gap: 8px; min-height: 49px; padding: 12px 16px; border-bottom: 1px solid #edf1f7; }
 .header > svg { color: #1769e8; flex: none; }
@@ -53,6 +70,7 @@
 .stepper li:not(:last-child)::after { content: ''; position: absolute; top: 15px; left: calc(50% + 17px); right: calc(-50% + 17px); height: 2px; background: #e2e9f2; }
 .stepIcon { z-index: 1; width: 32px; height: 32px; border: 1px solid #dce4ef; border-radius: 50%; display: grid; place-items: center; color: #738198; background: #f3f6fa; }
 .stepper .done { color: #176c3e; }
+.stepper .done:not(:last-child)::after { background: #b7dcc5; }
 .done .stepIcon { color: #fff; background: #2e9d5c; border-color: #2e9d5c; }
 .stepper .current { color: #1457bd; font-weight: 700; }
 .current .stepIcon { border: 2px solid #1769e8; background: #e7f0ff; color: #1457bd; box-shadow: 0 0 0 3px #f2f7ff; }
@@ -78,9 +96,11 @@
 .history time, .history small { display: block; margin-top: 3px; color: #52657e; font-size: 12px; }
 .history p { margin: 4px 0; overflow-wrap: anywhere; font-size: 12px; }
 .history [class*='statusBadge'] { margin-top: 5px; padding: 3px 7px; font-size: 11px; }
-.workspace :is(button, a, summary):focus-visible { outline: 2px solid #1769e8; outline-offset: 3px; border-radius: 4px; }
+.workspace :is(button, a, summary):focus-visible, .shippingCard :is(button, a, summary):focus-visible, .progress :is(button, a, summary):focus-visible { outline: 2px solid #1769e8; outline-offset: 3px; border-radius: 4px; }
 @media(max-width: 900px) { .twoColumns { grid-template-columns: minmax(0, 1fr); } .service { gap: 12px 18px; } }
 @media(max-width: 600px) {
+  .shippingBody { padding: 12px; }
+  .deliveryColumns { grid-template-columns: minmax(0,1fr); }
   .header { padding: 12px; flex-wrap: wrap; } .header h2 { font-size: 15px; }
   .service { padding: 13px; gap: 10px; }
   .serviceName { flex-basis: calc(100% - 90px); }

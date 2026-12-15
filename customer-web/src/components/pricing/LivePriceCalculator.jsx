@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Calculator, Check, ChevronDown, CircleHelp, MapPin } from "lucide-react";
 import { estimatePublicPricing, money, dateTime } from "../../api/publicPricing.js";
 import styles from "./PricingWorkspace.module.css";
@@ -22,8 +22,10 @@ export default function LivePriceCalculator({ catalogue, selection, onSelection,
   const option = catalogue.options.find((o) => o.key === selection);
   const effectiveDelivery=deliveryMethod ?? form.delivery_method;
   const domesticOptions=catalogue.domestic || {ready:false,reason:"Chưa tải được thông tin GHN.",warehouses:[],saved_addresses:[]};
-  const journeyDomestic=domesticInput || {...address,warehouse_id:option?.warehouse_id || domesticOptions.warehouses?.[0]?.id,insurance_value:form.insurance_value || 0,
-    packages:[{weight_kg:form.weight_kg,length:form.actual_length || null,width:form.actual_width || null,height:form.actual_height || null}]};
+  const originWarehouseId=option?.warehouse_id || domesticOptions.warehouses?.[0]?.id;
+  const journeyDomestic=useMemo(()=>domesticInput || {...address,warehouse_id:originWarehouseId,insurance_value:form.insurance_value || 0,
+    packages:[{weight_kg:form.weight_kg,length:form.actual_length || null,width:form.actual_width || null,height:form.actual_height || null}]},
+    [domesticInput,address,originWarehouseId,form.insurance_value,form.weight_kg,form.actual_length,form.actual_width,form.actual_height]);
   const selectedMethod=activeMethod || (option ? methodKey(option) : "normal");
   const requestKey = JSON.stringify([form, dimensions, selection, option, catalogue.fetched_at, revision,effectiveDelivery,journeyDomestic,selectedMethod]);
   const state = response.key === requestKey ? response : {};
@@ -35,18 +37,25 @@ export default function LivePriceCalculator({ catalogue, selection, onSelection,
     const timer = setTimeout(async () => {
       setState({ key:requestKey, loading:true });
       try {
+        const quoteOptions = catalogue.quoted_additional_service_ids ?? catalogue.additional_services.map(service => service.id);
+        const quoteIds = form.additional_services.filter(id => quoteOptions.includes(id));
         const result = await estimatePublicPricing({ ...form,
+          additional_services: quoteIds,
           delivery_method:effectiveDelivery,
           ...(effectiveDelivery==="delivery" ? {domestic:journeyDomestic} : {}),
           measurement_mode: dimensions ? "dimensions" : "weight",
           ...(dimensions ? {} : { actual_length:"", actual_width:"", actual_height:"" }),
           service_id:option?.service_id, route_id:option?.route_id, warehouse_id:option?.warehouse_id,
         }, controller.signal);
-        if (!controller.signal.aborted) setState({ key:requestKey, result });
+        const awaitingQuote = catalogue.additional_services.filter(service =>
+          form.additional_services.includes(service.id) && !quoteOptions.includes(service.id));
+        if (!controller.signal.aborted) setState({ key:requestKey, result: {
+          ...result, missing: [...(result.missing || []), ...awaitingQuote.map(service => `${service.name}: cần xác nhận báo giá.`)],
+        } });
       } catch (error) { if (!controller.signal.aborted) setState({ key:requestKey, error:error.message, fields:error.fields }); }
     }, 350);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [form, dimensions, option, submitted, requestKey,effectiveDelivery,domesticInput]);
+  }, [form, dimensions, option, submitted, requestKey,effectiveDelivery,journeyDomestic,catalogue]);
   function input(key, label, props = {}) {
     const error = state.fields?.[key]?.[0];
     return <label className={styles.field}>{label}<input aria-label={label} type="number" step="any" min="0" {...props} value={form[key]} onChange={(e) => update(key, e.target.value)} aria-invalid={!!error} aria-describedby={error ? `error-${key}` : undefined} />{error && <small id={`error-${key}`} className={styles.fieldError}>{error}</small>}</label>;
@@ -88,7 +97,7 @@ export default function LivePriceCalculator({ catalogue, selection, onSelection,
       <label className={styles.field}>Kho nhận Việt Nam / Kho gửi GHN<select value={journeyDomestic.warehouse_id || ""} onChange={e=>{const next=catalogue.options.find(o=>methodKey(o)===selectedMethod && String(o.warehouse_id)===e.target.value);if(next)onSelection(next.key);}}>{domesticOptions.warehouses?.map(w=><option key={w.id} value={w.id} disabled={!catalogue.options.some(o=>methodKey(o)===selectedMethod && o.warehouse_id===w.id)}>{w.name}</option>)}</select></label>
       {effectiveDelivery==='delivery' && <><JourneyAddressFields options={domesticOptions} value={address} onChange={setAddress} errors={result?.domestic?.fields || {}}/>{input("insurance_value","Giá trị khai giá (VND)",{step:"1",placeholder:"Không khai giá: để trống"})}</>}
       <div className={styles.result} aria-live="polite" aria-busy={!!state.loading}>
-        <section className={styles.known}><h3>Khoản đã xác định <CircleHelp size={14} /></h3><dl>{isPurchase && <><div><dt>Tiền hàng (VND)</dt><dd>{displayMoney(goods?.amount_vnd)}</dd></div><div><dt>Phí mua hộ</dt><dd>Chờ xác nhận</dd></div></>}<div><dt>Cước Trung Quốc – Việt Nam</dt><dd>{displayMoney(freight?.amount_vnd)}</dd></div><div><dt>Giao nội địa Việt Nam</dt><dd>{effectiveDelivery==="pickup"?"Không giao nhà":displayMoney(result?.domestic?.customer_fee_vnd)}</dd></div><div className={styles.total}><dt>Tổng khoản đã xác định</dt><dd>{displayMoney(result?.known_total_vnd)}</dd></div></dl></section>
+        <section className={styles.known}><h3>Khoản đã xác định <CircleHelp size={14} /></h3><dl>{isPurchase && <><div><dt>Tiền hàng (VND)</dt><dd>{displayMoney(goods?.amount_vnd)}</dd></div><div><dt>Phí mua hộ</dt><dd>{displayMoney(result?.lines?.find(line=>line.code==="purchase_fee")?.amount_vnd)}</dd></div></>}<div><dt>Cước Trung Quốc – Việt Nam</dt><dd>{displayMoney(freight?.amount_vnd)}</dd></div><div><dt>Giao nội địa Việt Nam</dt><dd>{effectiveDelivery==="pickup"?"Không giao nhà":displayMoney(result?.domestic?.customer_fee_vnd)}</dd></div><div className={styles.total}><dt>Tổng khoản đã xác định</dt><dd>{displayMoney(result?.known_total_vnd)}</dd></div></dl></section>
         <section className={styles.pending}><h3>Cần báo giá / xác nhận</h3><ul>{missing.map((item) => <li key={item}><Check size={14} /><span>{item}</span></li>)}</ul></section>
       </div>
       {state.loading && <p role="status" className={styles.resultMessage}>Đang lấy giá và tính chi phí…</p>}

@@ -41,7 +41,16 @@ final class DispatchEligibilityService
                             $payment->whereNull('payment_voucher_id');
                         }
                         $payment->orWhereHas('paymentVoucher', fn (Builder $voucher) => $voucher
-                            ->where('status', PaymentVoucher::STATUS_PAID)->whereColumn('paid_amount', '>=', 'total_amount'));
+                            ->where('status', PaymentVoucher::STATUS_PAID)->where(function(Builder $position){
+                                // Preserve the legacy predicate exactly. Enrolled
+                                // vouchers can settle below the original total only
+                                // through the approved net-position projection.
+                                if(!\App\Services\Finance\FinancialSchema::installed()){
+                                    $position->whereColumn('paid_amount', '>=', 'total_amount');return;
+                                }
+                                $position->where(fn(Builder $legacy)=>$legacy->whereNull('financial_version')->whereColumn('paid_amount', '>=', 'total_amount'))
+                                    ->orWhere(fn(Builder $net)=>$net->whereNotNull('financial_version')->whereRaw('('.PaymentVoucher::remainingSql().') <= 0'));
+                            }));
                     });
                 }
                 if ($installed) {
@@ -65,7 +74,7 @@ final class DispatchEligibilityService
                     ->where(fn (Builder $state) => $state->whereNull('error_resolution_status')->orWhere('error_resolution_status', 'resolved'))
                     ->whereHas('paymentVoucher', fn (Builder $voucher) => $voucher
                         ->whereIn('status', [PaymentVoucher::STATUS_WAITING_PAYMENT, PaymentVoucher::STATUS_PARTIAL_PAID])
-                        ->whereRaw(PaymentVoucher::REMAINING_VND_SQL.' > 0')
+                        ->whereRaw(PaymentVoucher::remainingSql().' > 0')
                         ->whereHas('collectionAuthorization', fn (Builder $case) => $case->where('status', 'approved')
                             ->whereNull('shipping_task_id')->where('approval_expires_at', '>', now())
                             ->where(function (Builder $method) use ($postpaid, $codMethods, $checkoutApprovals) {
@@ -74,7 +83,7 @@ final class DispatchEligibilityService
                                 }
                                 if ($postpaid) {
                                     $method->orWhere(fn (Builder $credit) => $credit->where('method', 'postpaid')
-                                        ->whereRaw('approved_vnd >= ('.PaymentVoucher::REMAINING_VND_SQL.')'));
+                                        ->whereRaw('approved_vnd >= ('.PaymentVoucher::remainingSql().')'));
                                 }
                                 if ($codMethods !== []) {
                                     $method->orWhere(fn (Builder $cod) => $cod->whereIn('method', $codMethods)
@@ -84,7 +93,7 @@ final class DispatchEligibilityService
                                         ->when($this->vipCod->enabled(), fn (Builder $reserved) => $reserved
                                             ->whereNotNull('vip_cod_snapshot')->whereNull('vip_cod_released_at'))
                                         ->where('approved_vnd', '<=', $this->vipCod->enabled() ? $this->vipCod->carrierLimit() : $this->codLimit())
-                                        ->whereRaw('approved_vnd = ('.PaymentVoucher::REMAINING_VND_SQL.')')
+                                        ->whereRaw('approved_vnd = ('.PaymentVoucher::remainingSql().')')
                                         ->whereHas('voucher.deliveryRequest', fn (Builder $request) => $request
                                             ->where('delivery_method', DeliveryRequest::METHOD_DELIVERY)
                                             ->where('status', DeliveryRequest::STATUS_AWAITING_PAYMENT)->whereNull('shipping_task_id')

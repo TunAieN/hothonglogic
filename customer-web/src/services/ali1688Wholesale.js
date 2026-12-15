@@ -32,14 +32,17 @@ export function quote1688(product, selections) {
     if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 100000) reason = 'Số lượng phải là số nguyên từ 1 đến 100.000.';
     else if (sku?.availability === false || (sku?.stock != null && quantity > Number(sku.stock))) reason = 'Số lượng vượt tồn kho đã xác minh.';
     else if (quantity < (Number(sku?.minimum_quantity) || 1)) reason = `SKU cần tối thiểu ${sku.minimum_quantity}.`;
-    if (row.manualPrice !== '' && row.manualPrice != null) {
+    const sourceLocked = product.metadataSource === 'extension' && (sku || !row.manual);
+    if (!sourceLocked && row.manualPrice !== '' && row.manualPrice != null) {
       units = cnyUnits(row.manualPrice); priceStatus = 'manual';
       explanation = 'Giá khách nhập thủ công; nhân viên cần xác nhận.'; quantityBasis = 'manual';
       if (units == null) reason = 'Giá nhập tay không hợp lệ (tối đa 6 chữ số thập phân).';
     } else {
       const ownTiers = sku?.quantity_price_tiers || [];
       const offerTiers = product.quantity_price_tiers || [];
-      const tiers = ownTiers.length ? ownTiers : !sku || sku.price_cny == null || (verifiedPolicy && policy.applies_to_all_skus === true) || (offerTiers.length && cnyUnits(sku.price_cny) === cnyUnits(offerTiers[0].price_cny)) ? offerTiers : [];
+      const canUseOfferTiers = (!sku && product.sku_extraction_complete && !product.has_variants)
+        || (policy.applies_to_all_skus !== false && (!verifiedPolicy || policy.applies_to_all_skus === true));
+      const tiers = ownTiers.length ? ownTiers : canUseOfferTiers && (!sku || sku.price_cny == null || policy.applies_to_all_skus === true || (offerTiers.length && cnyUnits(sku.price_cny) === cnyUnits(offerTiers[0].price_cny))) ? offerTiers : [];
       if (tiers.length) {
         const canMix = policy.quantity_basis !== 'offer' || rows.length <= 1 || policy.mixed_sku_allowed === true;
         const verifiedTierScope = verifiedPolicy && canMix && (ownTiers.length > 0 || !sku || policy.applies_to_all_skus === true);
@@ -60,7 +63,8 @@ export function quote1688(product, selections) {
       }
       if (units == null && !explanation) explanation = sku ? 'Thiếu giá riêng SKU và bảng giá nguồn có ngưỡng số lượng.' : 'Chưa xác minh phân loại hoặc chưa có giá nguồn đủ căn cứ.';
     }
-    const priceContext = { source: priceStatus === 'manual' ? 'customer_manual' : sku?.price_source?.source || product.field_sources?.price?.source || 'extension_product_source', observed_at: priceStatus === 'manual' ? null : sku?.price_source?.observed_at || product.extracted_at || null,
+    const tierSource = tier && !(sku?.quantity_price_tiers || []).includes(tier) ? policy.source || product.field_sources?.price?.source : null;
+    const priceContext = { source: priceStatus === 'manual' ? 'customer_manual' : tierSource || sku?.price_source?.source || product.field_sources?.price?.source || 'extension_product_source', observed_at: priceStatus === 'manual' ? null : sku?.price_source?.observed_at || product.extracted_at || null,
       quantity_basis: quantityBasis, minimum_quantity: tier?.minimum_quantity ?? sku?.minimum_quantity ?? product.minimum_quantity ?? null,
       verification_status: priceStatus, conditions: explanation, quantity, unit_price_cny: units == null ? null : Number(units) / Number(SCALE) };
     return { ...row, quantity, units, tier, priceStatus, explanation, priceContext, reason, subtotal: units == null ? null : units * BigInt(Number.isSafeInteger(quantity) ? quantity : 0) };
@@ -79,9 +83,11 @@ export function wholesaleCartPayloads(product, quote) {
     const attributes = row.sku?.attributes || [];
     const label = row.labelOverride || skuDisplayLabel(row.sku) || row.label || 'Phân loại chưa xác minh';
     const statusNote = row.priceStatus === 'manual' ? 'Giá nhập thủ công, cần nhân viên xác nhận.' : row.priceStatus === 'estimated' ? `Tạm tính theo giá nguồn, chưa phải giá đã chốt. ${row.explanation}` : row.units == null ? `Chưa xác minh giá, cần báo lại. ${row.explanation}` : 'Giá nguồn tham khảo, nhân viên xác nhận trước khi mua.';
-    return { platform: '1688', product_url: product.product_link, title: product.product_name, main_image: row.sku?.image || product.product_image || null,
+    return { platform: '1688', product_url: product.product_link, title: product.product_name, main_image: row.sku?.image || product.images?.[0] || product.product_image || null,
+      image_source: row.sku?.image ? 'sku' : 'offer_fallback', spec_id: row.sku?.spec_id || null,
       sku_id: row.sku?.sku_id || null, selected_attributes: Object.fromEntries(attributes.map((attribute) => [attribute.name, attribute.value])), variant_label: label,
       quantity: row.quantity, reference_price_cny: row.units == null ? null : Number(row.units) / Number(SCALE),
+      reference_price_source: product.metadataSource === 'extension' && (row.sku || !row.manual) ? 'extension' : 'customer',
       product_note: [product.note, row.labelOverride ? 'Tên phân loại khách bổ sung, cần đối chiếu SKU nguồn.' : '', !row.sku && !product.sku_extraction_complete ? 'Phân loại nhập thủ công, chưa xác minh SKU.' : '', product.sales_unit ? `Đơn vị bán: ${salesUnitLabel(product.sales_unit)}.` : '', statusNote].filter(Boolean).join('\n'),
       seller: product.seller, seller_url: product.seller_url, shop_name: product.shop_name, shop_source: product.shop_source,
       sku_required: Boolean(row.sku), offer_id: offerId, price_status: row.priceStatus,

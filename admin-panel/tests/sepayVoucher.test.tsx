@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
+import { render } from "./renderWithQuery";
 import { PaymentVoucherShow, SepayAutomationCard } from "../src/pages/payment-vouchers/show";
 const mocks = vi.hoisted(() => ({ fetch: vi.fn() }));
 vi.mock("../src/pages/payment-vouchers/api", () => ({ fetchPaymentVoucher: mocks.fetch, getPaymentErrorMessage: String, confirmPaymentTransaction: vi.fn(), cancelPaymentVoucher: vi.fn() }));

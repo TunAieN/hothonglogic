@@ -35,7 +35,7 @@ input ExportSlipFilterInput {
 
 input CreateShippingTaskInput {
   order_ids: [ID!]!
-  delivery_staff_id: ID!
+  delivery_staff_id: ID
   carrier_code: String!
   carrier_name: String
   scheduled_delivery_date: String!
@@ -261,6 +261,7 @@ type ShippingTask {
 
 type ShippingTaskFinancials {
   product_total: Float!
+  purchase_fee_total: Float!
   weight_shipping_total: Float!
   domestic_shipping_total: Float!
   surcharge_total: Float!

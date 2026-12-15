@@ -5,6 +5,20 @@ import { displayText, formatMessageBlocks, messageCopyText } from './chatbotCont
 import { allowInlineLink, textLinks } from './chatbotPresentationLinks.js';
 
 describe('chatbot answer presentation', () => {
+  it('renders a price table with accessible headers and exact displayed amounts', () => {
+    render(<ChatbotAnswerRenderer text={'| Tiền hàng | Phí mua hộ |\n| --- | --- |\n| 1.000.000đ | 3,5% |\n| 2.000.000đ | 2% |'} />);
+    expect(screen.getByRole('table')).toBeVisible();
+    expect(screen.getAllByRole('columnheader')).toHaveLength(2);
+    expect(screen.getByRole('cell', { name: '3,5%' })).toBeVisible();
+    expect(screen.getByRole('cell', { name: '2.000.000đ' })).toBeVisible();
+  });
+  it('keeps optional policy details collapsed while the direct answer stays visible', () => {
+    render(<AssistantMessageCard message={{ text: 'Đặt cọc là khoản thanh toán trước.', cards: [{ title: 'Điều kiện chi tiết', collapsed: true, fields: { 'Hướng dẫn': 'Tra theo từng phiếu để xác nhận quyền thanh toán.' } }] }} />);
+    expect(screen.getByText('Đặt cọc là khoản thanh toán trước.')).toBeVisible();
+    expect(document.querySelector('details')).not.toHaveAttribute('open');
+    fireEvent.click(screen.getByText('Xem thêm: Điều kiện chi tiết'));
+    expect(screen.getByText('Tra theo từng phiếu để xác nhận quyền thanh toán.')).toBeInTheDocument();
+  });
   it('renders explicit headings, bullets, sequential steps and original note/warning text', () => {
     render(<ChatbotAnswerRenderer text={'# Đăng ký\n\nNội dung gốc.\n\n## Thực hiện\n1. Mở biểu mẫu\n2. Kiểm tra thông tin\n\n- Họ tên\n- Email\n\nLưu ý: Mật khẩu theo hướng dẫn.\nCảnh báo: Không gửi OTP.'} />);
     expect(screen.getByRole('heading', { name: 'Đăng ký' })).toBeVisible();
@@ -60,6 +74,8 @@ describe('chatbot answer presentation', () => {
     expect(screen.getAllByText('Thông tin từ hệ thống')).toHaveLength(2);expect(screen.getByText('0')).toBeVisible();expect(screen.getByText('false')).toBeVisible();
     fireEvent.click(screen.getByRole('button',{name:'Sao chép câu trả lời'}));expect(await screen.findByText(/Chưa sao chép được/)).toBeVisible();
     expect(displayText(null)).toBe('');
+    expect(displayText({ internal_field: 'SQL private payload' })).not.toContain('internal_field');
+    expect(displayText({ internal_field: 'SQL private payload' })).not.toContain('SQL');
   });
   it('escapes HTML instead of interpreting it and preserves contact callback behavior', () => {
     const contact=vi.fn();render(<AssistantMessageCard message={{text:'<script>alert(1)</script> **Nội dung**'}} onContact={contact} />);

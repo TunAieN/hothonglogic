@@ -1,0 +1,16 @@
+extend type Query {
+    staffOrderCheckout(customer_id: ID!, items_json: String!): String!
+        @guard(with: ["api"])
+        @permission(requires: "orders.create")
+        @field(resolver: "App\\GraphQL\\Resolvers\\StaffOrderResolver@options")
+    staffOrderReceipt(draft_id: String!): String!
+        @guard(with: ["api"])
+        @permission(requires: "orders.create")
+        @field(resolver: "App\\GraphQL\\Resolvers\\StaffOrderResolver@receipt")
+}
+extend type Mutation {
+    createStaffOrder(input_json: String!): String!
+        @guard(with: ["api"])
+        @permission(requires: "orders.create")
+        @field(resolver: "App\\GraphQL\\Resolvers\\StaffOrderResolver@create")
+}

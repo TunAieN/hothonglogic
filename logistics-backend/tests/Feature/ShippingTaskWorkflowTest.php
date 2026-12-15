@@ -43,6 +43,90 @@ class ShippingTaskWorkflowTest extends TestCase
         Http::preventStrayRequests();
     }
 
+    public function test_creation_assigns_authenticated_actor_and_preserves_prior_tasks_after_account_switch(): void
+    {
+        $this->assertApprovedMysqlTestConnection();
+        [$staff,$warehouse,$order] = $this->shippingFixture();
+        [$admin,,$secondOrder] = $this->shippingFixture($warehouse);
+        $admin->role->update(['permissions'=>['all']]);
+        $service=app(ShippingTaskService::class);
+        $make=fn($order,$extra=[])=>$service->create($extra+['order_ids'=>[$order->id],'carrier_code'=>'ghn',
+            'scheduled_delivery_date'=>now()->addDay()->toDateString(),'vn_warehouse_id'=>$warehouse->id]);
+        Auth::login($staff);
+        $first=$make($order,['delivery_staff_id'=>$admin->id,'employee_id'=>$admin->id,'assignee_id'=>$admin->id,'delivery_method'=>'door_delivery']);
+        $this->assertEquals($staff->id,$first->delivery_staff_id);
+        $this->assertEquals($staff->id,$first->created_by);
+        $this->assertEquals($staff->id,$first->exportSlip->delivery_staff_id);
+        $this->assertEquals($staff->id,$first->exportSlip->created_by);
+        $this->assertSame($staff->name,$service->task($first->id)['delivery_staff_name']);
+        $this->assertSame($staff->name,$service->slip($first->exportSlip->id)['creator_name']);
+        $audit=\App\Models\AuditLog::where('action','create_shipping_task')->where('entity_id',$first->id)->firstOrFail();
+        $this->assertEquals($staff->id,$audit->user_id);
+        $this->assertEquals($staff->id,$audit->after_data['delivery_staff_id']);
+        Auth::login($admin);
+        $second=$make($secondOrder,['delivery_method'=>'warehouse_pickup']);
+        $this->assertEquals($admin->id,$second->delivery_staff_id);
+        $this->assertEquals($admin->id,$second->created_by);
+        $this->assertEquals($staff->id,$first->fresh()->delivery_staff_id);
+        $this->assertSame('warehouse_pickup',$second->delivery_method);
+        $row=collect($service->tasks([],1,100)['data'])->firstWhere('id',(string)$second->id);
+        $this->assertSame($admin->name,$row['delivery_staff_name']);
+        Http::assertNothingSent();
+    }
+
+    public function test_graphql_creation_accepts_no_staff_id_and_rejects_expired_or_unauthorized_sessions(): void
+    {
+        $this->assertApprovedMysqlTestConnection();
+        [$user,$warehouse,$order]=$this->shippingFixture();
+        $input=['order_ids'=>[$order->id],'carrier_code'=>'ghn','scheduled_delivery_date'=>now()->addDay()->toDateString(),'vn_warehouse_id'=>$warehouse->id];
+        $query='mutation($input:CreateShippingTaskInput!){createShippingTask(input:$input){task{id delivery_staff_id delivery_staff_name}}}';
+        $this->postJson('/graphql',['query'=>$query,'variables'=>['input'=>$input]])->assertOk()->assertJsonStructure(['errors']);
+        Sanctum::actingAs($user,['*'],'api');
+        $user->role->update(['permissions'=>['shipping_tasks.read']]);
+        $this->postJson('/graphql',['query'=>$query,'variables'=>['input'=>$input]])->assertOk()->assertJsonStructure(['errors']);
+        $user->role->update(['permissions'=>['shipping_tasks.create','shipping_tasks.read']]);
+        $user->unsetRelation('role');
+        $this->postJson('/graphql',['query'=>$query,'variables'=>['input'=>$input]])->assertOk()->assertJsonMissingPath('errors')
+            ->assertJsonPath('data.createShippingTask.task.delivery_staff_id',(string)$user->id);
+    }
+
+    public function test_creation_rechecks_active_actor_and_existing_warehouse_condition(): void
+    {
+        $this->assertApprovedMysqlTestConnection();
+        [$user,$warehouse,$order,$package]=$this->shippingFixture();
+        Auth::login($user);
+        $input=['order_ids'=>[$order->id],'carrier_code'=>'ghn','scheduled_delivery_date'=>now()->addDay()->toDateString(),'vn_warehouse_id'=>$warehouse->id];
+        $service=app(ShippingTaskService::class);
+        $before=ShippingTask::count();
+        User::whereKey($user->id)->update(['status'=>'inactive']);
+        try{$service->create($input);$this->fail('Inactive actor created task');}
+        catch(HttpException $error){$this->assertSame(403,$error->getStatusCode());}
+        User::whereKey($user->id)->update(['status'=>'active']);
+        $this->attachPreviewDelivery($user,$warehouse,$order,$package,35000);
+        $other=VnWarehouse::create(['code'=>'OTHER-'.uniqid(),'name'=>'Other QA','address'=>'QA']);
+        try{$service->create(array_replace($input,['vn_warehouse_id'=>$other->id,'ghn_service_id'=>200]));$this->fail('Forged warehouse accepted');}
+        catch(HttpException $error){$this->assertStringContainsString('không khớp',$error->getMessage());}
+        $this->assertSame($before,ShippingTask::count());
+        Http::assertNothingSent();
+    }
+
+    public function test_dispatch_draft_creation_and_confirmation_do_not_accept_another_authenticated_actor(): void
+    {
+        $this->assertApprovedMysqlTestConnection();
+        [$user]=$this->shippingFixture();
+        [$other]=$this->shippingFixture();
+        Auth::login($user);
+        $drafts=app(\App\Services\Shipping\ShippingDispatchDraft::class);
+        try{$drafts->issue(['delivery_staff_id'=>$other->id],$other->id);$this->fail('Spoofed draft actor accepted');}
+        catch(HttpException $error){$this->assertSame(403,$error->getStatusCode());}
+        try{$drafts->finish('not-read',$other->id,app(ShippingTaskService::class));$this->fail('Spoofed confirmation actor accepted');}
+        catch(HttpException $error){$this->assertSame(403,$error->getStatusCode());}
+        Auth::logout();
+        try{$drafts->issue([],$user->id);$this->fail('Expired actor accepted');}
+        catch(HttpException $error){$this->assertSame(401,$error->getStatusCode());}
+        Http::assertNothingSent();
+    }
+
     public function test_paid_order_is_removed_from_queue_and_generates_task_and_slip_atomically(): void
     {
         [$user, $warehouse, $order, $package] = $this->shippingFixture();

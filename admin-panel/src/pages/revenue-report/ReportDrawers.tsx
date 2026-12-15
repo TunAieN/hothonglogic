@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { CheckCircleFilled, ExportOutlined, FileTextOutlined, InfoCircleOutlined, LinkOutlined, SwapOutlined, WalletOutlined } from '@ant-design/icons';
 import { Alert, Button, Collapse, Drawer, Empty, Pagination, Skeleton, Space, Table, Tabs, Tag } from 'antd';
 import { fetchFinancialTrace, type FinancialReport, type FinancialRow, type FinancialTrace, type RevenueReportInput } from './api';
@@ -24,19 +24,25 @@ const RelatedLink = ({ row }: { row: FinancialRow }) => {
 };
 
 export function VoucherDrawer({ selected, input, onClose }: { selected?: string; input: RevenueReportInput; onClose: () => void }) {
-  const [trace, setTrace] = useState<FinancialTrace>();
   const [page, setPage] = useState(1);
   const [tab, setTab] = useState('overview');
-  const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
-  useEffect(() => { setPage(1); setTab('overview'); }, [selected]);
+  const [selection, setSelection] = useState(selected);
+  if (selection !== selected) {
+    setSelection(selected); setPage(1); setTab('overview');
+  }
+  const request = useMemo(() => ({ selected, input, page, retry }), [selected, input, page, retry]);
+  const [response, setResponse] = useState<{ request: typeof request; trace?: FinancialTrace; error?: string }>();
+  const trace = response?.request === request ? response.trace : undefined;
+  const error = response?.request === request ? response.error : undefined;
   useEffect(() => {
-    if (!selected) return;
-    const controller = new AbortController(); setTrace(undefined); setError('');
-    fetchFinancialTrace({ ...input, detailPage: page, detailPageSize: 10, detailSortField: 'date', detailSortDirection: 'desc' }, selected, controller.signal)
-      .then(r => { if (!controller.signal.aborted) setTrace(r); }).catch(e => { if (!controller.signal.aborted) setError(e.message); });
+    if (!request.selected) return;
+    const controller = new AbortController();
+    fetchFinancialTrace({ ...request.input, detailPage: request.page, detailPageSize: 10, detailSortField: 'date', detailSortDirection: 'desc' }, request.selected, controller.signal)
+      .then(trace => { if (!controller.signal.aborted) setResponse({ request, trace }); })
+      .catch(e => { if (!controller.signal.aborted) setResponse({ request, error: e.message }); });
     return () => controller.abort();
-  }, [selected, input, page, retry]);
+  }, [request]);
   const v = trace?.voucher;
   const positive = trace?.components.filter(r => r.amount != null && r.amount >= 0) ?? [];
   const deductions = trace?.components.filter(r => r.amount != null && r.amount < 0) ?? [];

@@ -1,3 +1,4 @@
+import { getAuthReadScope } from "../data/authSession";
 type CacheEntry<T> = {
   data: T;
   expiresAt: number;
@@ -5,12 +6,14 @@ type CacheEntry<T> = {
 
 const getNow = () => Date.now();
 
+const scopedKey = (key: string) => `${getAuthReadScope()}:${key}`;
+
 const readRaw = (key: string) => {
   if (typeof window === "undefined") {
     return null;
   }
 
-  return window.localStorage.getItem(key);
+  return window.localStorage.getItem(scopedKey(key));
 };
 
 export const getTtlCache = <T>(key: string): T | null => {
@@ -24,13 +27,13 @@ export const getTtlCache = <T>(key: string): T | null => {
     const entry = JSON.parse(rawValue) as CacheEntry<T>;
 
     if (!entry?.expiresAt || entry.expiresAt <= getNow()) {
-      window.localStorage.removeItem(key);
+      window.localStorage.removeItem(scopedKey(key));
       return null;
     }
 
     return entry.data;
   } catch {
-    window.localStorage.removeItem(key);
+    window.localStorage.removeItem(scopedKey(key));
     return null;
   }
 };
@@ -45,7 +48,7 @@ export const setTtlCache = <T>(key: string, data: T, ttlMs: number) => {
     expiresAt: getNow() + ttlMs,
   };
 
-  window.localStorage.setItem(key, JSON.stringify(entry));
+  window.localStorage.setItem(scopedKey(key), JSON.stringify(entry));
 };
 
 export const removeTtlCache = (key: string) => {
@@ -53,5 +56,5 @@ export const removeTtlCache = (key: string) => {
     return;
   }
 
-  window.localStorage.removeItem(key);
+  window.localStorage.removeItem(scopedKey(key));
 };

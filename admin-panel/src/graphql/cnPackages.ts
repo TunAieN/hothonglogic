@@ -35,6 +35,7 @@ export const CN_PACKAGE_FIELDS = {
     receiver { id name email phone role { id key name description permissions } }
     order {
       id
+      service_order_kind
       order_code
       status
       customer {
@@ -143,6 +144,7 @@ export const CN_PACKAGE_FIELDS = {
     receiver { id name email phone role { id key name description permissions } }
     order {
       id
+      service_order_kind
       order_code
       status
       customer {
@@ -251,6 +253,7 @@ export const CN_PACKAGE_FIELDS = {
     receiver { id name email phone role { id key name description permissions } }
     order {
       id
+      service_order_kind
       order_code
       status
       customer {
@@ -340,6 +343,8 @@ export const CN_RECEIVING_OPTIONS_QUERY = `
   }
 `;
 
+const EXPECTED_PRODUCT_FIELDS = "id name image sku color size category has_image services quantity";
+
 export const CN_PACKAGE_TRACKING_VALIDATION_QUERY = `
   query CnPackageTrackingValidation($trackingNumber: String!, $ignorePackageId: ID) {
     cnPackageTrackingValidation(
@@ -353,6 +358,7 @@ export const CN_PACKAGE_TRACKING_VALIDATION_QUERY = `
       existing_package_id
       order_code
       purchase_orders { id external_order_code shop_name }
+      consignment { order_id customer_code products { ${EXPECTED_PRODUCT_FIELDS} } }
     }
   }
 `;
@@ -381,10 +387,11 @@ export const CN_EXPECTED_INBOUND_QUERY = `
         order {
           id
           order_code
+          order_kind
           customer { id code name }
         }
         purchase_orders { id external_order_code shop_name }
-        products { id name image sku quantity }
+        products { ${EXPECTED_PRODUCT_FIELDS} }
         product_summary { allocated sku_count total_quantity }
         warehouse { id code name status }
       }

@@ -40,3 +40,12 @@ export async function retrySepayEvent(id: string) {
   const result = await client.request<{ retrySepayWebhookEvent: SepayEvent }>(mutation, { id });
   return result.retrySepayWebhookEvent;
 }
+
+/** Exact read-only navigation; native reconciliation filters and processing stay unchanged. */
+export async function fetchLookupSepayEvent(id: string) {
+  syncGraphqlAuthToken();
+  const result = await client.request<{operationsLookupEvent: SepayEvent | null}>(
+    `query LookupSepayEvent($id: ID!) { operationsLookupEvent(id: $id) { ${fields} } }`, {id},
+  );
+  return result.operationsLookupEvent;
+}

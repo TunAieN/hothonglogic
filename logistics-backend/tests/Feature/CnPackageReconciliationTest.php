@@ -45,13 +45,17 @@ class CnPackageReconciliationTest extends TestCase
             'cn_packages' => 'id INTEGER PRIMARY KEY, warehouse_id INTEGER, receiver_user_id INTEGER, receiver_name TEXT, created_by INTEGER, tracking_number TEXT UNIQUE, order_id INTEGER, order_tracking_id INTEGER, declared_value REAL, weight REAL, actual_length REAL, actual_width REAL, actual_height REAL, volume REAL, volumetric_weight REAL, chargeable_weight REAL, carrier TEXT, package_condition TEXT, status TEXT, note TEXT, received_at TEXT, created_at TEXT, updated_at TEXT',
             'cn_package_items' => 'id INTEGER PRIMARY KEY, cn_package_id INTEGER, order_item_id INTEGER, quantity INTEGER, created_at TEXT, updated_at TEXT',
             'cn_batch_packages' => 'id INTEGER PRIMARY KEY, cn_package_id INTEGER UNIQUE, cn_batch_id INTEGER, created_at TEXT, updated_at TEXT',
-            'cn_batches' => 'id INTEGER PRIMARY KEY, warehouse_id INTEGER, batch_code TEXT UNIQUE, destination_warehouse_name TEXT, status TEXT, shipping_type TEXT, expected_arrival_at TEXT, note TEXT, total_packages INTEGER, total_weight REAL, created_at TEXT, updated_at TEXT',
+            'cn_batches' => 'id INTEGER PRIMARY KEY, warehouse_id INTEGER, batch_code TEXT, destination_warehouse_name TEXT, status TEXT, shipping_type TEXT, expected_arrival_at TEXT, note TEXT, total_packages INTEGER, total_weight REAL, created_at TEXT, updated_at TEXT',
             'vn_warehouses' => 'id INTEGER PRIMARY KEY, code TEXT, name TEXT, address TEXT',
             'vn_packages' => 'id INTEGER PRIMARY KEY, cn_package_id INTEGER',
             'audit_logs' => 'id INTEGER PRIMARY KEY, user_id INTEGER, action TEXT, entity_type TEXT, entity_id INTEGER, before_data TEXT, after_data TEXT, ip TEXT, user_agent TEXT, created_at TEXT',
         ] as $table => $definition) {
             DB::statement("CREATE TABLE {$table} ({$definition})");
         }
+
+        // Preserve uniqueness with an explicit SQLite index: Laravel 12's table
+        // rebuild must not try to recreate a reserved sqlite_autoindex name.
+        DB::statement('CREATE UNIQUE INDEX cn_batches_batch_code_unique ON cn_batches (batch_code)');
 
         DB::table('roles')->insert(['id' => 1, 'permissions' => '["all"]']);
         DB::table('users')->insert([
@@ -189,6 +193,7 @@ class CnPackageReconciliationTest extends TestCase
         DB::table('cn_batches')->insert(['id' => 10, 'warehouse_id' => 7, 'batch_code' => 'DISPATCH', 'status' => 'pending']);
         DB::table('cn_batches')->insert(['id' => 11, 'warehouse_id' => 8, 'batch_code' => 'OTHER', 'status' => 'pending']);
         DB::table('cn_packages')->insert(['id' => 7, 'warehouse_id' => 7, 'tracking_number' => 'READY', 'weight' => 2,
+            'actual_length' => 10, 'actual_width' => 10, 'actual_height' => 10,
             'status' => 'matched', 'received_at' => now(), 'package_condition' => 'other']);
         DB::table('cn_package_items')->insert(['cn_package_id' => 7, 'quantity' => 1]);
         DB::table('cn_batch_packages')->insert(['cn_batch_id' => 10, 'cn_package_id' => 7]);

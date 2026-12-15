@@ -74,6 +74,7 @@ class CrossBorderBatch
 
     public function assertPackages(CnBatch $batch, Collection $packages): void
     {
+        app(ConsignmentDispatch::class)->assertBatchScope($batch, $packages);
         if (! $batch->cross_border_service_id) {
             if ($this->hasPackageSelection($packages)) {
                 throw new CnPackageInputException('Kiện có lựa chọn Trung–Việt phải được gom vào lô theo dịch vụ. Hãy tách khỏi các kiện cũ.');

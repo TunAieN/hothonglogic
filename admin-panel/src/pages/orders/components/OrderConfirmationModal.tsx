@@ -144,6 +144,7 @@ export function OrderConfirmationModal({
   const items = order?.items ?? [];
   const hasSellerData = items.length > 0 && items.some((item) => Boolean(item.shop_name || item.seller || item.shop_id));
   const hasValidProducts = items.length > 0 && items.every((item) => item.product_name && Number(item.quantity) > 0 && Number(item.price_cny) > 0);
+  const productTotal = preview?.product_total_cny ?? (hasValidProducts ? items.reduce((sum, item) => sum + itemSubtotal(item), 0) : null);
   const selectedRisk = policies.find((policy) => policy.code === riskLevel);
   const needsException = waiveDeposit || Boolean(selectedRisk?.requires_manager_approval);
   const disabledReasons = [
@@ -152,6 +153,7 @@ export function OrderConfirmationModal({
     policiesError ? "Danh mục rủi ro đang lỗi; hãy thử tải lại." : null,
     previewLoading ? "Backend đang tính tỷ lệ và số tiền đặt cọc." : null,
     previewError ? "Không lấy được breakdown đặt cọc từ backend." : null,
+    !preview ? "Chưa có breakdown đặt cọc đầy đủ từ backend." : null,
     !riskLevel ? "Chọn mức rủi ro cuối cùng sau khi kiểm tra." : null,
     riskReason.trim().length < 10 ? "Nhập căn cứ đánh giá rủi ro tối thiểu 10 ký tự." : null,
     preview && !preview.can_calculate ? preview.calculation_message : null,
@@ -217,7 +219,7 @@ export function OrderConfirmationModal({
 
   const policyMessage = preview?.vip_policy_enabled
     ? "Chính sách VIP đang có hiệu lực; tỷ lệ cuối do backend lấy theo sàn cao nhất đã cấu hình."
-    : `Chính sách cọc VIP chưa kích hoạt. Backend đang giữ mức hiện hành ${formatPercent(preview?.fallback_percent ?? 70)} khi không có sàn nào có hiệu lực.`;
+    : preview ? `Chính sách cọc VIP chưa kích hoạt. Backend đang giữ mức hiện hành ${formatPercent(preview.fallback_percent)} khi không có sàn nào có hiệu lực.` : "Chưa tải được chính sách đặt cọc từ backend.";
 
   return (
     <Modal
@@ -244,8 +246,8 @@ export function OrderConfirmationModal({
         <section className="order-confirmation__overview">
           <div className="order-confirmation__overview-cell"><span>Đơn hàng</span><Tooltip title={order?.order_code}><strong>{order?.order_code ?? "-"}</strong></Tooltip><small>{formatDateTime(order?.created_at)} · {order?.purchaseAssignment?.owner?.name ?? "Chưa phân công"}</small></div>
           <div className="order-confirmation__overview-cell order-confirmation__overview-customer"><Avatar size={34} icon={<UserOutlined />} src={order?.customer?.avatar} /><div><span>Khách hàng</span><Tooltip title={order?.customer?.email}><strong>{order?.customer?.name ?? "-"}</strong></Tooltip></div></div>
-          <div className="order-confirmation__overview-cell"><span><CrownOutlined /> VIP hiệu lực</span><strong>{preview?.vip_name ?? order?.customer?.vipTier?.name ?? order?.customer?.vip_group ?? "Chưa phân hạng"}</strong><small>{formatVnd(preview?.qualified_spend_vnd ?? Number(order?.customer?.vip_qualified_spend_vnd ?? 0))} hợp lệ</small></div>
-          <div className="order-confirmation__overview-cell order-confirmation__overview-rate"><span>Tỷ lệ đang áp dụng</span><strong>{formatPercent(preview?.recommended_percent)}</strong><small>{preview?.vip_policy_enabled ? "Theo chính sách có hiệu lực" : "Fallback hiện hành"}</small></div>
+          <div className="order-confirmation__overview-cell"><span><CrownOutlined /> VIP hiệu lực</span><strong>{preview?.vip_name ?? order?.customer?.vipTier?.name ?? order?.customer?.vip_group ?? "Chưa tải được dữ liệu"}</strong><small>{preview ? `${formatVnd(preview.qualified_spend_vnd)} hợp lệ` : "Chưa tải được chính sách VIP"}</small></div>
+          <div className="order-confirmation__overview-cell order-confirmation__overview-rate"><span>Tỷ lệ đang áp dụng</span><strong>{preview ? formatPercent(preview.recommended_percent) : "Chưa tải được dữ liệu"}</strong><small>{!preview ? "Chờ breakdown từ backend" : preview.vip_policy_enabled ? "Theo chính sách có hiệu lực" : "Fallback hiện hành"}</small></div>
         </section>
 
         {(policiesError || previewError) ? (
@@ -272,7 +274,7 @@ export function OrderConfirmationModal({
             />
             {riskLevel === "high" ? <Alert type="warning" showIcon message="Rủi ro Cao: cần ghi rõ bằng chứng và khả năng xử lý khi phát sinh vấn đề." /> : null}
             {selectedRisk?.requires_manager_approval ? <Alert type="error" showIcon message="Mức Đặc biệt bắt buộc tài khoản có quyền quản lý phê duyệt và nhập lý do phê duyệt." /> : null}
-            <div className="order-confirmation__risk-floor"><span>Phụ thêm khi chính sách bật</span><strong>{riskLevel ? formatSurcharge(preview?.risk_surcharge_percent) : "Chưa đánh giá"}</strong></div>
+            <div className="order-confirmation__risk-floor"><span>Phụ thêm khi chính sách bật</span><strong>{!preview ? "Chưa tải được dữ liệu" : riskLevel ? formatSurcharge(preview.risk_surcharge_percent) : "Chưa đánh giá"}</strong></div>
             <div className="order-confirmation__checklist-title"><strong>Tiêu chí đánh giá</strong><span>Bấm từng mục để xem căn cứ</span></div>
             <div className="order-confirmation__checklist">
               {checklist.map((item) => (
@@ -287,8 +289,8 @@ export function OrderConfirmationModal({
           </article>
 
           <article className="order-confirmation__panel">
-            <div className="order-confirmation__panel-title order-confirmation__panel-title--split"><span><CalculatorOutlined /><strong>Tính toán mức đặt cọc</strong></span><Tag color={preview?.vip_policy_enabled ? "green" : "gold"}>Chính sách VIP: {preview?.vip_policy_enabled ? "Đang hoạt động" : "Chưa kích hoạt"}</Tag></div>
-            {previewLoading ? <div className="order-confirmation__loading"><Spin /><span>Backend đang tính breakdown...</span></div> : (
+            <div className="order-confirmation__panel-title order-confirmation__panel-title--split"><span><CalculatorOutlined /><strong>Tính toán mức đặt cọc</strong></span><Tag color={!preview ? "default" : preview.vip_policy_enabled ? "green" : "gold"}>Chính sách VIP: {!preview ? "Chưa tải được dữ liệu" : preview.vip_policy_enabled ? "Đang hoạt động" : "Chưa kích hoạt"}</Tag></div>
+            {previewLoading ? <div className="order-confirmation__loading"><Spin /><span>Backend đang tính breakdown...</span></div> : preview ? (
               <>
                 <div className="order-confirmation__breakdown">
                   <div><span><CrownOutlined /> Tỷ lệ theo VIP ({preview?.vip_name ?? "Chưa phân hạng"})</span><strong>{preview?.vip_policy_enabled ? formatPercent(preview.vip_effective_percent) : <Tooltip title="Mức đề xuất trong cấu hình, chưa có hiệu lực"><span>{formatPercent(preview?.vip_proposed_percent)} <small>đề xuất</small></span></Tooltip>}</strong></div>
@@ -299,19 +301,19 @@ export function OrderConfirmationModal({
                 </div>
                 <Alert type={preview?.vip_policy_enabled ? "info" : "warning"} showIcon message={policyMessage} />
                 <div className="order-confirmation__money">
-                  <div><span>Tổng giá trị sản phẩm</span><strong>{formatCny(preview?.product_total_cny ?? 0)}</strong></div>
+                  <div><span>Tổng giá trị sản phẩm</span><strong>{productTotal == null ? "Chưa đủ dữ liệu" : formatCny(productTotal)}</strong></div>
                   <div><span>Tỷ giá {preview?.exchange_rate_locked ? "đã khóa" : "xem trước"}</span><strong>{preview?.exchange_rate ? `${Number(preview.exchange_rate).toLocaleString("vi-VN")} VND/CNY` : "Chưa có"}</strong></div>
                   <div><span>Tổng giá trị đơn (VND)</span><strong>{preview?.can_calculate ? formatVnd(preview.product_total_vnd) : "Chưa tính được"}</strong></div>
                   <div className="order-confirmation__deposit-total"><span>Số tiền cần đặt cọc ({formatPercent(preview?.recommended_percent)})</span><strong>{preview?.can_calculate && preview.deposit_amount_vnd != null ? formatVnd(preview.deposit_amount_vnd) : "Chưa đủ dữ liệu"}</strong></div>
                 </div>
                 <Alert type={preview?.can_calculate ? "info" : "error"} showIcon message={preview?.calculation_message ?? "Đang chờ dữ liệu tính toán."} />
               </>
-            )}
+            ) : <><Alert type="info" showIcon message="Chưa có dữ liệu tính đặt cọc" description="Tỷ giá, chính sách VIP và số tiền đặt cọc chỉ được hiển thị sau khi tải thành công từ backend." /><div className="order-confirmation__money"><div><span>Tổng giá trị sản phẩm</span><strong>{productTotal == null ? "Chưa đủ dữ liệu" : formatCny(productTotal)}</strong></div></div></>}
           </article>
         </section>
 
         <details className="order-confirmation__products">
-          <summary><span><ShoppingCartOutlined /><strong>Danh sách sản phẩm ({items.length})</strong></span><span>{formatCny(preview?.product_total_cny ?? items.reduce((sum, item) => sum + itemSubtotal(item), 0))} · Mở để kiểm tra</span></summary>
+          <summary><span><ShoppingCartOutlined /><strong>Danh sách sản phẩm ({items.length})</strong></span><span>{productTotal == null ? "Chưa đủ dữ liệu" : formatCny(productTotal)} · Mở để kiểm tra</span></summary>
           <div className="order-confirmation__products-body">{items.length ? <Table rowKey="id" size="small" pagination={false} dataSource={items} columns={columns} scroll={{ x: 700 }} /> : <Empty description="Đơn hàng chưa có sản phẩm" />}</div>
         </details>
       </div>

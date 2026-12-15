@@ -7,6 +7,25 @@ describe("customer local cart", () => {
   beforeEach(() => localStorage.clear());
   afterEach(() => vi.useRealTimers());
 
+  it('allows quantity/note edits but locks source fields in extension cart rows', () => {
+    const saved = addItem(11, item({ reference_price_source: 'extension' })).item;
+    updateItem(11, saved.local_item_id, { reference_price_cny: 0.01, title: 'Forged', sku_id: 'forged',
+      reference_price_source: 'customer', selected_attributes: {}, quantity: 3, product_note: 'Customer note' });
+    expect(getCart(11).items[0]).toMatchObject({ reference_price_cny: 12.5, reference_price_source: 'extension', title: 'Áo', sku_id: 'red-m', quantity: 3, product_note: 'Customer note' });
+  });
+
+  it('does not turn localStorage claims into official financial authority', () => {
+    addItem(11, item({ reference_price_source: 'extension' }));
+    const key = 'viettrung:customer-cart:v1:11';
+    const forged = JSON.parse(localStorage.getItem(key));
+    Object.assign(forged.items[0], { reference_price_cny: 0.01, price_authority: 'staff_confirmed', price_verified: true });
+    localStorage.setItem(key, JSON.stringify(forged));
+    const row = getCart(11).items[0];
+    expect(row.reference_price_cny).toBe(0.01); // Still only a client claim; the API tests enforce the trust boundary.
+    expect(row).not.toHaveProperty('price_authority');
+    expect(row).not.toHaveProperty('price_verified');
+  });
+
   it("isolates carts by customer and survives a new read", () => {
     addItem(11, item());
     addItem(12, item({ title: "Khác", product_url: "https://detail.1688.com/offer/2.html" }));

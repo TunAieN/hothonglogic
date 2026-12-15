@@ -11,7 +11,12 @@ class SupportPublicPlan
 {
     private function financeSignature(SupportCase $case): string
     {
-        return hash('sha256', $case->refunds()->whereIn('status', ['approved', 'executed', 'reconciled'])->whereNull('reversal_ledger_id')->orderBy('id')->get(['id', 'amount_vnd', 'deduction_vnd'])->toJson());
+        $refunds=$case->refunds()->whereIn('status', ['approved', 'executed', 'reconciled'])->whereNull('reversal_ledger_id')->orderBy('id')->get(['id', 'amount_vnd', 'deduction_vnd'])->toJson();
+        if (! \App\Services\Finance\FinancialSchema::installed()) return hash('sha256', $refunds);
+        $adjustments=\App\Models\FinancialAdjustment::where('support_case_id',$case->id)->whereIn('status',['approved','posted'])
+            ->orderBy('id')->get(['id','adjustment_type','total_amount_vnd','reversal_of_id'])->toArray();
+        // Keep legacy signatures stable until the case actually has adjustments.
+        return $adjustments === [] ? hash('sha256', $refunds) : hash('sha256', $refunds.json_encode($adjustments,JSON_THROW_ON_ERROR));
     }
 
     public function current(SupportCase $case): ?array
@@ -29,7 +34,9 @@ class SupportPublicPlan
         return ['id' => $event->id, 'summary' => $event->data['summary'], 'requires_acceptance' => $event->data['requires_acceptance'],
             'approved_refund_vnd' => $event->data['approved_refund_vnd'], 'deduction_vnd' => $event->data['deduction_vnd'],
             'published_at' => $event->created_at?->toISOString(), 'decision' => $decision?->data['decision'],
-            'state' => $outdated ? 'outdated' : ($decision?->data['decision'] ?? ($event->data['requires_acceptance'] ? 'waiting' : 'published'))];
+            'state' => $outdated ? 'outdated' : ($decision?->data['decision'] ?? ($event->data['requires_acceptance'] ? 'waiting' : 'published')),
+            ...(isset($event->data['consignment_change']) ? ['consignment_change' => $event->data['consignment_change']] : []),
+            ...(isset($event->data['vas_change']) ? ['vas_change' => $event->data['vas_change']] : [])];
     }
 
     public function publish(SupportCase $case, array $data, User $actor): array
@@ -56,12 +63,27 @@ class SupportPublicPlan
             }
             abort_if($resolution && ! $resolution->approved_by && $resolution->plan !== 'explain', 422, 'Phương án nghiệp vụ phải được duyệt trước khi công bố.');
             $requires = (bool) ($data['requires_acceptance'] ?? false) || in_array($resolution?->plan, ['source_update', 'return', 'exchange'], true);
+            abort_if(isset($data['consignment_change'], $data['vas_change']), 422, 'Mỗi phương án chỉ thực hiện một loại thay đổi nguồn.');
+            $vasChange = null;
+            if (isset($data['vas_change'])) {
+                abort_unless($resolution?->plan === 'source_update' && $resolution?->approved_at, 422, 'Hủy dịch vụ cần phương án sửa nguồn đã duyệt.');
+                $vasChange = app(ValueAddedChangePlan::class)->freeze($case, $data['vas_change'], $actor);
+                $requires = true;
+            }
+            $consignmentChange = null;
+            if (isset($data['consignment_change'])) {
+                abort_unless($resolution?->plan === 'source_update', 422, 'Thay đổi ký gửi cần phương án sửa nguồn đã duyệt.');
+                $consignmentChange = app(ConsignmentChangePlan::class)->freeze($case, $data['consignment_change'], $actor);
+                $requires = true;
+            }
             $refunds = $case->refunds()->whereIn('status', ['approved', 'executed', 'reconciled'])->whereNull('reversal_ledger_id')->get();
             app(SupportCaseService::class)->record($case, 'plan_published', [
                 'summary' => $data['summary'], 'requires_acceptance' => $requires, 'resolution_id' => $resolution?->id, 'resolution_version' => $resolution?->version,
                 'approved_refund_vnd' => (int) $refunds->sum('amount_vnd'), 'deduction_vnd' => (int) $refunds->sum('deduction_vnd'),
                 'idempotency_key' => $data['idempotency_key'], 'request_hash' => $hash,
                 'finance_signature' => $this->financeSignature($case),
+                ...($consignmentChange ? ['consignment_change' => $consignmentChange] : []),
+                ...($vasChange ? ['vas_change' => $vasChange] : []),
             ], $actor->id);
             $case->increment('version');
 

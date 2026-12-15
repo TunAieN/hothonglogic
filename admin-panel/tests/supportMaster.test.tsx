@@ -1,7 +1,8 @@
+import { render } from "./renderWithQuery";
 import React from 'react';
 import '../../customer-web/node_modules/@testing-library/jest-dom/vitest.js';
 import { afterEach,beforeEach,expect,it,vi } from 'vitest';
-import { cleanup,fireEvent,render,screen,waitFor } from '@testing-library/react';
+import { cleanup,fireEvent,screen,waitFor } from '@testing-library/react';
 import { PurchaseOwnershipPanel } from '../src/pages/orders/components/PurchaseOwnershipPanel';
 import { WorkResultPanel } from '../src/pages/support-center/WorkResultPanel';
 import { WorkCoordinationPanel } from '../src/pages/support-center/WorkCoordinationPanel';

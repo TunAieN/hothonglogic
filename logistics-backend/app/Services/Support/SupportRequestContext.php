@@ -106,6 +106,15 @@ class SupportRequestContext
 
     public function assertApplied(SupportCase $case, string $baseline): void
     {
+        $currentPlan = app(SupportPublicPlan::class)->current($case);
+        if (isset($currentPlan['vas_change'])) {
+            app(ValueAddedChangePlan::class)->assertApplied($case);
+            return;
+        }
+        if ($case->order?->service_order_kind === 'consignment' && $case->actions()->where('action', 'consignment_scope_change_executed')->exists()) {
+            app(ConsignmentChangePlan::class)->assertApplied($case);
+            return;
+        }
         abort_if(hash_equals($baseline, $this->fingerprint($case)), 422, 'Nguồn chưa thay đổi; nhập kết quả hoặc đổi trạng thái công việc không thực hiện nghiệp vụ nguồn.');
         $context = app(SupportCatalog::class)->context($case);
         $key = app(SupportCatalog::class)->key($case);

@@ -8,8 +8,8 @@ import AboutPage from "../pages/AboutPage.jsx";
 import HelpCenterPage from "../pages/HelpCenterPage.jsx";
 import GuideDetailPage from "../pages/GuideDetailPage.jsx";
 import FloatingSupport from "../components/layout/FloatingSupport.jsx";
-import LoginPage from "../pages/LoginPage.jsx";
-import RegisterPage from "../pages/RegisterPage.jsx";
+import AuthModal from "../components/auth/AuthModal.jsx";
+import useAuthModal from "../components/auth/useAuthModal.js";
 import CustomerPortalPage from "../pages/customer/CustomerPortalPage.jsx";
 import portalStyles from "../components/customer/CustomerPortal.module.css";
 import AuthRecoveryPage from "../pages/AuthRecoveryPage.jsx";
@@ -17,8 +17,10 @@ import CustomerSessionProvider from "../components/auth/CustomerSessionProvider.
 import { isCustomerPortalDemoPath } from "../config/customerPortal.js";
 
 export default function App() {
-  const pathname = window.location.pathname.replace(/\/+$/, "") || "/";
+  const auth = useAuthModal();
+  const { pathname } = auth;
   const isPortal = pathname === "/tai-khoan" || pathname.startsWith("/tai-khoan/");
+  const isRecovery = pathname === "/quen-mat-khau" || pathname === "/dat-lai-mat-khau";
   let page;
 
   if (isPortal) {
@@ -33,11 +35,7 @@ export default function App() {
     page = <HelpCenterPage />;
   } else if (pathname.startsWith("/huong-dan/")) {
     page = <GuideDetailPage slug={pathname.split("/").pop()} />;
-  } else if (pathname === "/dang-nhap") {
-    page = <LoginPage />;
-  } else if (pathname === "/dang-ky") {
-    page = <RegisterPage />;
-  } else if (pathname === "/quen-mat-khau" || pathname === "/dat-lai-mat-khau") {
+  } else if (isRecovery) {
     page = <AuthRecoveryPage reset={pathname === "/dat-lai-mat-khau"} />;
   } else {
     page = <><Header /><main><HeroSection /><HomeSections /></main><Footer /></>;
@@ -45,9 +43,12 @@ export default function App() {
 
   const content = isPortal
     ? <div className={portalStyles.theme}>{page}<FloatingSupport /></div>
-    : <div className="publicSite">{page}<FloatingSupport /></div>;
-  const authPage = ["/dang-nhap", "/dang-ky", "/quen-mat-khau", "/dat-lai-mat-khau"].includes(pathname);
-  return authPage || isCustomerPortalDemoPath(pathname)
+    : <div className="publicSite" onClick={isRecovery ? undefined : auth.openFromLink}>{page}<FloatingSupport /></div>;
+  return isRecovery || isCustomerPortalDemoPath(pathname)
     ? content
-    : <CustomerSessionProvider>{content}</CustomerSessionProvider>;
+    : <CustomerSessionProvider>
+        {content}
+        {auth.mode && <AuthModal mode={auth.mode} trigger={auth.trigger}
+          onSelect={auth.selectMode} onClose={auth.close} onBusyChange={auth.updateBusy} />}
+      </CustomerSessionProvider>;
 }

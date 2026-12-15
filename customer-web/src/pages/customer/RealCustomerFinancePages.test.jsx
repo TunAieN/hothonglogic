@@ -3,7 +3,7 @@ import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createCustomerTopupIntent, createVoucherSepayIntent, getCustomerFinanceSummary, getCustomerLedger,
-  getCustomerPaymentIntent, getCustomerPaymentIntents, getCustomerPaymentVouchers, payVouchersFromWallet,
+  getCustomerPaymentIntent, getCustomerPaymentIntents, getCustomerPaymentVouchers, getCustomerPaymentVoucher, payVouchersFromWallet,
   payVoucherFromWallet,
 } from "../../api/customerPortal.js";
 import { PaymentQr, RealOrderPaymentsPage, RealWalletPage } from "./RealCustomerFinancePages.jsx";
@@ -11,7 +11,7 @@ import { PaymentQr, RealOrderPaymentsPage, RealWalletPage } from "./RealCustomer
 vi.mock("../../api/customerPortal.js", () => ({
   createCustomerTopupIntent: vi.fn(), createVoucherSepayIntent: vi.fn(), estimateCustomerPricing: vi.fn(),
   getCustomerFinanceSummary: vi.fn(), getCustomerLedger: vi.fn(), getCustomerPaymentIntent: vi.fn(), getCustomerPaymentIntents: vi.fn(),
-  getCustomerPaymentVouchers: vi.fn(), getCustomerPricing: vi.fn(), payVoucherFromWallet: vi.fn(), payVouchersFromWallet: vi.fn(),
+  getCustomerPaymentVouchers: vi.fn(), getCustomerPaymentVoucher: vi.fn(), getCustomerPricing: vi.fn(), payVoucherFromWallet: vi.fn(), payVouchersFromWallet: vi.fn(),
 }));
 
 const intent = (overrides = {}) => ({
@@ -39,9 +39,68 @@ describe("redesigned finance pages", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    window.history.replaceState({}, '', '/tai-khoan/thanh-toan-don');
     getCustomerFinanceSummary.mockResolvedValue({ balance_vnd: 400000, outstanding_vnd: 350000, sepay_available: true, sepay_webhook_enabled: false });
     getCustomerPaymentVouchers.mockResolvedValue({ data: vouchers, meta: { total: 3, current_page: 1, last_page: 1 } });
     payVouchersFromWallet.mockResolvedValue({ intents: [] });
+  });
+
+  it("opens an owned linked voucher outside the current list without creating a payment", async () => {
+    window.history.replaceState({}, '', '/tai-khoan/thanh-toan-don?voucher=999');
+    getCustomerPaymentVoucher.mockResolvedValue({ voucher: { ...vouchers[0], id: 999, code: 'PT-HISTORICAL' } });
+    render(<RealOrderPaymentsPage />);
+    expect(await screen.findByRole('dialog', { name: 'Chi tiết phiếu thanh toán' })).toHaveTextContent('PT-HISTORICAL');
+    expect(getCustomerPaymentVoucher).toHaveBeenCalledWith('999', expect.objectContaining({ signal: expect.any(AbortSignal) }));
+    expect(createVoucherSepayIntent).not.toHaveBeenCalled();
+    expect(payVoucherFromWallet).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Đóng hộp thoại' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it("keeps a foreign linked-voucher error visible and never opens a detail or payment", async () => {
+    window.history.replaceState({}, '', '/tai-khoan/thanh-toan-don?voucher=888');
+    getCustomerPaymentVoucher.mockRejectedValue(new Error('Không tìm thấy phiếu thuộc tài khoản.'));
+    render(<RealOrderPaymentsPage />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Không tìm thấy phiếu thuộc tài khoản.');
+    await screen.findByText('PT0001');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(createVoucherSepayIntent).not.toHaveBeenCalled();
+    expect(payVoucherFromWallet).not.toHaveBeenCalled();
+  });
+
+  it("announces wallet success only after a completed backend result and refreshes financial reads", async () => {
+    payVoucherFromWallet.mockResolvedValue({ intent: intent({ status: "completed" }) });
+    render(<RealOrderPaymentsPage />);
+    await screen.findByText("PT0001");
+    fireEvent.click(screen.getAllByRole("button", { name: "Thanh toán" })[0]);
+    fireEvent.click(screen.getByRole("button", { name: "Xác nhận thanh toán bằng ví" }));
+    expect(await screen.findByText(/Thanh toán phiếu PT0001 đã được xác nhận thành công/)).toBeInTheDocument();
+    expect(getCustomerFinanceSummary.mock.calls.length).toBeGreaterThan(1);
+    expect(getCustomerPaymentVouchers.mock.calls.length).toBeGreaterThan(1);
+    expect(payVoucherFromWallet).toHaveBeenCalledOnce();
+  });
+
+  it("never announces success for a pending backend result", async () => {
+    payVoucherFromWallet.mockResolvedValue({ intent: intent() });
+    render(<RealOrderPaymentsPage />);
+    await screen.findByText("PT0001");
+    fireEvent.click(screen.getAllByRole("button", { name: "Thanh toán" })[0]);
+    fireEvent.click(screen.getByRole("button", { name: "Xác nhận thanh toán bằng ví" }));
+    expect(await screen.findByText(/Yêu cầu đang chờ backend xác nhận/)).toBeInTheDocument();
+    expect(screen.queryByText(/PT0001 đã được xác nhận thành công/)).not.toBeInTheDocument();
+  });
+
+  it("reads the persisted voucher after a lost commit response without repeating payment", async () => {
+    payVoucherFromWallet.mockRejectedValue(Object.assign(new Error("Kết nối bị ngắt sau commit"), { outcomeUnknown: true }));
+    getCustomerPaymentVouchers.mockResolvedValueOnce({ data: vouchers })
+      .mockResolvedValueOnce({ data: [{ ...vouchers[0], status: "paid", paid_vnd: 200000, remaining_vnd: 0 }, ...vouchers.slice(1)] });
+    render(<RealOrderPaymentsPage />);
+    await screen.findByText("PT0001");
+    fireEvent.click(screen.getAllByRole("button", { name: "Thanh toán" })[0]);
+    fireEvent.click(screen.getByRole("button", { name: "Xác nhận thanh toán bằng ví" }));
+    expect(await screen.findByText(/Backend xác nhận phiếu PT0001 đã được thanh toán/)).toBeInTheDocument();
+    expect(payVoucherFromWallet).toHaveBeenCalledOnce();
+    expect(createVoucherSepayIntent).not.toHaveBeenCalled();
   });
 
   it("filters vouchers, disables settled rows and sends one atomic wallet checkout", async () => {
@@ -96,6 +155,51 @@ describe("PaymentQr", () => {
     getCustomerFinanceSummary.mockResolvedValue({ balance_vnd: 0, outstanding_vnd: 0, sepay_available: true, sepay_webhook_enabled: false });
     getCustomerLedger.mockResolvedValue({ data: [] });
     getCustomerPaymentIntents.mockResolvedValue({ data: [], meta: { current_page: 1, last_page: 1, total: 0 } });
+  });
+
+  it("keeps the status deadline when a parent rerenders with new callbacks", async () => {
+    vi.useFakeTimers();
+    getCustomerPaymentIntent.mockResolvedValue({ intent: intent() });
+    const view = render(<PaymentQr intent={intent()} onCompleted={() => {}} onUpdated={() => {}} />);
+    for (let index = 0; index < 8; index += 1) {
+      await act(() => vi.advanceTimersByTimeAsync(1000));
+      view.rerender(<PaymentQr intent={intent()} onCompleted={() => {}} onUpdated={() => {}} />);
+    }
+    expect(getCustomerPaymentIntent).toHaveBeenCalledOnce();
+  });
+
+  it("recovers by reading the existing reference after an online event without financial POSTs", async () => {
+    vi.useFakeTimers();
+    const completed = vi.fn();
+    getCustomerPaymentIntent.mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValueOnce({ intent: intent({ status: "completed", display_status: "completed" }) });
+    render(<PaymentQr intent={intent()} onCompleted={completed} />);
+    await act(() => vi.advanceTimersByTimeAsync(8000));
+    expect(completed).not.toHaveBeenCalled();
+    await act(async () => { window.dispatchEvent(new Event("online")); await vi.advanceTimersByTimeAsync(0); });
+    expect(completed).toHaveBeenCalledOnce();
+    expect(getCustomerPaymentIntent).toHaveBeenLastCalledWith(intent().reference, expect.any(Object));
+    expect(createVoucherSepayIntent).not.toHaveBeenCalled();
+    expect(payVoucherFromWallet).not.toHaveBeenCalled();
+  });
+
+  it("refreshes wallet balance and history when a pending payment completes with its QR closed", async () => {
+    vi.useFakeTimers();
+    const pending = intent({ amount_vnd: 1325 });
+    const completed = { ...pending, status: "completed", display_status: "completed" };
+    getCustomerFinanceSummary.mockResolvedValueOnce({ balance_vnd: 0, outstanding_vnd: 0 })
+      .mockResolvedValue({ balance_vnd: 1325, outstanding_vnd: 0 });
+    getCustomerPaymentIntents.mockResolvedValueOnce({ data: [pending], meta: { current_page: 1, last_page: 1, total: 1 } })
+      .mockResolvedValue({ data: [completed], meta: { current_page: 1, last_page: 1, total: 1 } });
+    await act(async () => { render(<RealWalletPage />); });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByText("Nạp tiền thành công")).not.toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(15000));
+    expect(screen.getByText("Nạp tiền thành công")).toBeInTheDocument();
+    expect(screen.getAllByText("1.325 ₫").length).toBeGreaterThan(0);
+    expect(getCustomerPaymentIntents).toHaveBeenCalledTimes(2);
+    expect(getCustomerPaymentIntent).not.toHaveBeenCalled();
+    expect(createCustomerTopupIntent).not.toHaveBeenCalled();
   });
 
   it("shows exact QR fields, expiry and copy actions without promising automatic credit", async () => {

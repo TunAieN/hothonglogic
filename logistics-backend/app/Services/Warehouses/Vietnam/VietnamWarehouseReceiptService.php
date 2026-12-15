@@ -9,6 +9,7 @@ use App\Models\VnBatchReceipt;
 use App\Models\VnPackage;
 use App\Models\VnWarehouse;
 use App\Support\BusinessWriteGuard;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -61,6 +62,18 @@ class VietnamWarehouseReceiptService
     public function startReceipt(array $input): VnBatchReceipt
     {
         BusinessWriteGuard::assertEnabled(__METHOD__);
+
+        $receivedAt = null;
+        if (isset($input['received_at'])) {
+            try {
+                $receivedAt = CarbonImmutable::parse($input['received_at'], 'UTC')->utc();
+            } catch (\Throwable) {
+                throw new HttpException(422, 'Thời gian thực nhận không hợp lệ.');
+            }
+            if ($receivedAt->isFuture()) {
+                throw new HttpException(422, 'Thời gian thực nhận không được ở tương lai.');
+            }
+        }
 
         $batchCode = $this->normalizeBatchCode($input['batch_code'] ?? null);
 
@@ -129,7 +142,7 @@ class VietnamWarehouseReceiptService
             'other_fee' => $input['other_fee'] ?? $receipt->other_fee ?? 0,
             'note' => $this->normalizeOptionalString($input['note'] ?? $receipt->note),
             'handled_by' => $handlerId ?: $receipt->handled_by,
-            'received_at' => $input['received_at'] ?? $receipt->received_at ?? now(),
+            'received_at' => $receivedAt ?? $receipt->received_at ?? now(),
             'status' => VnBatchReceipt::STATUS_CHECKING,
             'total_expected_packages' => $expectedPackages->count(),
         ]);

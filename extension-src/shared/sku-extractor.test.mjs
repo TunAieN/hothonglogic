@@ -1,9 +1,25 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from 'node:fs';
 import "./sku-extractor.js";
 
 const extractor = globalThis.VietTrungSkuExtractor;
 const baseUrl = "https://detail.tmall.com/item.htm?id=123";
+test('real Taobao hideOtherPrice snapshot resolves only the priced SKU using subPrice', () => {
+  const fixture = JSON.parse(readFileSync(new URL('../../scripts/fixtures/taobao-selected-sku-1097328143858.json', import.meta.url)));
+  const result = extractor.normalizeContainer(fixture, 'https://item.taobao.com/item.htm?id=1097328143858&skuId=6321264759720');
+  assert.deepEqual(result.skus.map((sku) => [sku.sku_id, sku.price_cny, sku.stock]), [
+    ['6321264759718', null, 200], ['6321264759719', null, 200], ['6321264759720', 1.71, 200],
+  ]);
+  assert.equal(result.sku_extraction_complete, true);
+  assert.equal(result.skus[2].attributes.length, 2);
+});
+test('SKU ranges remain unknown and invalid promotional values cannot erase a scalar price', () => {
+  const result = extractor.normalizeContainer({ skuBase: { skus: [
+    { skuId: 'range', price: '6.17-7.60' }, { skuId: 'fallback', subPrice: { priceText: null }, price: { priceText: '7.60' } },
+  ] } }, baseUrl);
+  assert.deepEqual(result.skus.map((sku) => sku.price_cny), [null, 7.6]);
+});
 const groups = [
   { pid: "1", name: "颜色分类", values: [{ vid: "11", name: "红色", image: "//img.test/red.jpg" }, { vid: "12", name: "蓝色" }] },
   { pid: "2", name: "尺码", values: [{ vid: "21", name: "S" }, { vid: "22", name: "L" }] },

@@ -3,6 +3,7 @@ import { Layout as AntdLayout } from "antd";
 import { CustomSider, SIDEBAR_COLLAPSED_WIDTH, SIDEBAR_EXPANDED_WIDTH } from "./sider";
 import { CustomHeader } from "./header";
 import "./layout.css";
+import { NotificationComposer } from '../../pages/customer-notifications/Composer';
 
 const SIDEBAR_COLLAPSE_STORAGE_KEY = "logistics-pro:sidebar-collapsed";
 const MOBILE_MEDIA_QUERY = "(max-width: 991px)";
@@ -76,6 +77,7 @@ export const CustomLayout: React.FC<{ children: React.ReactNode }> = ({ children
       >
         <CustomHeader onMenuClick={onHeaderMenuClick} isMobile={isMobile} collapsed={collapsed} />
         <AntdLayout.Content className="admin-shell__content">{children}</AntdLayout.Content>
+        <NotificationComposer />
       </AntdLayout>
     </AntdLayout>
   );

@@ -65,6 +65,15 @@ final class FinancialReportScope
             }
         }
         $dimension = $this->packages()->whereColumn('p.payment_voucher_id', 'v.id');
+        if (! empty($this->input['orderKind'])) {
+            $q->whereExists(fn ($order) => $order->selectRaw('1')->from('orders as kind_order')->where('kind_order.service_order_kind', $this->input['orderKind'])
+                ->where(fn ($source) => $source->whereColumn('kind_order.id', 'v.order_id')->orWhereExists(fn ($p) => $p->selectRaw('1')->from('payment_voucher_packages as kind_package')
+                    ->whereColumn('kind_package.payment_voucher_id', 'v.id')->whereColumn('kind_package.order_id', 'kind_order.id'))));
+        }
+        if (! empty($this->input['vasServiceCode'])) {
+            $q->whereExists(fn ($line) => $line->selectRaw('1')->from('payment_voucher_items as vas_line')->whereColumn('vas_line.payment_voucher_id', 'v.id')
+                ->where('vas_line.item_type', 'vas_fee')->where('vas_line.metadata->service_code', $this->input['vasServiceCode']));
+        }
         $hasDimension = collect(['serviceCode', 'routeId', 'cnWarehouseId', 'partnerId', 'costStatus'])->contains(fn ($key) => ! empty($this->input[$key]));
         if ($hasDimension) {
             $q->whereExists((clone $dimension)->selectRaw('1'));

@@ -6,7 +6,7 @@ import dayjs from 'dayjs';
 import type { Dayjs } from 'dayjs';
 import dateLocale from 'antd/es/date-picker/locale/vi_VN';
 import { EventDrawer } from './EventDrawer';
-import { fetchSepayEvents, retrySepayEvent } from './api';
+import { fetchSepayEvents, fetchLookupSepayEvent, retrySepayEvent } from './api';
 import type { SepayEvent, SepaySummary } from './api';
 import { canRetry, date, dateBoundary, money, reason, statuses, today, types } from './presentation';
 import './sepay-reconciliation.css';
@@ -22,6 +22,8 @@ function errorText(error: unknown) {
   return response?.errors?.map(item => item.message).join('; ') || (error instanceof Error ? error.message : 'Không thể kết nối dữ liệu SePay.');
 }
 export const SepayReconciliationPage = () => {
+  const eventId = useRef(new URLSearchParams(window.location.search).get('event') || '').current;
+
   const reference = useRef(new URLSearchParams(window.location.search).get('reference') || '').current;
   const [range, setRange] = useState<[Dayjs, Dayjs] | null>(() => reference ? null : [dayjs(today()), dayjs(today())]);
   const [filter, setFilter] = useState<Record<string, string>>(() => ({ reference, date_from: reference ? '' : dateBoundary(today()), date_to: reference ? '' : dateBoundary(today(), true) }));
@@ -45,13 +47,20 @@ export const SepayReconciliationPage = () => {
       const result = await fetchSepayEvents(filter, page);
       if (sequence !== request.current) return;
       setRows(result.data); setTotal(result.paginatorInfo.total); setSummary(result.summary);
-      setSelected(old => old ? result.data.find(row => row.id === old.id) || null : null);
+      setSelected(old => old ? result.data.find(row => row.id === old.id) || (old.id === eventId ? old : null) : null);
     } catch (failure) {
       if (sequence !== request.current) return;
       setRows([]); setSummary(null); setTotal(0); setError(errorText(failure));
     } finally { if (sequence === request.current) setLoading(false); }
-  }, [filter, page]);
-  useEffect(() => { void load(); return () => { ++request.current; }; }, [load]);
+  }, [filter, page, eventId]);
+  useEffect(() => {
+    if (!/^\d+$/.test(eventId)) return;
+    let active = true;
+    void fetchLookupSepayEvent(eventId).then(event => { if (active) { setSelected(event); if (!event) setError('Không tìm thấy giao dịch được liên kết.'); } }).catch(() => { if (active) setError('Chưa thể mở giao dịch được liên kết. Vui lòng thử tải lại trang.'); });
+    return () => { active = false; };
+  }, [eventId]);
+  const invalidateReads = useCallback(() => { ++request.current; }, []);
+  useEffect(() => { void load(); return invalidateReads; }, [load, invalidateReads]);
   const updateFilter = (values: Record<string, string>) => { setPage(1); setSelected(null); setFilter(old => ({ ...old, ...values })); };
   const retry = (event: SepayEvent) => {
     if (!canRetry(event) || retrying) return;

@@ -6,6 +6,16 @@ use Illuminate\Database\Eloquent\Model;
 
 class VnPackage extends Model
 {
+    protected static function booted(): void
+    {
+        static::saved(function (self $package) {
+            if (! $package->received_at || ! ($package->wasRecentlyCreated || $package->wasChanged('received_at'))) return;
+            $order = $package->cnPackage?->order;
+            if ($order?->service_order_kind === 'consignment') app(\App\Services\Orders\ConsignmentNotifications::class)->send($order, 'vn-arrived:'.$package->id,
+                'Hàng ký gửi đã về kho Việt Nam', 'Kho Việt Nam đã ghi nhận kiện '.$package->tracking_number_snapshot.'. Đơn được quyết toán khi toàn bộ phạm vi đủ điều kiện.', ['vn_package_id' => $package->id]);
+        });
+    }
+
     public const STATUS_PENDING = 'pending';
 
     public const STATUS_INSPECTED = 'inspected';

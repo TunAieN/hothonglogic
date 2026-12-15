@@ -210,6 +210,7 @@ export type VietnamWarehousePackageListItem = {
   receiptId?: string;
   trackingCode: string;
   orderCode: string;
+  consignmentOrderId?: string;
   batchCode: string;
   customerName: string;
   warehouseName: string;

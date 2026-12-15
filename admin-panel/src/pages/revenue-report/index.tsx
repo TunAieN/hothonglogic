@@ -9,6 +9,7 @@ import { CalculationDrawer, VoucherDrawer } from './ReportDrawers';
 import { businessDate, initialFilters, methodGroup, metric, money, number, reportInput, filterKey } from './presentation';
 import { reportWorkbook } from './xlsx';
 import './revenue-report.css';
+import { PurchaseFeeReport } from './PurchaseFeeReport';
 
 function CashView({ report, input, onOpen }: { report: FinancialReport; input: RevenueReportInput; onOpen: (id: string) => void }) {
   const methods = report.groups.filter(g => g.dimension === 'method').map((g, i) => ({ ...g, id: i, title: methodGroup(g.label).title }));
@@ -112,7 +113,7 @@ export const RevenueReportPage = () => {
   };
   // Children receive the applied input object; table requests never update dashboard totals.
   const contentInput = input;
-  const tabs = [{ key: 'overview', label: 'Tổng quan' }, { key: 'cash', label: 'Thu tiền & công nợ' }, { key: 'freight', label: 'Giá vốn & hiệu quả' }, { key: 'quality', label: 'Chi tiết & đối soát' }];
+  const tabs = [{key:'purchase',label:'Phí mua hộ'}, { key: 'overview', label: 'Tổng quan' }, { key: 'cash', label: 'Thu tiền & công nợ' }, { key: 'freight', label: 'Giá vốn & hiệu quả' }, { key: 'quality', label: 'Chi tiết & đối soát' }];
   return <div className="revenue-report bi-workspace">
     <header className="bi-header"><div><span>VIỆT TRUNG ORDER · TÀI CHÍNH</span><h1>Báo cáo doanh thu</h1><p>Tổng quan tài chính và hiệu quả vận chuyển</p></div><Space wrap><Button ghost icon={<InfoCircleOutlined />} onClick={() => setHelp(true)}>Cách tính các chỉ số</Button><Button type="primary" icon={<DownloadOutlined />} loading={exportPage > 0} disabled={loading || !!error || !report} onClick={exportReport}>Xuất XLSX{exportPage > 0 ? ` · trang ${exportPage}` : ''}</Button></Space></header>
     <ReportFilters draft={draft} applied={input} options={options} onChange={setDraft} onApply={apply} onReset={() => setDraft(initialFilters())} loading={loading || exportPage > 0} />
@@ -124,6 +125,8 @@ export const RevenueReportPage = () => {
         <SecondaryMetrics report={report} /><div className="bi-grid bi-grid--overview"><MoneyTrend report={report} input={input} onGroup={group} /><ReceiptSources report={report} /></div><div className="bi-grid bi-grid--equal"><FeeComposition report={report} onDetails={() => setTab('quality')} /><WatchList report={report} onTab={setTab} onMissing={missing} /></div>
         <Collapse ghost className="bi-inline-collapse" items={[{ key: 'dimensions', label: 'Xem phân bổ theo kho và tuyến vận chuyển', children: <div className="bi-grid bi-grid--equal"><DimensionBreakdown report={report} dimension="warehouse" title="Tổng tiền theo phiếu tại từng kho" /><DimensionBreakdown report={report} dimension="route" title="Cước theo tuyến vận chuyển" /></div> }]} />
       </div>}
+    {tab === 'overview' && <DimensionBreakdown report={report} dimension="vasService" title="Phí dịch vụ gia tăng" />}
+    {tab === 'purchase' && <PurchaseFeeReport dateFrom={String(input.dateFrom)} dateTo={String(input.dateTo)} customerId={input.customerId ? String(input.customerId) : undefined} />}
       {tab === 'cash' && <CashView report={report} input={contentInput} onOpen={setSelected} />}
       {tab === 'freight' && <FreightView report={report} input={contentInput} onOpen={setSelected} missingOnly={missingOnly} onMissing={setMissingOnly} onHelp={() => setHelp(true)} />}
       {tab === 'quality' && <DetailView report={report} input={contentInput} onOpen={setSelected} selected={selected} />}

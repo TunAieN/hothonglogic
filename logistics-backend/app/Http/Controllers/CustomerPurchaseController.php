@@ -28,9 +28,11 @@ class CustomerPurchaseController extends Controller
 
     public function submitPurchaseRequest(Request $request, CrossBorderShipping $crossBorder): JsonResponse
     {
+        CustomerPurchaseRequestService::assertReferenceInput($request->all());
         $validator = Validator::make($request->all(), [
             'idempotency_key' => ['required', 'uuid'], 'note' => ['nullable', 'string', 'max:2000'],
             ...PurchaseCheckout::rules(),
+            ...\App\Services\Fees\ValueAddedService::inputRules(),
             'cross_border_service_id' => ['sometimes', 'required', 'integer', 'min:1', 'required_with:cross_border_route_id'],
             'cross_border_route_id' => ['sometimes', 'required', 'integer', 'min:1', 'required_with:cross_border_service_id'],
             'items' => ['required', 'array', 'min:1', 'max:50'],
@@ -45,6 +47,7 @@ class CustomerPurchaseController extends Controller
             'items.*.variant_label' => ['nullable', 'string', 'max:500'],
             'items.*.quantity' => ['required', 'integer', 'min:1', 'max:100000'],
             'items.*.reference_price_cny' => ['nullable', 'numeric', 'min:0', 'max:99999999.99'],
+            'items.*.reference_price_source' => ['sometimes', 'required', 'in:extension,customer,unknown'],
             'items.*.product_note' => ['nullable', 'string', 'max:2000'],
             'items.*.seller_url' => ['nullable', 'url', 'max:4000'],
             'items.*.shop_source' => ['nullable', 'array:platform,product_id,product_url,source_url,shop_id,shop_url,shop_url_original,shop_name,shop_id_observed,seller_id,collected_at,collection_source,verification_status'],
@@ -56,6 +59,7 @@ class CustomerPurchaseController extends Controller
         ]);
         $validator->after(function ($validator) use ($request) {
             foreach ($request->input('items', []) as $index => $item) {
+                if (!is_array($item)) continue;
                 if (($item['sku_required'] ?? false) && trim((string) ($item['sku_id'] ?? '')) === '') {
                     $validator->errors()->add("items.$index.sku_id", 'Sản phẩm có phân loại bắt buộc phải chọn SKU.');
                 }
@@ -66,6 +70,10 @@ class CustomerPurchaseController extends Controller
         });
         $data = $validator->validate();
         $account = $request->user('customer');
+        $pilotCards = config('consignment.pilot.rate_cards', []);
+        abort_if(collect($data['services'] ?? [])->contains(fn ($service) =>
+            in_array((int) $service['rate_card_id'], $pilotCards, true)), 409,
+            'Bảng giá thử chỉ dùng để chọn và xem trong checkout; không thể áp dụng vào đơn mua hộ thật.');
         $result = $this->purchaseRequests->submit((int) $account->customer_id, (int) $account->getAuthIdentifier(), $data);
         $order = $result['order']->load($this->orderRelations());
 
@@ -77,9 +85,12 @@ class CustomerPurchaseController extends Controller
 
     public function checkoutOptions(Request $request, PurchaseCheckout $checkout, CrossBorderShipping $crossBorder): JsonResponse
     {
+        $valueAdded = Schema::hasColumn('fee_rate_cards', 'quantity_rules')
+            ? \App\Services\Orders\ValueAddedCatalogue::published() : [];
         return response()->json($checkout->options($this->customerId($request)) + [
             'cross_border_enabled' => $crossBorder->enabled(),
             'cross_border_options' => $crossBorder->customerOptions(),
+            'value_added_services' => $valueAdded,
         ])->header('Cache-Control', 'no-store');
     }
 
@@ -432,6 +443,7 @@ class CustomerPurchaseController extends Controller
                 'status' => 'pending', 'total_amount' => 0, 'product_total_cny' => 0, 'product_total_vnd' => 0, 'currency' => 'CNY',
                 'created_by' => null, 'account_manager_id' => null,
             ]);
+            app(\App\Services\Fees\PurchaseFeeService::class)->enrollPurchase($order);
             foreach ($draft->items as $item) {
                 $created = $order->items()->create([
                     'product_name' => $item->product_name, 'product_link' => $item->product_link,
@@ -517,7 +529,9 @@ class CustomerPurchaseController extends Controller
 
     private function ordersQuery(Request $request)
     {
-        return Order::query()->with($this->orderRelations())->where('customer_id', $this->customerId($request));
+        return Order::query()->with($this->orderRelations())->where('customer_id', $this->customerId($request))
+            ->when(\Illuminate\Support\Facades\Schema::hasColumn('orders', 'service_order_kind'),
+                fn ($query) => $query->where(fn ($q) => $q->where('service_order_kind', 'purchase')->orWhereNull('service_order_kind')));
     }
 
     private function orderRelations(): array
@@ -584,7 +598,7 @@ class CustomerPurchaseController extends Controller
 
     private function itemMetadata(OrderItem $item): array
     {
-        $metadata = ['variant_label' => null, 'source_sku_id' => null, 'selected_attributes' => [], 'reference_price_known' => true];
+        $metadata = ['variant_label' => null, 'source_sku_id' => null, 'selected_attributes' => [], 'reference_price_known' => true, 'reference_price_source' => 'unknown'];
         $publicLines = [];
 
         foreach (Utf8ValueNormalizer::lines($item->note, 'order_items', (int) $item->id, 'note') as $line) {
@@ -599,8 +613,14 @@ class CustomerPurchaseController extends Controller
                         $metadata['selected_attributes'][trim($name)] = trim($value);
                     }
                 }
+            } elseif (str_starts_with($line, 'Giá tham khảo - nguồn khai báo: ')) {
+                $claimed = substr($line, strlen('Giá tham khảo - nguồn khai báo: '));
+                $metadata['reference_price_source'] = in_array($claimed, ['extension', 'customer', 'unknown'], true) ? $claimed : 'unknown';
             } elseif ($line === 'Giá tham khảo: Chưa xác định') {
                 $metadata['reference_price_known'] = false;
+            } elseif ($line === 'Giá từ trình duyệt chưa được nhân viên xác nhận.') {
+                // Internal reference metadata is exposed through price_authority,
+                // not mixed into the customer's editable note.
             } elseif (trim($line) !== '') {
                 $publicLines[] = $line;
             }
@@ -629,7 +649,7 @@ class CustomerPurchaseController extends Controller
 
     private function orderPayload(Order $order, bool $detailed = false): array
     {
-        $payload = ['id' => $order->id,
+        $payload = ['id' => $order->id, 'purchase_fee' => app(\App\Services\Fees\PurchaseFeeService::class)->forOrder($order,$detailed),
             'order_code' => Utf8ValueNormalizer::string($order->order_code, 'orders', (int) $order->id, 'order_code'),
             'status' => Utf8ValueNormalizer::string($order->status, 'orders', (int) $order->id, 'status'),
             'creation_source' => Utf8ValueNormalizer::string($order->creation_source, 'orders', (int) $order->id, 'creation_source'),
@@ -638,7 +658,7 @@ class CustomerPurchaseController extends Controller
             'product_total_cny' => $order->product_total_cny, 'product_total_vnd' => $order->product_total_vnd === null ? null : (int) $order->product_total_vnd,
             'exchange_rate' => $order->exchange_rate, 'currency' => Utf8ValueNormalizer::string($order->currency, 'orders', (int) $order->id, 'currency'), 'created_at' => $order->created_at?->toISOString(), 'updated_at' => $order->updated_at?->toISOString(),
             'item_count' => $order->items->count(), 'quantity' => $order->items->sum('quantity'),
-            'items' => $order->items->map(function ($item) {
+            'items' => $order->items->map(function ($item) use ($order) {
                 $metadata = $this->itemMetadata($item);
                 $referenceSubtotal = $metadata['reference_price_known']
                     ? $this->pricing->multiplyCnyByQuantity((string) $item->price_cny, (int) $item->quantity)
@@ -650,6 +670,8 @@ class CustomerPurchaseController extends Controller
                     'product_link' => Utf8ValueNormalizer::string($item->product_link, 'order_items', (int) $item->id, 'product_link'),
                     'price_cny' => $metadata['reference_price_known'] ? $item->price_cny : null,
                     'reference_price_known' => $metadata['reference_price_known'], 'reference_subtotal_cny' => $referenceSubtotal,
+                    'reference_price_source' => $metadata['reference_price_source'],
+                    'price_authority' => $order->exchange_rate_locked_at ? 'staff_confirmed' : 'reference_only',
                     'unit_price_vnd' => (int) $item->unit_price_vnd, 'quantity' => $item->quantity,
                     'subtotal_cny' => $item->subtotal_cny, 'subtotal_vnd' => (int) $item->subtotal_vnd,
                     'note' => $metadata['public_note'], 'product_image' => Utf8ValueNormalizer::string($item->product_image, 'order_items', (int) $item->id, 'product_image'),

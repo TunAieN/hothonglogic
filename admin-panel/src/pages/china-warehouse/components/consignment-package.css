@@ -1,0 +1,29 @@
+.consignment-package-modal .ant-modal-container { padding: 0; overflow: hidden; display: flex; flex-direction: column; max-height: 88vh; }
+.consignment-package-modal .ant-modal-header { margin: 0; padding: 14px 20px; color: white; background: #123256; }
+.consignment-package-modal .ant-modal-title, .consignment-package-modal .ant-modal-close { color: white; }
+.consignment-package-modal .ant-modal-body { overflow: auto; min-height: 0; padding: 12px 16px; }
+.consignment-package-modal .ant-modal-footer { margin: 0; padding: 10px 16px; border-top: 1px solid #d9e2ee; }
+.consignment-package-heading, .consignment-package-footer, .consignment-package-item { display: flex; align-items: center; gap: 12px; }
+.consignment-package-heading > .anticon { background: #24486e; border-radius: 6px; padding: 9px; }
+.consignment-package-heading small, .consignment-package-footer small, .consignment-package-footer strong, .consignment-facts small, .consignment-facts strong, .consignment-package-item small { display: block; }
+.consignment-package-footer { justify-content: space-between; text-align: start; }
+.consignment-package-footer > div:last-child { display: flex; gap: 8px; }
+.consignment-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.consignment-facts small, .consignment-package-item small { color: #526477; }
+.consignment-main-facts { margin-bottom: 12px; }
+.consignment-panel { border: 1px solid #dbe3ed; border-radius: 8px; padding: 12px; margin-bottom: 10px; }
+.consignment-panel h3 { color: #17375c; margin: 0 0 10px; font-size: 14px; }
+.consignment-intake { background: #f1f6fb; }
+.consignment-package-item, .consignment-task { border-top: 1px solid #e4ebf3; margin-block: 6px; padding-block: 8px; }
+.consignment-package-item > div:first-of-type { flex: 1 1 auto; }
+.consignment-package-item > div { min-width: 65px; }
+.consignment-package-photo { display: block; max-width: 100%; max-height: 55vh; margin: 10px auto; }
+.consignment-shipping { display: grid; gap: 12px; min-width: 0; }
+.consignment-summary > div { background: #f2f6fb; border-radius: 7px; padding: 8px 10px; }
+.consignment-summary strong { color: #173f6a; }
+.consignment-progress-label { display: flex; justify-content: space-between; gap: 8px; margin-top: 12px; }
+@media (max-width: 600px) {
+  .consignment-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .consignment-package-item { flex-wrap: wrap; }
+  .consignment-package-modal .ant-modal-body { padding-inline: 10px; }
+}

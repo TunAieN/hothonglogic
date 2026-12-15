@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="548" height="140" viewBox="0 0 548 140">
+  <defs>
+    <g id="parcel">
+      <path fill="#80c1ff" d="M0 10 19 0l19 10-19 11z"/>
+      <path fill="#498ee1" d="M0 10v17l19 11V21z"/>
+      <path fill="#276ac4" d="m19 21 19-11v17L19 38z"/>
+      <path fill="#abdbff" d="m8 6 19 11 5-3L13 3z"/>
+    </g>
+    <g id="truck">
+      <path fill="#80c1ff" d="M0 17 28 0l29 16-28 17z"/>
+      <path fill="#478fdf" d="M0 17v24l29 17V33z"/>
+      <path fill="#326fc8" d="m29 33 28-17v25L29 58z"/>
+      <path fill="#80c1ff" d="m35 42 24-14 11 7-24 15z"/>
+      <path fill="#5ba2ee" d="m46 50 24-15 6 10v10L47 72 35 65V42z"/>
+      <path fill="#06458e" d="m50 50 17-11 5 7-21 13z"/>
+      <path fill="#397ed0" d="m35 55 12 7 29-17v10L47 72 35 65z"/>
+      <g fill="#074590"><ellipse cx="10" cy="47" rx="4" ry="6" transform="rotate(-28 10 47)"/><ellipse cx="25" cy="55" rx="4" ry="6" transform="rotate(-28 25 55)"/><ellipse cx="56" cy="68" rx="4" ry="6" transform="rotate(25 56 68)"/><ellipse cx="70" cy="60" rx="4" ry="6" transform="rotate(25 70 60)"/></g>
+    </g>
+    <g id="warehouse">
+      <path fill="#85beff" d="M0 21 35 1l43 24-33 20z"/>
+      <path fill="#5597e4" d="M0 21v29l45 26V45z"/>
+      <path fill="#2469c0" d="m45 45 33-20v32L45 76z"/>
+      <path fill="#254f9a" d="m10 38 24 14v18L10 56z"/>
+      <path stroke="#81b9f3" d="m10 43 24 14m-24-9 24 14"/>
+    </g>
+  </defs>
+  <g opacity=".33">
+    <use href="#truck" transform="translate(3 77) scale(1.02)"/>
+    <use href="#parcel" transform="translate(82 88) scale(.62)"/>
+    <use href="#warehouse" transform="translate(103 -26) scale(1.25)"/>
+    <use href="#parcel" transform="translate(52 41) scale(.48)"/>
+    <use href="#truck" transform="translate(247 -39) scale(1.15)"/>
+    <use href="#warehouse" transform="translate(377 -26) scale(1.24)"/>
+    <use href="#parcel" transform="translate(486 45) scale(.55)"/>
+    <use href="#truck" transform="translate(536 81) scale(-1 1)"/>
+    <use href="#parcel" transform="translate(405 96) scale(.55)"/>
+  </g>
+</svg>

@@ -51,6 +51,7 @@ final class GhnStagingDispatchTest extends TestCase
         DB::unprepared(<<<'SQL'
             CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT, address TEXT, deleted_at TEXT, status TEXT);
             CREATE TABLE users (id INTEGER PRIMARY KEY, status TEXT, deleted_at TEXT);
+            CREATE TABLE roles (id INTEGER PRIMARY KEY, permissions TEXT);
             CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER, order_code TEXT, product_total_vnd NUMERIC, deleted_at TEXT);
             CREATE TABLE cn_packages (id INTEGER PRIMARY KEY, order_id INTEGER, deleted_at TEXT);
             CREATE TABLE shipping_tasks (id INTEGER PRIMARY KEY, task_code TEXT, status TEXT, vn_warehouse_id INTEGER, delivery_staff_id INTEGER, carrier_code TEXT, carrier_name TEXT, scheduled_delivery_date TEXT, service_type TEXT, delivery_method TEXT, estimated_shipping_fee NUMERIC, cod_amount NUMERIC, note TEXT, transport_note TEXT, created_by INTEGER, created_at TEXT, updated_at TEXT);
@@ -75,6 +76,9 @@ final class GhnStagingDispatchTest extends TestCase
             CREATE TABLE audit_logs (id INTEGER PRIMARY KEY, user_id INTEGER, action TEXT, entity_type TEXT, entity_id INTEGER, before_data TEXT, after_data TEXT, ip TEXT, user_agent TEXT, created_at TEXT);
             INSERT INTO customers VALUES (1, 'Fixture', 'Số 1', NULL, 'active');
             INSERT INTO users VALUES (1, 'active', NULL);
+            ALTER TABLE users ADD COLUMN role_id INTEGER;
+            INSERT INTO roles VALUES (1, '["all"]');
+            UPDATE users SET role_id=1;
             INSERT INTO orders VALUES (1, 1, 'REQ-001', 90000, NULL);
             INSERT INTO cn_packages VALUES (1, 1, NULL);
             INSERT INTO vn_warehouses VALUES (1, 'Kho thử nghiệm');
@@ -240,7 +244,7 @@ final class GhnStagingDispatchTest extends TestCase
             $this->assertDatabaseCount('export_items', 0);
             $this->assertSame($draft['id'], $drafts->find([1], 1)['id']);
             $this->assertSame($draft['order_code'], $drafts->issue($input, 1)['order_code']);
-            $this->reject(fn () => $drafts->issue($input, 2), 409);
+            $this->reject(fn () => $drafts->issue($input, 2), 403);
             if ($scenario === 'cancel') {
                 $this->reject(fn () => $drafts->cancel($draft['id'], 1, $ship), 409);
                 $this->assertSame('cancellation_pending', $drafts->find([1], 1)['state']);

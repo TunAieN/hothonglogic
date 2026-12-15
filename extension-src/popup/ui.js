@@ -6,6 +6,7 @@ export function setupTabs() {
     contents.forEach((item) => item.classList.remove("active"));
     tab.classList.add("active");
     document.getElementById(`${tab.dataset.tab}Tab`)?.classList.add("active");
+    tabs.forEach(item => item.setAttribute('aria-selected', String(item === tab)));
   }));
 }
 
@@ -14,7 +15,8 @@ export function showStatus(message, type = "info") {
   status.textContent = message;
   status.className = `status-message ${type}`;
   status.style.display = "block";
-  setTimeout(() => { status.style.display = "none"; }, 3000);
+  status.hidden = false;
+  setTimeout(() => { status.hidden = true; status.style.display = "none"; }, 4000);
 }
 
 export async function closeSidePanel() {

@@ -1,7 +1,8 @@
+import { render } from "./renderWithQuery";
 import React from 'react';
 import '../../customer-web/node_modules/@testing-library/jest-dom/vitest.js';
 import {afterEach,beforeEach,expect,it,vi}from'vitest';
-import{cleanup,fireEvent,render,screen,waitFor}from'@testing-library/react';
+import{cleanup,fireEvent,screen,waitFor}from'@testing-library/react';
 import{ApprovalPanel}from'../src/pages/support-center/ApprovalPanel';
 import{ProposalWorkspace}from'../src/pages/support-center/ProposalWorkspace';
 import{RefundPanel}from'../src/pages/support-center/RefundPanel';

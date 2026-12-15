@@ -189,6 +189,13 @@ type CnPackageTrackingValidation {
   existing_package_id: ID
   order_code: String
   purchase_orders: [CnExpectedInboundPurchaseOrder!]
+  consignment: CnTrackingConsignment
+}
+
+type CnTrackingConsignment {
+  order_id: ID!
+  customer_code: String
+  products: [CnExpectedInboundProduct!]!
 }
 
 type CnReceivingOptions {
@@ -210,6 +217,7 @@ type CnExpectedInboundCustomer {
 type CnExpectedInboundOrder {
   id: ID!
   order_code: String!
+  order_kind: String
   customer: CnExpectedInboundCustomer
 }
 
@@ -224,6 +232,11 @@ type CnExpectedInboundProduct {
   name: String!
   image: String
   sku: String
+  color: String
+  size: String
+  category: String
+  has_image: Boolean
+  services: [String!]
   quantity: Int!
 }
 

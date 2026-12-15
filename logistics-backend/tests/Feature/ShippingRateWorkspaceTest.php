@@ -52,10 +52,10 @@ class ShippingRateWorkspaceTest extends TestCase
 
     private function actor(array $permissions, string $key = 'qa_shipping'): User
     {
-        $role = Role::create(['key' => $key.'-'.uniqid(), 'name' => 'QA Shipping '.uniqid(), 'permissions' => $permissions]);
-        if ($key === 'china_warehouse_partner') {
-            $role->update(['key' => $key]);
-        }
+        $attributes = ['name' => 'QA Shipping '.uniqid(), 'permissions' => $permissions];
+        $role = $key === 'china_warehouse_partner'
+            ? Role::updateOrCreate(['key' => $key], $attributes)
+            : Role::create(['key' => $key.'-'.uniqid(), ...$attributes]);
         $user = User::factory()->create(['role_id' => $role->id, 'status' => 'active']);
         $this->actingAs($user, 'api');
 

@@ -1,0 +1,732 @@
+{
+  "schema_version": 1,
+  "provenance": "Chrome extension diagnostics exported 2026-12-12, public product fields only",
+  "build": {
+    "version": "1.0.8",
+    "build_id": "fb3392eb9b1c24f1372e",
+    "built_at": "2026-12-12T07:01:02.766Z",
+    "expected_directory": "C:\\laragon\\www\\extention\\build\\customer-extension"
+  },
+  "records": [
+    {
+      "request_id": "1c4e1969e5bc417f96a2bf8d08b81ccd",
+      "requested_sku_id": "6321264759718",
+      "requested_url": "https://item.taobao.com/item.htm?id=1097328143858&skuId=6321264759718",
+      "elapsed_ms": 130,
+      "tab_reused": true,
+      "product": {
+        "attribute_groups": [
+          {
+            "group_id": "1626520",
+            "name": "香味",
+            "values": [
+              {
+                "image": "https://gw.alicdn.com/bao/uploaded/i4/2221242337432/O1CN01RBB48vF0TrL2R3rs_!!2221242337432.jpg",
+                "label": "2块装促销价",
+                "value_id": "44871709557"
+              },
+              {
+                "image": "https://gw.alicdn.com/bao/uploaded/i3/2221242337432/O1CN01WGZ1QZIshzH2R3rs_!!2221242337432.jpg",
+                "label": "2块装升级装",
+                "value_id": "44749820423"
+              },
+              {
+                "image": "https://gw.alicdn.com/bao/uploaded/i4/2221242337432/O1CN01QW43j8x41yE2R3rs_!!2221242337432.jpg",
+                "label": "2块装商家推荐",
+                "value_id": "44871709558"
+              }
+            ]
+          },
+          {
+            "group_id": "147956252",
+            "name": "净含量",
+            "values": [
+              {
+                "image": null,
+                "label": "2颗",
+                "value_id": "7276002"
+              }
+            ]
+          }
+        ],
+        "detail_images": [],
+        "gallery_images": [],
+        "gallery_source": null,
+        "images": [
+          "https://gw.alicdn.com/bao/uploaded/i4/2221242337432/O1CN01RBB48vF0TrL2R3rs_!!2221242337432.jpg_.webp",
+          "https://img.alicdn.com/imgextra/i1/2221242337432/O1CN01gzoS37Qj7wK2R3rs_!!2221242337432.jpg_q50.jpg_.webp",
+          "https://img.alicdn.com/imgextra/i2/2221242337432/O1CN01yDZxyaiA4jD2R3rs_!!2221242337432.jpg_q50.jpg_.webp",
+          "https://img.alicdn.com/imgextra/i2/2221242337432/O1CN01ljgmna7kmFD1chua_!!2221242337432.jpg_q50.jpg_.webp"
+        ],
+        "max_price_cny": null,
+        "min_price_cny": null,
+        "minimum_quantity": null,
+        "observed_prices": [],
+        "offer_id": "1097328143858",
+        "price_cny": 6.17,
+        "quantity_price_policy": null,
+        "quantity_price_tiers": [],
+        "selected_sku_id": "6321264759718",
+        "service_options": [],
+        "sku_count": 3,
+        "sku_payload_truncated": false,
+        "skus": [
+          {
+            "attributes": [
+              {
+                "group_id": "1626520",
+                "name": "香味",
+                "value": "2块装促销价",
+                "value_id": "44871709557"
+              },
+              {
+                "group_id": "147956252",
+                "name": "净含量",
+                "value": "2颗",
+                "value_id": "7276002"
+              }
+            ],
+            "availability": true,
+            "image": "https://gw.alicdn.com/bao/uploaded/i4/2221242337432/O1CN01RBB48vF0TrL2R3rs_!!2221242337432.jpg",
+            "label": "2块装促销价 / 2颗",
+            "minimum_quantity": null,
+            "price_cny": 6.17,
+            "quantity_price_tiers": [],
+            "sku_id": "6321264759718",
+            "specifications": [],
+            "stock": 200
+          },
+          {
+            "attributes": [
+              {
+                "group_id": "1626520",
+                "name": "香味",
+                "value": "2块装升级装",
+                "value_id": "44749820423"
+              },
+              {
+                "group_id": "147956252",
+                "name": "净含量",
+                "value": "2颗",
+                "value_id": "7276002"
+              }
+            ],
+            "availability": true,
+            "image": "https://gw.alicdn.com/bao/uploaded/i3/2221242337432/O1CN01WGZ1QZIshzH2R3rs_!!2221242337432.jpg",
+            "label": "2块装升级装 / 2颗",
+            "minimum_quantity": null,
+            "price_cny": 6.17,
+            "quantity_price_tiers": [],
+            "sku_id": "6321264759719",
+            "specifications": [],
+            "stock": 200
+          },
+          {
+            "attributes": [
+              {
+                "group_id": "1626520",
+                "name": "香味",
+                "value": "2块装商家推荐",
+                "value_id": "44871709558"
+              },
+              {
+                "group_id": "147956252",
+                "name": "净含量",
+                "value": "2颗",
+                "value_id": "7276002"
+              }
+            ],
+            "availability": true,
+            "image": "https://gw.alicdn.com/bao/uploaded/i4/2221242337432/O1CN01QW43j8x41yE2R3rs_!!2221242337432.jpg",
+            "label": "2块装商家推荐 / 2颗",
+            "minimum_quantity": null,
+            "price_cny": 7.6,
+            "quantity_price_tiers": [],
+            "sku_id": "6321264759720",
+            "specifications": [],
+            "stock": 200
+          }
+        ],
+        "title": "洁厕清香型球家用蓝泡泡宝洁厕灵剂清洁剂马桶厕所除臭神器去异味"
+      }
+    },
+    {
+      "request_id": "5c18135dc975403b971d20bfdf062183",
+      "requested_sku_id": "6321264759718",
+      "requested_url": "https://item.taobao.com/item.htm?id=1097328143858&skuId=6321264759718",
+      "elapsed_ms": 98,
+      "tab_reused": true,
+      "product": {
+        "attribute_groups": [
+          {
+            "group_id": "1626520",
+            "name": "香味",
+            "values": [
+              {
+                "image": "https://gw.alicdn.com/bao/uploaded/i4/2221242337432/O1CN01RBB48vF0TrL2R3rs_!!2221242337432.jpg",
+                "label": "2块装促销价",
+                "value_id": "44871709557"
+              },
+              {
+                "image": "https://gw.alicdn.com/bao/uploaded/i3/2221242337432/O1CN01WGZ1QZIshzH2R3rs_!!2221242337432.jpg",
+                "label": "2块装升级装",
+                "value_id": "44749820423"
+              },
+              {
+                "image": "https://gw.alicdn.com/bao/uploaded/i4/2221242337432/O1CN01QW43j8x41yE2R3rs_!!2221242337432.jpg",
+                "label": "2块装商家推荐",
+                "value_id": "44871709558"
+              }
+            ]
+          },
+          {
+            "group_id": "147956252",
+            "name": "净含量",
+            "values": [
+              {
+                "image": null,
+                "label": "2颗",
+                "value_id": "7276002"
+              }
+            ]
+          }
+        ],
+        "detail_images": [],
+        "gallery_images": [],
+        "gallery_source": null,
+        "images": [
+          "https://gw.alicdn.com/bao/uploaded/i4/2221242337432/O1CN01RBB48vF0TrL2R3rs_!!2221242337432.jpg_.webp",
+          "https://img.alicdn.com/imgextra/i1/2221242337432/O1CN01gzoS37Qj7wK2R3rs_!!2221242337432.jpg_q50.jpg_.webp",
+          "https://img.alicdn.com/imgextra/i2/2221242337432/O1CN01yDZxyaiA4jD2R3rs_!!2221242337432.jpg_q50.jpg_.webp",
+          "https://img.alicdn.com/imgextra/i2/2221242337432/O1CN01ljgmna7kmFD1chua_!!2221242337432.jpg_q50.jpg_.webp",
+          "https://img.alicdn.com/imgextra/i3/2221242337432/O1CN01I5pN1zSal1K1chua_!!2221242337432.jpg_q50.jpg_.webp",
+          "https://img.alicdn.com/imgextra/i2/2221242337432/O1CN01jvH9nUzjjiH1chua_!!2221242337432.jpg_q50.jpg_.webp",
+          "https://g.alicdn.com/s.gif"
+        ],
+        "max_price_cny": null,
+        "min_price_cny": null,
+        "minimum_quantity": null,
+        "observed_prices": [],
+        "offer_id": "1097328143858",
+        "price_cny": 1.71,
+        "quantity_price_policy": null,
+        "quantity_price_tiers": [],
+        "selected_sku_id": "6321264759718",
+        "service_options": [],
+        "sku_count": 3,
+        "sku_payload_truncated": false,
+        "skus": [
+          {
+            "attributes": [
+              {
+                "group_id": "1626520",
+                "name": "香味",
+                "value": "2块装促销价",
+                "value_id": "44871709557"
+              },
+              {
+                "group_id": "147956252",
+                "name": "净含量",
+                "value": "2颗",
+                "value_id": "7276002"
+              }
+            ],
+            "availability": true,
+            "image": "https://gw.alicdn.com/bao/uploaded/i4/2221242337432/O1CN01RBB48vF0TrL2R3rs_!!2221242337432.jpg",
+            "label": "2块装促销价 / 2颗",
+            "minimum_quantity": null,
+            "price_cny": 1.71,
+            "quantity_price_tiers": [],
+            "sku_id": "6321264759718",
+            "specifications": [],
+            "stock": 200
+          },
+          {
+            "attributes": [
+              {
+                "group_id": "1626520",
+                "name": "香味",
+                "value": "2块装升级装",
+                "value_id": "44749820423"
+              },
+              {
+                "group_id": "147956252",
+                "name": "净含量",
+                "value": "2颗",
+                "value_id": "7276002"
+              }
+            ],
+            "availability": true,
+            "image": "https://gw.alicdn.com/bao/uploaded/i3/2221242337432/O1CN01WGZ1QZIshzH2R3rs_!!2221242337432.jpg",
+            "label": "2块装升级装 / 2颗",
+            "minimum_quantity": null,
+            "price_cny": null,
+            "quantity_price_tiers": [],
+            "sku_id": "6321264759719",
+            "specifications": [],
+            "stock": 200
+          },
+          {
+            "attributes": [
+              {
+                "group_id": "1626520",
+                "name": "香味",
+                "value": "2块装商家推荐",
+                "value_id": "44871709558"
+              },
+              {
+                "group_id": "147956252",
+                "name": "净含量",
+                "value": "2颗",
+                "value_id": "7276002"
+              }
+            ],
+            "availability": true,
+            "image": "https://gw.alicdn.com/bao/uploaded/i4/2221242337432/O1CN01QW43j8x41yE2R3rs_!!2221242337432.jpg",
+            "label": "2块装商家推荐 / 2颗",
+            "minimum_quantity": null,
+            "price_cny": null,
+            "quantity_price_tiers": [],
+            "sku_id": "6321264759720",
+            "specifications": [],
+            "stock": 200
+          }
+        ],
+        "title": "洁厕清香型球家用蓝泡泡宝洁厕灵剂清洁剂马桶厕所除臭神器去异味"
+      }
+    },
+    {
+      "request_id": "18d36cf286854aeba94d55128a6ecbc4",
+      "requested_sku_id": "6321264759719",
+      "requested_url": "https://item.taobao.com/item.htm?id=1097328143858&skuId=6321264759719",
+      "elapsed_ms": 2673,
+      "tab_reused": false,
+      "product": {
+        "attribute_groups": [
+          {
+            "group_id": "1626520",
+            "name": "香味",
+            "values": [
+              {
+                "image": "https://gw.alicdn.com/bao/uploaded/i4/2221242337432/O1CN01RBB48vF0TrL2R3rs_!!2221242337432.jpg",
+                "label": "2块装促销价",
+                "value_id": "44871709557"
+              },
+              {
+                "image": "https://gw.alicdn.com/bao/uploaded/i3/2221242337432/O1CN01WGZ1QZIshzH2R3rs_!!2221242337432.jpg",
+                "label": "2块装升级装",
+                "value_id": "44749820423"
+              },
+              {
+                "image": "https://gw.alicdn.com/bao/uploaded/i4/2221242337432/O1CN01QW43j8x41yE2R3rs_!!2221242337432.jpg",
+                "label": "2块装商家推荐",
+                "value_id": "44871709558"
+              }
+            ]
+          },
+          {
+            "group_id": "147956252",
+            "name": "净含量",
+            "values": [
+              {
+                "image": null,
+                "label": "2颗",
+                "value_id": "7276002"
+              }
+            ]
+          }
+        ],
+        "detail_images": [],
+        "gallery_images": [],
+        "gallery_source": null,
+        "images": [
+          "https://gw.alicdn.com/bao/uploaded/i3/2221242337432/O1CN01WGZ1QZIshzH2R3rs_!!2221242337432.jpg_.webp",
+          "https://img.alicdn.com/imgextra/i1/2221242337432/O1CN01gzoS37Qj7wK2R3rs_!!2221242337432.jpg_q50.jpg_.webp",
+          "https://img.alicdn.com/imgextra/i2/2221242337432/O1CN01yDZxyaiA4jD2R3rs_!!2221242337432.jpg_q50.jpg_.webp",
+          "https://img.alicdn.com/imgextra/i2/2221242337432/O1CN01ljgmna7kmFD1chua_!!2221242337432.jpg_q50.jpg_.webp",
+          "https://img.alicdn.com/imgextra/i3/2221242337432/O1CN01I5pN1zSal1K1chua_!!2221242337432.jpg_q50.jpg_.webp",
+          "https://img.alicdn.com/imgextra/i2/2221242337432/O1CN01jvH9nUzjjiH1chua_!!2221242337432.jpg_q50.jpg_.webp"
+        ],
+        "max_price_cny": null,
+        "min_price_cny": null,
+        "minimum_quantity": null,
+        "observed_prices": [],
+        "offer_id": "1097328143858",
+        "price_cny": 1.71,
+        "quantity_price_policy": null,
+        "quantity_price_tiers": [],
+        "selected_sku_id": "6321264759719",
+        "service_options": [],
+        "sku_count": 3,
+        "sku_payload_truncated": false,
+        "skus": [
+          {
+            "attributes": [
+              {
+                "group_id": "1626520",
+                "name": "香味",
+                "value": "2块装促销价",
+                "value_id": "44871709557"
+              },
+              {
+                "group_id": "147956252",
+                "name": "净含量",
+                "value": "2颗",
+                "value_id": "7276002"
+              }
+            ],
+            "availability": true,
+            "image": "https://gw.alicdn.com/bao/uploaded/i4/2221242337432/O1CN01RBB48vF0TrL2R3rs_!!2221242337432.jpg",
+            "label": "2块装促销价 / 2颗",
+            "minimum_quantity": null,
+            "price_cny": null,
+            "quantity_price_tiers": [],
+            "sku_id": "6321264759718",
+            "specifications": [],
+            "stock": 200
+          },
+          {
+            "attributes": [
+              {
+                "group_id": "1626520",
+                "name": "香味",
+                "value": "2块装升级装",
+                "value_id": "44749820423"
+              },
+              {
+                "group_id": "147956252",
+                "name": "净含量",
+                "value": "2颗",
+                "value_id": "7276002"
+              }
+            ],
+            "availability": true,
+            "image": "https://gw.alicdn.com/bao/uploaded/i3/2221242337432/O1CN01WGZ1QZIshzH2R3rs_!!2221242337432.jpg",
+            "label": "2块装升级装 / 2颗",
+            "minimum_quantity": null,
+            "price_cny": 1.71,
+            "quantity_price_tiers": [],
+            "sku_id": "6321264759719",
+            "specifications": [],
+            "stock": 200
+          },
+          {
+            "attributes": [
+              {
+                "group_id": "1626520",
+                "name": "香味",
+                "value": "2块装商家推荐",
+                "value_id": "44871709558"
+              },
+              {
+                "group_id": "147956252",
+                "name": "净含量",
+                "value": "2颗",
+                "value_id": "7276002"
+              }
+            ],
+            "availability": true,
+            "image": "https://gw.alicdn.com/bao/uploaded/i4/2221242337432/O1CN01QW43j8x41yE2R3rs_!!2221242337432.jpg",
+            "label": "2块装商家推荐 / 2颗",
+            "minimum_quantity": null,
+            "price_cny": null,
+            "quantity_price_tiers": [],
+            "sku_id": "6321264759720",
+            "specifications": [],
+            "stock": 200
+          }
+        ],
+        "title": "洁厕清香型球家用蓝泡泡宝洁厕灵剂清洁剂马桶厕所除臭神器去异味"
+      }
+    },
+    {
+      "request_id": "20a671d37b1d431b9d08dbfee3f4ae2a",
+      "requested_sku_id": "6321264759720",
+      "requested_url": "https://item.taobao.com/item.htm?id=1097328143858&skuId=6321264759720",
+      "elapsed_ms": 1421,
+      "tab_reused": false,
+      "product": {
+        "attribute_groups": [
+          {
+            "group_id": "1626520",
+            "name": "香味",
+            "values": [
+              {
+                "image": "https://gw.alicdn.com/bao/uploaded/i4/2221242337432/O1CN01RBB48vF0TrL2R3rs_!!2221242337432.jpg",
+                "label": "2块装促销价",
+                "value_id": "44871709557"
+              },
+              {
+                "image": "https://gw.alicdn.com/bao/uploaded/i3/2221242337432/O1CN01WGZ1QZIshzH2R3rs_!!2221242337432.jpg",
+                "label": "2块装升级装",
+                "value_id": "44749820423"
+              },
+              {
+                "image": "https://gw.alicdn.com/bao/uploaded/i4/2221242337432/O1CN01QW43j8x41yE2R3rs_!!2221242337432.jpg",
+                "label": "2块装商家推荐",
+                "value_id": "44871709558"
+              }
+            ]
+          },
+          {
+            "group_id": "147956252",
+            "name": "净含量",
+            "values": [
+              {
+                "image": null,
+                "label": "2颗",
+                "value_id": "7276002"
+              }
+            ]
+          }
+        ],
+        "detail_images": [],
+        "gallery_images": [],
+        "gallery_source": null,
+        "images": [
+          "https://gw.alicdn.com/bao/uploaded/i4/2221242337432/O1CN01QW43j8x41yE2R3rs_!!2221242337432.jpg_.webp",
+          "https://img.alicdn.com/imgextra/i1/2221242337432/O1CN01gzoS37Qj7wK2R3rs_!!2221242337432.jpg_q50.jpg_.webp",
+          "https://img.alicdn.com/imgextra/i2/2221242337432/O1CN01yDZxyaiA4jD2R3rs_!!2221242337432.jpg_q50.jpg_.webp",
+          "https://img.alicdn.com/imgextra/i2/2221242337432/O1CN01ljgmna7kmFD1chua_!!2221242337432.jpg_q50.jpg_.webp",
+          "https://img.alicdn.com/imgextra/i3/2221242337432/O1CN01I5pN1zSal1K1chua_!!2221242337432.jpg_q50.jpg_.webp",
+          "https://img.alicdn.com/imgextra/i2/2221242337432/O1CN01jvH9nUzjjiH1chua_!!2221242337432.jpg_q50.jpg_.webp"
+        ],
+        "max_price_cny": null,
+        "min_price_cny": null,
+        "minimum_quantity": null,
+        "observed_prices": [],
+        "offer_id": "1097328143858",
+        "price_cny": 1.71,
+        "quantity_price_policy": null,
+        "quantity_price_tiers": [],
+        "selected_sku_id": "6321264759720",
+        "service_options": [],
+        "sku_count": 3,
+        "sku_payload_truncated": false,
+        "skus": [
+          {
+            "attributes": [
+              {
+                "group_id": "1626520",
+                "name": "香味",
+                "value": "2块装促销价",
+                "value_id": "44871709557"
+              },
+              {
+                "group_id": "147956252",
+                "name": "净含量",
+                "value": "2颗",
+                "value_id": "7276002"
+              }
+            ],
+            "availability": true,
+            "image": "https://gw.alicdn.com/bao/uploaded/i4/2221242337432/O1CN01RBB48vF0TrL2R3rs_!!2221242337432.jpg",
+            "label": "2块装促销价 / 2颗",
+            "minimum_quantity": null,
+            "price_cny": null,
+            "quantity_price_tiers": [],
+            "sku_id": "6321264759718",
+            "specifications": [],
+            "stock": 200
+          },
+          {
+            "attributes": [
+              {
+                "group_id": "1626520",
+                "name": "香味",
+                "value": "2块装升级装",
+                "value_id": "44749820423"
+              },
+              {
+                "group_id": "147956252",
+                "name": "净含量",
+                "value": "2颗",
+                "value_id": "7276002"
+              }
+            ],
+            "availability": true,
+            "image": "https://gw.alicdn.com/bao/uploaded/i3/2221242337432/O1CN01WGZ1QZIshzH2R3rs_!!2221242337432.jpg",
+            "label": "2块装升级装 / 2颗",
+            "minimum_quantity": null,
+            "price_cny": null,
+            "quantity_price_tiers": [],
+            "sku_id": "6321264759719",
+            "specifications": [],
+            "stock": 200
+          },
+          {
+            "attributes": [
+              {
+                "group_id": "1626520",
+                "name": "香味",
+                "value": "2块装商家推荐",
+                "value_id": "44871709558"
+              },
+              {
+                "group_id": "147956252",
+                "name": "净含量",
+                "value": "2颗",
+                "value_id": "7276002"
+              }
+            ],
+            "availability": true,
+            "image": "https://gw.alicdn.com/bao/uploaded/i4/2221242337432/O1CN01QW43j8x41yE2R3rs_!!2221242337432.jpg",
+            "label": "2块装商家推荐 / 2颗",
+            "minimum_quantity": null,
+            "price_cny": 1.71,
+            "quantity_price_tiers": [],
+            "sku_id": "6321264759720",
+            "specifications": [],
+            "stock": 200
+          }
+        ],
+        "title": "洁厕清香型球家用蓝泡泡宝洁厕灵剂清洁剂马桶厕所除臭神器去异味"
+      }
+    },
+    {
+      "request_id": "f0d455bcdfdc4d61862c8c4f6ad4d1c8",
+      "requested_sku_id": "6321264759718",
+      "requested_url": "https://item.taobao.com/item.htm?id=1097328143858&skuId=6321264759718",
+      "elapsed_ms": 67,
+      "tab_reused": true,
+      "product": {
+        "attribute_groups": [
+          {
+            "group_id": "1626520",
+            "name": "香味",
+            "values": [
+              {
+                "image": "https://gw.alicdn.com/bao/uploaded/i4/2221242337432/O1CN01RBB48vF0TrL2R3rs_!!2221242337432.jpg",
+                "label": "2块装促销价",
+                "value_id": "44871709557"
+              },
+              {
+                "image": "https://gw.alicdn.com/bao/uploaded/i3/2221242337432/O1CN01WGZ1QZIshzH2R3rs_!!2221242337432.jpg",
+                "label": "2块装升级装",
+                "value_id": "44749820423"
+              },
+              {
+                "image": "https://gw.alicdn.com/bao/uploaded/i4/2221242337432/O1CN01QW43j8x41yE2R3rs_!!2221242337432.jpg",
+                "label": "2块装商家推荐",
+                "value_id": "44871709558"
+              }
+            ]
+          },
+          {
+            "group_id": "147956252",
+            "name": "净含量",
+            "values": [
+              {
+                "image": null,
+                "label": "2颗",
+                "value_id": "7276002"
+              }
+            ]
+          }
+        ],
+        "detail_images": [],
+        "gallery_images": [],
+        "gallery_source": null,
+        "images": [
+          "https://gw.alicdn.com/bao/uploaded/i4/2221242337432/O1CN01RBB48vF0TrL2R3rs_!!2221242337432.jpg_.webp",
+          "https://img.alicdn.com/imgextra/i1/2221242337432/O1CN01gzoS37Qj7wK2R3rs_!!2221242337432.jpg_q50.jpg_.webp",
+          "https://img.alicdn.com/imgextra/i2/2221242337432/O1CN01yDZxyaiA4jD2R3rs_!!2221242337432.jpg_q50.jpg_.webp",
+          "https://img.alicdn.com/imgextra/i2/2221242337432/O1CN01ljgmna7kmFD1chua_!!2221242337432.jpg_q50.jpg_.webp",
+          "https://img.alicdn.com/imgextra/i3/2221242337432/O1CN01I5pN1zSal1K1chua_!!2221242337432.jpg_q50.jpg_.webp",
+          "https://img.alicdn.com/imgextra/i2/2221242337432/O1CN01jvH9nUzjjiH1chua_!!2221242337432.jpg_q50.jpg_.webp",
+          "https://g.alicdn.com/s.gif"
+        ],
+        "max_price_cny": null,
+        "min_price_cny": null,
+        "minimum_quantity": null,
+        "observed_prices": [],
+        "offer_id": "1097328143858",
+        "price_cny": 1.71,
+        "quantity_price_policy": null,
+        "quantity_price_tiers": [],
+        "selected_sku_id": "6321264759718",
+        "service_options": [],
+        "sku_count": 3,
+        "sku_payload_truncated": false,
+        "skus": [
+          {
+            "attributes": [
+              {
+                "group_id": "1626520",
+                "name": "香味",
+                "value": "2块装促销价",
+                "value_id": "44871709557"
+              },
+              {
+                "group_id": "147956252",
+                "name": "净含量",
+                "value": "2颗",
+                "value_id": "7276002"
+              }
+            ],
+            "availability": true,
+            "image": "https://gw.alicdn.com/bao/uploaded/i4/2221242337432/O1CN01RBB48vF0TrL2R3rs_!!2221242337432.jpg",
+            "label": "2块装促销价 / 2颗",
+            "minimum_quantity": null,
+            "price_cny": 1.71,
+            "quantity_price_tiers": [],
+            "sku_id": "6321264759718",
+            "specifications": [],
+            "stock": 200
+          },
+          {
+            "attributes": [
+              {
+                "group_id": "1626520",
+                "name": "香味",
+                "value": "2块装升级装",
+                "value_id": "44749820423"
+              },
+              {
+                "group_id": "147956252",
+                "name": "净含量",
+                "value": "2颗",
+                "value_id": "7276002"
+              }
+            ],
+            "availability": true,
+            "image": "https://gw.alicdn.com/bao/uploaded/i3/2221242337432/O1CN01WGZ1QZIshzH2R3rs_!!2221242337432.jpg",
+            "label": "2块装升级装 / 2颗",
+            "minimum_quantity": null,
+            "price_cny": null,
+            "quantity_price_tiers": [],
+            "sku_id": "6321264759719",
+            "specifications": [],
+            "stock": 200
+          },
+          {
+            "attributes": [
+              {
+                "group_id": "1626520",
+                "name": "香味",
+                "value": "2块装商家推荐",
+                "value_id": "44871709558"
+              },
+              {
+                "group_id": "147956252",
+                "name": "净含量",
+                "value": "2颗",
+                "value_id": "7276002"
+              }
+            ],
+            "availability": true,
+            "image": "https://gw.alicdn.com/bao/uploaded/i4/2221242337432/O1CN01QW43j8x41yE2R3rs_!!2221242337432.jpg",
+            "label": "2块装商家推荐 / 2颗",
+            "minimum_quantity": null,
+            "price_cny": null,
+            "quantity_price_tiers": [],
+            "sku_id": "6321264759720",
+            "specifications": [],
+            "stock": 200
+          }
+        ],
+        "title": "洁厕清香型球家用蓝泡泡宝洁厕灵剂清洁剂马桶厕所除臭神器去异味"
+      }
+    }
+  ]
+}

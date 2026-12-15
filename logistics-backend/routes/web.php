@@ -32,6 +32,7 @@ Route::get('/', function () {
 // Public read-only pricing; web middleware supplies the optional customer session.
 Route::prefix('customer-portal/public-pricing')->middleware('throttle:60,1')->group(function () {
     Route::get('/', [PublicPricingController::class, 'index']);
+    Route::post('purchase-fee', [\App\Http\Controllers\PurchaseFeeController::class, 'publicQuote']);
     Route::get('estimate', [PublicPricingController::class, 'estimate'])->middleware('throttle:30,1');
     Route::post('estimate', [PublicPricingController::class, 'estimate'])->middleware('throttle:30,1');
     Route::get('domestic/locations/{kind}', [PublicPricingController::class, 'domesticLocations']);
@@ -40,6 +41,22 @@ Route::prefix('customer-portal/public-pricing')->middleware('throttle:60,1')->gr
 });
 
 Route::prefix('customer-portal')->middleware(['auth:customer', 'customer.session.current', 'throttle:120,1'])->group(function () {
+    Route::get('orders/{order}/value-added-services', [\App\Http\Controllers\CustomerValueAddedController::class, 'index'])->whereNumber('order');
+    Route::get('value-added-tasks/{task}/evidence/{index}', [\App\Http\Controllers\CustomerValueAddedController::class, 'evidence'])->whereNumber(['task', 'index']);
+    Route::post('value-added-tasks/{task}/parcel-consent', [\App\Http\Controllers\CustomerValueAddedController::class, 'acceptParcelScope'])
+        ->whereNumber('task')->middleware(['business.writes', 'throttle:20,1,vas-parcel-consent:']);
+    Route::prefix('consignments')->controller(\App\Http\Controllers\ConsignmentController::class)->group(function () {
+        Route::get('options', 'options');
+        Route::post('estimate', 'estimate')->middleware('throttle:20,1,consignment-estimate:');
+        Route::get('/', 'index');
+        Route::get('{order}', 'show')->whereNumber('order');
+        Route::post('/', 'store')->middleware(['business.writes', 'throttle:10,1,consignment-create:']);
+        Route::put('{order}/trackings', 'trackings')->whereNumber('order')->middleware('business.writes');
+        Route::put('{order}/declaration', 'amend')->whereNumber('order')->middleware('business.writes');
+        Route::post('services/{service}/cancel', 'cancelService')->whereNumber('service')->middleware('business.writes');
+    });
+    Route::post('orders/{order}/value-added-services', [\App\Http\Controllers\ConsignmentController::class, 'requestService'])
+        ->whereNumber('order')->middleware('business.writes');
     Route::prefix('support-cases')->controller(SupportCaseController::class)->group(function () {
         Route::get('/', 'index');
         Route::get('options', 'options');
@@ -69,6 +86,7 @@ Route::prefix('customer-portal')->middleware(['auth:customer', 'customer.session
     Route::get('finance/summary', [CustomerFinanceController::class, 'summary']);
     Route::get('finance/ledger', [CustomerFinanceController::class, 'ledger']);
     Route::get('finance/payment-vouchers', [CustomerFinanceController::class, 'vouchers']);
+    Route::get('finance/payment-vouchers/{voucher}', [CustomerFinanceController::class, 'voucher'])->whereNumber('voucher');
     Route::get('finance/payment-vouchers/{voucher}/collection', [CustomerPaymentCollectionController::class, 'show'])->whereNumber('voucher');
     Route::get('finance/payment-intents', [CustomerFinanceController::class, 'intents']);
     Route::get('notifications', [CustomerFinanceController::class, 'notifications']);

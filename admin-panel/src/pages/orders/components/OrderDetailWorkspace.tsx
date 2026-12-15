@@ -1,4 +1,5 @@
 import { CrossBorderOrderCard } from "./CrossBorderOrderCard";
+import { PurchaseFeePanel } from "./PurchaseFeePanel";
 import { useState, type ReactNode } from "react";
 import {
   CheckCircleOutlined,
@@ -39,10 +40,11 @@ import type { Order } from "../../../shared/types";
 import { formatCny, formatVnd } from "../../../shared/utils/currency";
 import type { OrderPrimaryAction } from "../orderDetailState";
 import "./order-detail-workspace.css";
+import "./order-overview.css";
 
 const { Text, Title } = Typography;
 
-type ProductRow = {
+export type ProductRow = {
   key: string;
   image: string | null | undefined;
   productLink?: string | null;
@@ -55,6 +57,11 @@ type ProductRow = {
   remainingQuantity: number;
   unitPrice: number;
   subtotal: number;
+  unitPriceLabel?: string;
+  subtotalLabel?: string;
+  imageAction?: () => void;
+  imageContent?: ReactNode;
+  extras?: ReactNode;
 };
 
 type TrackingRow = {
@@ -69,7 +76,7 @@ type TrackingRow = {
   createdAt?: string | null;
 };
 
-type HistoryEntry = {
+export type HistoryEntry = {
   key: string;
   createdAt: string;
   title: string;
@@ -109,6 +116,14 @@ type Props = {
     purchases: Array<{ id?: string; external_order_code: string; shop_name?: string | null; purchased_at?: string | null; status?: string; items: Array<{ quantity: number }> }>;
   } | null;
   onOpenTaobaoPurchases: () => void;
+  consignment?: {
+    deliveryAddress?: NonNullable<Order["deliveryRequest"]>["address"];
+    summary: ReactNode;
+    payment: ReactNode;
+    shipping: ReactNode;
+    services: ReactNode;
+    archivedNotice?: ReactNode;
+  };
 };
 
 const paymentStatusLabel = (order: Order) => {
@@ -152,6 +167,7 @@ const reconciliationStatusLabel = (value?: string | null) => {
 };
 
 const ProductCell = ({ item }: { item: ProductRow }) => {
+  const variant = item.variant && item.variant !== "-" ? item.variant : "";
   const detailContent = (
     <div className="order-workspace__product-detail">
       <Text strong>{item.productName}</Text>
@@ -161,22 +177,25 @@ const ProductCell = ({ item }: { item: ProductRow }) => {
         <div><dt>SKU</dt><dd>{item.sku || "-"}</dd></div>
       </dl>
       {item.productLink ? <a href={item.productLink} target="_blank" rel="noreferrer">Mở trang sản phẩm</a> : null}
+      {item.extras}
     </div>
   );
 
-  const productImage = item.image ? (
+  const productImage = item.imageContent ?? (item.image ? (
     <img src={item.image} alt="" className="order-workspace__product-image" />
   ) : (
     <div className="order-workspace__product-placeholder" aria-label="Sản phẩm chưa có ảnh"><ShoppingOutlined /></div>
-  );
+  ));
 
   return (
     <div className="order-workspace__product-cell">
-      {item.productLink ? <a className="order-workspace__product-image-link" href={item.productLink} target="_blank" rel="noreferrer" aria-label={`Mở sản phẩm ${item.productName}`}>{productImage}</a> : productImage}
+      {item.imageAction
+        ? <Button type="text" size="small" title="Xem ảnh chính" aria-label={`Xem ảnh chính ${item.productName}`} onClick={item.imageAction}>{productImage}</Button>
+        : item.productLink ? <a className="order-workspace__product-image-link" href={item.productLink} target="_blank" rel="noreferrer" aria-label={`Mở sản phẩm ${item.productName}`}>{productImage}</a> : productImage}
       <div className="order-workspace__product-copy">
-        {item.productLink ? <a className="order-workspace__product-name" href={item.productLink} target="_blank" rel="noreferrer">{item.productName}</a> : <Text strong className="order-workspace__product-name">{item.productName}</Text>}
+        {item.productLink ? <a className="order-workspace__product-name" title={item.productName} href={item.productLink} target="_blank" rel="noreferrer">{item.productName}</a> : <Text strong title={item.productName} className="order-workspace__product-name">{item.productName}</Text>}
         <div className="order-workspace__product-meta">
-          <Text type="secondary" className="order-workspace__product-sku">{item.sku || "Chưa có SKU"}</Text>
+          <Text type="secondary" className="order-workspace__product-sku" title={[item.sku, variant].filter(Boolean).join(" · ")}>SKU: {item.sku || "Chưa có"}{variant ? ` · ${variant}` : ""}</Text>
           <Popover content={detailContent} title="Chi tiết sản phẩm" trigger={["click", "hover"]} placement="bottomLeft">
             <Button type="link" size="small" icon={<InfoCircleOutlined />} aria-label={`Xem chi tiết ${item.productName}`}>Chi tiết</Button>
           </Popover>
@@ -197,12 +216,10 @@ export const OrderDetailWorkspace = ({
   productRows,
   trackingRows,
   historyEntries,
-  itemsSubtotal,
   depositPercent,
   depositAmount,
   depositRemainingAmount,
   hasDepositRequest,
-  hasPaidDeposit,
   sourceLabel,
   creatorLabel,
   formatDateTime,
@@ -212,17 +229,16 @@ export const OrderDetailWorkspace = ({
   onOpenDeposit,
   taobaoProgress,
   onOpenTaobaoPurchases,
+  consignment,
 }: Props) => {
   const voucher = order.depositVoucher;
   const paidAmount = Number(voucher?.paid_amount ?? order.deposit_paid_amount_vnd ?? 0);
-  const productTotalCny = Number(order.product_total_cny || itemsSubtotal || 0);
-  const productTotalVnd = Number(order.product_total_vnd || 0);
   const confirmedTransaction = voucher?.transactions?.find((item) => item.status === "confirmed");
   const paymentIntent = voucher?.paymentAutomation?.intent;
   const displayNote = (order.note ?? "")
     .replace(/^\[VT-CUSTOMER-REQUEST:[0-9a-f-]{36}:[0-9a-f]{64}\]\s*/i, "")
     .trim();
-  const shippingAddress = order.deliveryRequest?.address ?? null;
+  const shippingAddress = order.deliveryRequest?.address ?? consignment?.deliveryAddress ?? null;
   const pickupWarehouse = order.deliveryRequest?.checkout_warehouse;
   const checkoutMethod = order.deliveryRequest?.checkout_method;
   const shippingEvents = historyEntries.filter((entry) =>
@@ -230,13 +246,16 @@ export const OrderDetailWorkspace = ({
   );
   const hasPrimaryTrackingAction = /mã vận đơn/i.test(primaryAction.label);
   const [activeTab, setActiveTab] = useState("payment");
+  const [feeFooter, setFeeFooter] = useState<HTMLDivElement | null>(null);
+  const customerNames = (order.customer?.name ?? "").trim().split(/\s+/).filter(Boolean);
+  const customerInitials = (customerNames.length > 1 ? [customerNames[0], customerNames.at(-1)!] : customerNames).map(name => Array.from(name)[0]).join("").toLocaleUpperCase("vi-VN");
 
   const compactProductColumns = [
     { title: "#", key: "index", width: 38, align: "center" as const, render: (_value: unknown, _row: ProductRow, index: number) => index + 1 },
     { title: "Sản phẩm", key: "productName", className: "order-workspace__product-column", render: (_value: unknown, row: ProductRow) => <ProductCell item={row} /> },
     { title: "SL", dataIndex: "orderedQuantity", key: "orderedQuantity", width: 54, align: "right" as const },
-    { title: "Đơn giá", dataIndex: "unitPrice", key: "unitPrice", width: 92, align: "right" as const, render: (value: number) => formatCny(value) },
-    { title: "Thành tiền", dataIndex: "subtotal", key: "subtotal", width: 104, align: "right" as const, render: (value: number) => formatCny(value) },
+    { title: consignment ? "Đơn giá khai báo" : "Đơn giá", dataIndex: "unitPrice", key: "unitPrice", width: 92, align: "right" as const, render: (value: number, row: ProductRow) => row.unitPriceLabel ?? formatCny(value) },
+    { title: consignment ? "Giá trị khai báo" : "Thành tiền", dataIndex: "subtotal", key: "subtotal", width: 104, align: "right" as const, render: (value: number, row: ProductRow) => row.subtotalLabel ?? formatCny(value) },
   ];
 
   const paymentTab = (
@@ -452,27 +471,33 @@ export const OrderDetailWorkspace = ({
             <Button type="primary" icon={<CheckCircleOutlined />} loading={updating} disabled={!primaryAction.enabled} onClick={onPrimaryAction}>{primaryAction.label}</Button>
             {!hasPrimaryTrackingAction ? <Button icon={<InboxOutlined />} onClick={onManageTracking}>Quản lý mã vận đơn</Button> : null}
             <Button icon={<ReloadOutlined />} onClick={onRefresh}>Làm mới</Button>
-            <DeleteButton resource="orders" recordItemId={order.id} icon={<DeleteOutlined />}>Hủy đơn</DeleteButton>
+            {!consignment && <DeleteButton resource="orders" recordItemId={order.id} icon={<DeleteOutlined />}>Hủy đơn</DeleteButton>}
           </div>
         </div>
         {intakeSummary}
+        {consignment?.archivedNotice}
         <Steps className="order-workspace__steps" current={currentStep} responsive={false} items={journeySteps.map((step) => ({ title: step.title, icon: step.icon }))} />
       </header>
 
 
       <main className="order-workspace__overview">
+        <div className="order-workspace__overview-left">
         <section className="order-workspace__customer-strip">
             <div className="order-workspace__section-heading"><UserOutlined /><Title level={4}>Thông tin khách hàng</Title></div>
-            <div className="order-workspace__customer-grid">
-              <div><UserOutlined /><strong>{order.customer?.name ?? "-"}</strong></div>
-              <div><MailOutlined /><strong>{order.customer?.email ?? "-"}</strong></div>
-              <div><PhoneOutlined /><strong>{order.customer?.phone ?? "-"}</strong></div>
-              <div><EnvironmentOutlined /><strong>{shippingAddress?.full_address ?? "Đơn lịch sử chưa có snapshot địa chỉ"}</strong></div>
+            <div className="order-workspace__customer-profile">
+              <div className="order-workspace__customer-avatar" aria-hidden="true">{customerInitials || <UserOutlined />}</div>
+              <dl className="order-workspace__customer-facts">
+                <div><dt><UserOutlined /><span>Tên khách hàng</span></dt><dd>{order.customer?.name ?? "-"}</dd></div>
+                <div><dt><MailOutlined /><span>Email</span></dt><dd>{order.customer?.email ?? "-"}</dd></div>
+                <div><dt><PhoneOutlined /><span>Số điện thoại</span></dt><dd>{order.customer?.phone ?? "-"}</dd></div>
+                <div><dt><EnvironmentOutlined /><span>Địa chỉ nhận hàng</span></dt><dd>{shippingAddress?.full_address ?? "Đơn lịch sử chưa có snapshot địa chỉ"}</dd></div>
+              </dl>
             </div>
         </section>
 
         <section className="order-workspace__products">
             <div className="order-workspace__section-heading"><ShoppingOutlined /><Title level={4}>Danh sách sản phẩm ({productRows.length})</Title></div>
+            <div className="order-workspace__product-list" tabIndex={productRows.length > 4 ? 0 : undefined} aria-label="Danh sách sản phẩm trong đơn">
             <Table
               className="order-products-scroll"
               rowKey="key"
@@ -480,17 +505,23 @@ export const OrderDetailWorkspace = ({
               columns={compactProductColumns}
               pagination={false}
               tableLayout="fixed"
-              scroll={productRows.length > 2 ? { y: 156 } : undefined}
               locale={{ emptyText: "Chưa có sản phẩm trong đơn hàng." }}
             />
+            </div>
         </section>
+        </div>
 
         <aside className="order-workspace__summary">
           <div className="order-workspace__section-heading"><DollarCircleOutlined /><Title level={4}>Tổng quan đơn hàng</Title></div>
-          <div className="order-workspace__summary-row"><span>Tiền hàng ({productRows.length} sản phẩm)</span><strong>{productTotalVnd > 0 ? formatVnd(productTotalVnd) : formatCny(productTotalCny)}</strong></div>
-          <div className="order-workspace__summary-row"><span>Tổng tiền CNY</span><strong>{formatCny(productTotalCny)}</strong></div>
-          <div className="order-workspace__summary-deposit"><span>Đặt cọc {hasDepositRequest ? `(${depositPercent}%)` : ""}</span><strong>{hasDepositRequest ? formatVnd(depositAmount) : "Chưa phát hành"}</strong></div>
-          <div className="order-workspace__summary-row"><span>Trạng thái</span><Tag color={hasPaidDeposit ? "blue" : "gold"}>{paymentStatusLabel(order)}</Tag></div>
+          <div className="order-workspace__summary-content">
+            {consignment ? consignment.summary : <>
+            <div className="order-workspace__summary-row"><span><ShoppingOutlined />Tiền hàng quy đổi</span><strong>{order.product_total_vnd == null || (Number(order.product_total_vnd) === 0 && !(Number(order.exchange_rate) > 0)) ? "Chưa xác định" : formatVnd(order.product_total_vnd)}</strong></div>
+            <div className="order-workspace__summary-row"><span><DollarCircleOutlined />Tổng tiền CNY</span><strong>{order.product_total_cny == null ? "Chưa xác định" : formatCny(order.product_total_cny)}</strong></div>
+            <div className="order-workspace__summary-deposit"><span><DollarCircleOutlined /> Đặt cọc {hasDepositRequest ? `(${Number(depositPercent).toLocaleString("vi-VN")}%)` : ""}</span><div className="order-workspace__deposit-value"><strong>{hasDepositRequest ? formatVnd(depositAmount) : "Chưa phát hành"}</strong><Tag color={paymentStatusColor(order)}>{paymentStatusLabel(order) === "Đã thanh toán" ? "Đã thanh toán tiền cọc" : paymentStatusLabel(order)}</Tag></div></div>
+            <PurchaseFeePanel key={`${order.id}:${order.status}`} orderId={order.id} footerContainer={feeFooter} />
+            </>}
+          </div>
+          <div className="order-workspace__summary-footer" ref={setFeeFooter} />
         </aside>
       </main>
 
@@ -500,8 +531,9 @@ export const OrderDetailWorkspace = ({
           onChange={setActiveTab}
           destroyOnHidden={false}
           items={[
-            { key: "payment", label: <span><DollarCircleOutlined /> Thanh toán & đặt cọc</span>, children: paymentTab },
-            { key: "shipping", label: <span><TruckOutlined /> Vận chuyển</span>, children: shippingTab },
+            { key: "payment", label: <span><DollarCircleOutlined /> {consignment ? "Cọc vận chuyển & quyết toán" : "Thanh toán & đặt cọc"}</span>, children: consignment?.payment ?? paymentTab },
+            { key: "shipping", label: <span><TruckOutlined /> Vận chuyển</span>, children: consignment?.shipping ?? shippingTab },
+            ...(consignment ? [{ key: "services", label: <span><InboxOutlined /> Dịch vụ gia tăng</span>, children: consignment.services }] : []),
             { key: "notes", label: <span><FileTextOutlined /> Ghi chú & yêu cầu</span>, children: notesTab },
             { key: "history", label: <span><HistoryOutlined /> Lịch sử đơn hàng</span>, children: historyTab },
           ]}

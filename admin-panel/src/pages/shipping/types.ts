@@ -75,7 +75,7 @@ export type ShippingTaskOptions = {
 
 export type CreateShippingTaskInput = {
   order_ids: string[];
-  delivery_staff_id: string;
+  delivery_staff_id?: string;
   carrier_code: string;
   carrier_name?: string;
   scheduled_delivery_date: string;
@@ -181,6 +181,7 @@ export type ShippingTask = {
   transport_note?: string | null;
   financials?: {
     product_total: number;
+    purchase_fee_total?: number;
     weight_shipping_total: number;
     domestic_shipping_total: number;
     surcharge_total: number;
@@ -294,6 +295,7 @@ export type ExportSlip = {
   } | null;
   financials?: {
     product_total: number;
+    purchase_fee_total?: number;
     weight_shipping_total: number;
     domestic_shipping_total: number;
     surcharge_total: number;

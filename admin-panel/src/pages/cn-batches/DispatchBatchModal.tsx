@@ -12,6 +12,7 @@ import { saveDispatchProgress } from "./dispatchProgress";
 import { useBatchWorkspace } from "./useBatchWorkspace";
 import { DispatchBatchSummary, DispatchWizardHeader, DispatchWizardSteps } from "./DispatchWizardParts";
 import { formatWeight } from "./helpers";
+import { packingReference, validatePacking } from './packingValidation';
 import "./batch-workspace.css";
 import "./dispatch-wizard.css";
 
@@ -86,6 +87,15 @@ function DispatchBatchWizard({ batch, review, loading, canDispatch, partner, onC
   const checkedList = Form.useWatch("reviewedList", form);
   const checkedIssues = Form.useWatch("reviewedIssues", form);
   const checkedRoute = Form.useWatch("reviewedRoute", form);
+  const packingValues = Form.useWatch(values => values, { form, preserve: true }) as Partial<Values> | undefined;
+  const packingErrors = validatePacking(packingValues ?? {}, batch.packages, step >= 1);
+  const packingInvalid = Object.keys(packingErrors).length > 0;
+  const packingDraftInvalid = Object.keys(validatePacking(packingValues ?? {}, batch.packages)).length > 0;
+  const referencePacking = packingReference(batch.packages);
+  const enteredVolume = [packingValues?.actual_length, packingValues?.actual_width, packingValues?.actual_height].every(v => typeof v === 'number' && Number.isFinite(v) && v > 0)
+    ? Number(packingValues?.actual_length) * Number(packingValues?.actual_width) * Number(packingValues?.actual_height) : null;
+  const cm3 = (value: number | null) => value == null ? 'Chưa xác định' : `${value.toLocaleString('vi-VN', { maximumFractionDigits: 6 })} cm³`;
+  const kg = (value: number | null | undefined) => value == null ? 'Chưa xác định' : `${value.toLocaleString('vi-VN', { maximumFractionDigits: 2 })} kg`;
   const destination = review.destinations.find(({ id }) => id === destinationId);
   const installedDestination = review.destinations.find(({ id }) => id === batch.receivingWarehouseId);
   const blocked = review.issues.length > 0 || review.packages.some(({ issues }) => issues.length > 0);
@@ -104,6 +114,10 @@ function DispatchBatchWizard({ batch, review, loading, canDispatch, partner, onC
   };
 
   const savedFields = review.progress?.fields;
+  // A changed package can invalidate retained measurements while review resets to step 0.
+  // Keep those inputs accessible so the operator can correct them before saving review.
+  const [repairPackingOnReview] = useState(() => Object.keys(validatePacking(savedFields ?? {}, batch.packages)).length > 0);
+  const showPacking = step === 1 || (step === 0 && repairPackingOnReview);
   const initialValues = savedFields ? {
     ...Object.fromEntries(Object.entries(savedFields).filter(([, value]) => value !== null)),
     destination_warehouse_id: review.destinations.find(({ id }) => id === savedFields.destination_warehouse_id)?.id,
@@ -138,6 +152,12 @@ function DispatchBatchWizard({ batch, review, loading, canDispatch, partner, onC
     setActionInFlight(action);
     setError(undefined);
     try {
+      const invalid = validatePacking(form.getFieldsValue(true), batch.packages, (action === "next" && step >= 1) || action === "dispatch");
+      if (Object.keys(invalid).length) {
+        form.setFields(Object.entries(invalid).map(([name, message]) => ({ name: name as keyof Values, errors: [message!] })));
+        setError('Số liệu đóng gói chưa hợp lệ. Hãy kiểm tra các trường được đánh dấu.');
+        return;
+      }
       if (action === "next" && step === 1) await form.validateFields(["packaging_type", ...packingNumbers.map(({ name }) => name)]);
       if (action === "next" && step === 2) {
         const values = await form.validateFields(["shipping_type", "carrier_name", "departedAt", "expectedArrivalAt"]);
@@ -169,10 +189,10 @@ function DispatchBatchWizard({ batch, review, loading, canDispatch, partner, onC
       <div className="cn-dispatch-footer-meta"><Button disabled={working} onClick={close}>Đóng</Button>
         {progress && <Typography.Text type="secondary">Đã lưu {fromUtc(progress.saved_at)?.format("DD/MM HH:mm")}</Typography.Text>}</div>
       <Space wrap>{step > 0 && <Button disabled={working} onClick={() => { setError(undefined); setStep(step - 1); }}>Quay lại</Button>}
-        <Button loading={actionInFlight === "draft"} disabled={working} onClick={() => void run("draft")}>Lưu tiến độ</Button>
-        {step < 3 ? <Button type="primary" icon={<SendOutlined />} loading={actionInFlight === "next"} disabled={working || (step === 0 && !canContinue)}
+        <Button loading={actionInFlight === "draft"} disabled={working || packingDraftInvalid} onClick={() => void run("draft")}>Lưu tiến độ</Button>
+        {step < 3 ? <Button type="primary" icon={<SendOutlined />} loading={actionInFlight === "next"} disabled={working || packingInvalid || (step === 0 && !canContinue)}
           onClick={() => void run("next")}>Tiếp tục</Button>
-          : canDispatch && <Button className="cn-handover-submit" type="primary" icon={<SendOutlined />} loading={actionInFlight === "dispatch" || loading} disabled={working || progress?.completed_through !== 3}
+          : canDispatch && <Button className="cn-handover-submit" type="primary" icon={<SendOutlined />} loading={actionInFlight === "dispatch" || loading} disabled={working || packingInvalid || progress?.completed_through !== 3}
             onClick={() => void run("dispatch")}>Xác nhận bàn giao và xuất kho</Button>}
       </Space>
     </div>}>
@@ -222,11 +242,16 @@ function DispatchBatchWizard({ batch, review, loading, canDispatch, partner, onC
             : "Để tiếp tục: xử lý dữ liệu chưa đạt, rà soát từng kiện, chọn kho nhận và hoàn tất 3 xác nhận."}
         </Typography.Text>
       </div>
-      <section className={step === 1 ? "cn-workspace-panel cn-workspace-stack" : undefined} hidden={step !== 1}>
+      <section className={showPacking ? "cn-workspace-panel cn-workspace-stack" : undefined} hidden={!showPacking}>
         <Typography.Title level={4}>Đóng gói và cân nặng</Typography.Title>
+        {step === 0 && repairPackingOnReview && <Alert type="warning" showIcon title="Số liệu đóng gói đã lưu không còn hợp lệ. Sửa các trường được đánh dấu rồi tiếp tục rà soát lô." />}
+        <Alert type="info" showIcon title={`Tổng cân kiện gốc: ${kg(referencePacking.weight)} · Thể tích tối thiểu: ${cm3(referencePacking.volume)} · Đang nhập: ${cm3(enteredVolume)}`}
+          description="Khối lượng lô thực tế là cân tổng đã gồm vật liệu đóng gói. Kích thước hiện tại dùng cho thể tích toàn lô một lần, không nhân số bao. Kiểm tra thể tích và từng kiện là điều kiện cần, không chứng minh xếp vừa toàn bộ các kiện." />
+        {Number(packingValues?.transport_container_count) > 1 && <Alert type="warning" showIcon title="Lô nhiều bao: chưa có số đo và phân bổ kiện cho từng bao. Chỉ kiểm được tổng thể tích và khối lượng lô; chưa thể xác minh từng bao chứa vừa kiện." />}
         <details className="cn-dispatch-packages">
           <summary><span>{batch.packages.length} kiện · Tổng cân hàng {formatWeight(batch.totalWeight)} · {blocked ? "Dữ liệu chưa đạt" : review.packages.some(({ warnings }) => warnings.length) ? "Dữ liệu cần lưu ý" : "Dữ liệu kiện hợp lệ"}</span>
             <span className="cn-dispatch-expand">Xem danh sách kiện</span><span className="cn-dispatch-collapse">Thu gọn danh sách</span></summary>
+          {batch.packages.map(pkg => <div key={pkg.id}>Kiện {pkg.tracking_number || pkg.id}: {kg(pkg.weight)} · {[pkg.actual_length, pkg.actual_width, pkg.actual_height].map(n => n == null ? "Chưa đo" : `${n} cm`).join(" × ")}</div>)}
           <BatchPackagesTable packages={batch.packages} review={review} onView={setInspected} reviewed={reviewed} partner={partner} />
         </details>
         {inspected && <BatchPackageItems pkg={inspected} warnings={inspectedReview?.warnings ?? []} partner={partner} onClose={() => setInspected(undefined)} />}
@@ -239,8 +264,12 @@ function DispatchBatchWizard({ batch, review, loading, canDispatch, partner, onC
               <Select options={packaging} />
             </Form.Item></Col>}
             {group.fields.map(({ name, label, min, ...field }) => <Col key={name} xs={24} sm={group.fields.length === 3 ? 8 : 12}>
-              <Form.Item name={name} label={label} rules={[{ required: min > 0, type: "number", min,
-                message: `Vui lòng nhập ${label.toLowerCase()} từ ${min}.` }]}>
+              <Form.Item name={name} label={label} validateStatus={packingErrors[name] ? "error" : undefined} help={packingErrors[name]}
+                dependencies={packingNumbers.filter(row => row.name !== name).map(row => row.name)} rules={[{ required: min > 0, type: "number", min,
+                message: `Vui lòng nhập ${label.toLowerCase()} từ ${min}.` }, { validator: () => {
+                  const message = validatePacking(form.getFieldsValue(true), batch.packages, step >= 1)[name];
+                  return message ? Promise.reject(new Error(message)) : Promise.resolve();
+                } }]}>
                 <InputNumber min={0} precision={"integer" in field ? 0 : 2} placeholder={"integer" in field ? "Nhập số bao/thùng" : "Nhập số đo"} style={{ width: "100%" }} />
               </Form.Item>
             </Col>)}

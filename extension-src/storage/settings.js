@@ -30,7 +30,7 @@ export const loadExtensionSettings = async () => {
   return {
     environment: stored.environment || defaults.environment,
     apiEndpoint: stored.apiEndpoint || defaults.apiEndpoint,
-    frontendOrderUrl: stored.frontendOrderUrl || defaults.frontendOrderUrl,
+    frontendOrderUrl: migrateOrderUrl(stored.frontendOrderUrl || defaults.frontendOrderUrl),
     autoExtract: stored.autoExtract !== false,
     token: stored.token || null,
   };
@@ -45,10 +45,22 @@ export const saveExtensionSettings = async (nextSettings) => {
     frontendOrderUrl: nextSettings.frontendOrderUrl?.trim() || current.frontendOrderUrl,
   };
 
+  for (const value of [normalized.apiEndpoint, normalized.frontendOrderUrl]) {
+    const url = new URL(value);
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('URL không hợp lệ.');
+  }
+  const orderUrl = new URL(normalized.frontendOrderUrl);
+  if (['localhost', '127.0.0.1'].includes(orderUrl.hostname) && orderUrl.port !== '5174') throw new Error('Trang Admin local phải dùng cổng 5174.');
+
   await setStoredValues(normalized);
 
   return normalized;
 };
+
+function migrateOrderUrl(value) {
+  try { const url = new URL(value); if (['localhost','127.0.0.1'].includes(url.hostname) && url.port==='5173' && url.pathname==='/orders/external/create') {url.port='5174';return url.href;} } catch {}
+  return value;
+}
 
 export const initializeExtensionStorage = async () => {
   const defaults = getDefaultSettings();

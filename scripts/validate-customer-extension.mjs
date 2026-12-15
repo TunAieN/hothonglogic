@@ -27,7 +27,7 @@ const buildInfo = JSON.parse(readFileSync(resolve(root, 'build-info.json'), 'utf
 if (!/^[a-f0-9]{20}$/.test(buildInfo.build_id) || buildInfo.version !== manifest.version) throw new Error('Build fingerprint or version is invalid.');
 if (!readFileSync(resolve(root, 'shared/build-info.js'), 'utf8').includes(buildInfo.build_id)) throw new Error('Content build fingerprint differs.');
 if (!readFileSync(resolve(root, 'config/build-info.js'), 'utf8').includes(buildInfo.build_id)) throw new Error('Background build fingerprint differs.');
-for (const file of ['shared/1688-rendered-price.js', 'background/isolated-extraction.js', 'background/ali1688-main.js', 'background/ali1688-frame-probe.js', 'background/diagnostics.js', 'diagnostics/popup.html', 'diagnostics/popup.js', 'diagnostics/popup.css']) {
+for (const file of ['shared/1688-rendered-price.js', 'background/isolated-extraction.js', 'background/ali1688-main.js', 'background/ali1688-image-diagnostics.js', 'background/ali1688-frame-probe.js', 'background/diagnostics.js', 'diagnostics/popup.html', 'diagnostics/popup.js', 'diagnostics/popup.css']) {
   if (!existsSync(resolve(root, file))) throw new Error(`Diagnostic asset missing: ${file}`);
 }
 if (!background.includes('RUN_CURRENT_TAB')) throw new Error('Current-tab diagnostic handler missing.');

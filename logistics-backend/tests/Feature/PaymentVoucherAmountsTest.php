@@ -339,12 +339,13 @@ class PaymentVoucherAmountsTest extends TestCase
                 'district' => ['district_id' => 1482, 'province_id' => 201, 'name' => 'Nam Từ Liêm'],
                 'ward' => ['ward_code' => '1A0607', 'district_id' => 1482, 'name' => 'Mỹ Đình 2'],
             ]);
-            $mock->shouldReceive('quote')->once()->andReturn([
+            $mock->shouldReceive('quote')->once()->withArgs(fn(array $input) => ($input['length_cm'] ?? null) === 30
+                && ($input['width_cm'] ?? null) === 20 && ($input['height_cm'] ?? null) === 15)->andReturn([
                 'total' => 52000, 'service_fee' => 52000, 'insurance_fee' => 0,
                 'service_id' => 53320, 'service_type_id' => 2, 'service_name' => 'Hàng nhẹ',
             ]);
         });
-        $voucher = $this->createVoucher($packages, [], 'delivery', 1);
+        $voucher = $this->createVoucher($packages, [], 'delivery', 1, ['length_cm'=>30,'width_cm'=>20,'height_cm'=>15]);
 
         $this->assertSame(52000.0, $preview['delivery_fee_total']);
         $this->assertSame(232000.0, $preview['gross_total']);
@@ -541,7 +542,7 @@ class PaymentVoucherAmountsTest extends TestCase
         $voucher = $this->createVoucher([$this->createPackage($this->createOrder(100000))]);
         $service = app(PaymentVoucherService::class);
 
-        $partial = $service->confirmTransaction($voucher->id, [
+        $partial = $service->confirmTransaction($voucher->id, ['idempotency_key' => (string) \Illuminate\Support\Str::uuid(),
             'amount' => 50000,
             'payment_method' => 'cash',
         ]);
@@ -550,7 +551,7 @@ class PaymentVoucherAmountsTest extends TestCase
         $this->assertSame(70000.0, $partial->remaining_amount);
         $this->assertSame('cash', $partial->payment_method);
 
-        $paid = $service->confirmTransaction($voucher->id, [
+        $paid = $service->confirmTransaction($voucher->id, ['idempotency_key' => (string) \Illuminate\Support\Str::uuid(),
             'amount' => 70000,
             'payment_method' => 'bank_transfer',
             'bank_name' => 'Ngân hàng kiểm thử',
@@ -574,7 +575,7 @@ class PaymentVoucherAmountsTest extends TestCase
         $this->setShippingFee(20000);
         $voucher = $this->createVoucher([$this->createPackage($this->createOrder(100000))]);
 
-        $paid = app(PaymentVoucherService::class)->confirmTransaction($voucher->id, [
+        $paid = app(PaymentVoucherService::class)->confirmTransaction($voucher->id, ['idempotency_key' => (string) \Illuminate\Support\Str::uuid(),
             'amount' => 130000,
             'payment_method' => 'cash',
         ]);
@@ -594,7 +595,7 @@ class PaymentVoucherAmountsTest extends TestCase
         $this->assertSame(PaymentVoucher::STATUS_CANCELLED, $cancelled->status);
 
         $this->expectException(HttpException::class);
-        $service->confirmTransaction($voucher->id, [
+        $service->confirmTransaction($voucher->id, ['idempotency_key' => (string) \Illuminate\Support\Str::uuid(),
             'amount' => 1000,
             'payment_method' => 'cash',
         ]);
@@ -648,6 +649,75 @@ class PaymentVoucherAmountsTest extends TestCase
         $response->assertJsonPath('data.paymentVoucher.deposit_applied', 30000);
         $response->assertJsonPath('data.paymentVoucher.remaining_amount', 470000);
         $response->assertJsonPath('data.paymentVoucher.payment_method', 'bank_transfer');
+    }
+
+
+    private function lockPurchaseFee(Order $order): \App\Models\OrderServiceCharge
+    {
+        config(['purchase_fees.enabled'=>true]);
+        \App\Models\FeeRateCard::where('status','published')->update(['status'=>'retired']);
+        $card=\App\Models\FeeRateCard::first()->replicate();
+        $card->version=\App\Models\FeeRateCard::max('version')+1;$card->status='published';$card->effective_from=now()->subDay();$card->save();
+        $card->details()->create(['amount_from_vnd'=>0,'amount_to_vnd'=>null,'percentage'=>'3.0000','sort_order'=>0]);
+        $order->items()->create(['product_name'=>'Fee fixture goods','price_cny'=>'100.00','quantity'=>1,'subtotal_vnd'=>$order->product_total_vnd]);
+        // Fixture already contains final locked goods totals; no recomputation by the fee service.
+        $order->forceFill(['service_order_kind'=>'purchase','purchase_fee_eligible'=>true,'exchange_rate_locked_at'=>now()])->save();
+        return \Illuminate\Support\Facades\DB::transaction(fn()=>app(\App\Services\Fees\PurchaseFeeService::class)->confirm($order));
+    }
+
+    public function test_purchase_fee_multiple_packages_preview_create_cancel_and_rebill(): void
+    {
+        $order=$this->createOrder(1000000,700000);
+        $charge=$this->lockPurchaseFee($order);
+        $packages=[$this->createPackage($order),$this->createPackage($order)];
+        $preview=$this->preview($packages);
+        $this->assertSame(30000,$preview['purchase_fee_total']);
+        $this->assertCount(1,$preview['purchase_fee_items']);
+        $this->assertSame(1000000.0,$preview['product_total']);
+        $voucher=$this->createVoucher($packages);
+        $this->assertSame((int)$preview['total_amount'],(int)$voucher->total_amount);
+        $this->assertSame(1,$voucher->items()->where('item_type','purchase_fee')->count());
+        $this->assertSame($voucher->id,$charge->fresh()->active_voucher_id);
+        app(PaymentVoucherService::class)->cancel($voucher->id,'QA hủy phiếu chưa thu tiền');
+        $this->assertNull($charge->fresh()->active_voucher_id);
+        $this->assertSame('confirmed',$charge->fresh()->status);
+        $next=$this->createVoucher($packages);
+        $this->assertSame(1,$next->items()->where('item_type','purchase_fee')->count());
+        $this->assertSame(1,$voucher->items()->where('item_type','purchase_fee')->count());
+        $this->assertSame($next->id,$charge->fresh()->active_voucher_id);
+    }
+
+    public function test_purchase_fee_many_orders_and_idempotent_voucher(): void
+    {
+        $a=$this->createOrder(1000000);$b=$this->createOrder(2000000);
+        $this->lockPurchaseFee($a);$this->lockPurchaseFee($b);
+        $packages=[$this->createPackage($a),$this->createPackage($b)];$key=(string)Str::uuid();
+        $this->assertSame(90000,$this->preview($packages)['purchase_fee_total']);
+        $one=$this->createVoucher($packages,overrides:['request_uuid'=>$key]);
+        $two=$this->createVoucher($packages,overrides:['request_uuid'=>$key]);
+        $this->assertSame($one->id,$two->id);$this->assertSame(2,$one->items()->where('item_type','purchase_fee')->count());
+    }
+
+    public function test_purchase_fee_blocks_split_voucher_for_remaining_packages(): void
+    {
+        $order=$this->createOrder(1000000);$this->lockPurchaseFee($order);
+        $first=$this->createPackage($order);$second=$this->createPackage($order);
+        $this->createVoucher([$first]);
+        $this->expectException(HttpException::class);$this->createVoucher([$second]);
+    }
+
+    public function test_purchase_fee_partial_and_full_payment_keeps_items_and_invoice(): void
+    {
+        $order=$this->createOrder(1000000);$charge=$this->lockPurchaseFee($order);
+        $voucher=$this->createVoucher([$this->createPackage($order)]);
+        $v=app(PaymentVoucherService::class)->confirmTransaction($voucher->id,['idempotency_key' => (string) \Illuminate\Support\Str::uuid(), 'amount'=>100000,'payment_method'=>'cash','note'=>'QA thanh toán một phần phí']);
+        $this->assertSame(PaymentVoucher::STATUS_PARTIAL_PAID,$v->status);
+        try {app(PaymentVoucherService::class)->cancel($voucher->id,'Không được hủy khi đã thu');$this->fail('Paid cancellation accepted');}catch(HttpException $e){$this->assertGreaterThanOrEqual(400,$e->getStatusCode());}
+        $v=app(PaymentVoucherService::class)->confirmTransaction($voucher->id,['idempotency_key' => (string) \Illuminate\Support\Str::uuid(), 'amount'=>(int)$voucher->total_amount-100000,'payment_method'=>'cash','note'=>'QA thanh toán đủ nghĩa vụ']);
+        $this->assertSame(PaymentVoucher::STATUS_PAID,$v->status);
+        $this->assertSame(30000,(int)$v->items()->where('item_type','purchase_fee')->sum('amount'));
+        $this->assertSame(30000,(int)$v->invoice->items()->where('item_type','purchase_fee')->sum('amount'));
+        $this->assertSame($voucher->id,$charge->fresh()->active_voucher_id);
     }
 
     private function createOrder(int $productTotal, int $depositPaid = 0, ?int $depositRequired = null): Order

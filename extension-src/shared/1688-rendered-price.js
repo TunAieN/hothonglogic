@@ -50,6 +50,7 @@
       rows.push({ currency, raw_numeric_text: /^[\d.,\s]{1,48}$/.test(raw) ? raw.replace(/\d{7,}/g, '[redacted]') : '[unrecognized_price_format]',
         currency_symbol: /^(?:[¥￥₫$元đ]|CNY|RMB|VND|USD|JPY)$/iu.test(symbol) ? symbol.slice(0, 12) : null,
         amount: invalidFraction ? null : decimal && integerAmount !== null && currency ? Number(`${integerAmount}.${decimal}`) : amountFor(raw, currency), ...(condition || {}), source: 'observed_od_price_dom', currency_verified: Boolean(currency),
+        starting_from: /^起$/.test(text(node.querySelector('.price-after')?.textContent)) || (/起/.test(text(info.textContent)) && !/起批/.test(text(info.textContent))),
         sales_unit: salesUnit, eligibility: node.querySelector('.old-customer-tag, [class*="member-price"], [class*="promotion-tag"]') ? 'conditional_unverified' : 'unspecified' });
     }
     const cny = rows.filter((row) => row.currency === 'CNY' && row.amount !== null);
@@ -59,7 +60,8 @@
     const symbols = [...documentRef.querySelectorAll('.price-symbol')].filter((node) => node.getClientRects().length > 0).map((node) => currencyFor(node.textContent)).filter(Boolean);
     const units = [...new Set(rows.map((row) => row.sales_unit).filter(Boolean))];
     return { sales_unit: units.length === 1 ? units[0] : null, observed_currencies: [...new Set([...symbols, ...rows.map((row) => row.currency).filter(Boolean)])], observed_prices: rows, quantity_price_tiers: tiers,
-      price_cny: rows.length === 1 && cny.length === 1 && (rows[0].minimum_quantity == null || rows[0].minimum_quantity <= 1) ? cny[0].amount : null,
+      starting_from: rows.some((row) => row.starting_from),
+      price_cny: rows.length === 1 && cny.length === 1 && !rows[0].starting_from && (rows[0].minimum_quantity == null || rows[0].minimum_quantity <= 1) ? cny[0].amount : null,
       min_price_cny: cny.length ? Math.min(...cny.map((row) => row.amount)) : null,
       max_price_cny: cny.length ? Math.max(...cny.map((row) => row.amount)) : null,
       minimum_quantity: tiers[0]?.minimum_quantity ?? (rows.length === 1 ? rows[0].minimum_quantity ?? null : null),

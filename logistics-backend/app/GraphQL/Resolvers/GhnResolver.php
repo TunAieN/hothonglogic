@@ -36,7 +36,10 @@ class GhnResolver
             return $operation();
         } catch (HttpException $error) {
             $message = match ($error->getStatusCode()) {
-                403, 503 => 'Kết nối GHN chưa được cấu hình hoặc chưa được cấp quyền. Vui lòng liên hệ quản trị.',
+                403 => str_contains($error->getMessage(), 'Token')
+                    ? 'GHN từ chối xác thực hoặc quyền của cửa hàng. Vui lòng liên hệ quản trị.'
+                    : 'GHN Staging chưa được phép trong môi trường ứng dụng hiện tại. Vui lòng liên hệ quản trị.',
+                503 => 'Cấu hình kết nối GHN trên máy chủ chưa đầy đủ hoặc không hợp lệ. Vui lòng liên hệ quản trị.',
                 504 => 'Không thể kết nối GHN. Vui lòng thử lại.',
                 502 => 'GHN chưa trả dữ liệu hợp lệ. Vui lòng thử lại.',
                 422 => str_starts_with($error->getMessage(), 'GHN:')

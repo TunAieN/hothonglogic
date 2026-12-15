@@ -38,6 +38,14 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('Financial report export',()=>{
+  it('removes XML-forbidden controls while preserving tabs, line breaks and Unicode text',()=>{
+    const value='Việt'+String.fromCharCode(0,1,8)+' Trung\t\n\r'+String.fromCharCode(11,12,14,31)+'🚚';
+    const text=new TextDecoder().decode(createXlsx([{name:'QA',rows:[[value,120000]]}]));
+    const sheet=text.match(/<worksheet[\s\S]*?<\/worksheet>/)?.[0] || '';
+    expect(sheet).toContain('Việt Trung\t\n\r🚚');
+    for(const code of [0,1,8,11,12,14,31])expect(sheet).not.toContain(String.fromCharCode(code));
+    expect(sheet).toContain('<v>120000</v>');
+  });
   it('fetches every section beyond the old 100-row cap and preserves all unique IDs',async()=>{
     mockRequest.mockImplementation(({variables})=>Promise.resolve({revenueFinancialReport:report(205,variables.input.detailPage)}));
     const progress=vi.fn(); const result=await fetchAllFinancialRows(input,progress);
@@ -74,10 +82,11 @@ describe('Financial report export',()=>{
 });
 
 describe('Report workspace',()=>{
-  it('keeps advanced filters local until Apply and shows four tabs',async()=>{
+  it('keeps advanced filters local until Apply and includes the purchase fee tab',async()=>{
     render(<RevenueReportPage/>);
     await screen.findByRole('tab',{name:'Chi tiết & đối soát'});
-    expect(screen.getAllByRole('tab')).toHaveLength(4);
+    expect(screen.getAllByRole('tab')).toHaveLength(5);
+    expect(screen.getByRole('tab',{name:'Phí mua hộ'})).toBeTruthy();
     const calls=mockRequest.mock.calls.length;
     fireEvent.click(screen.getByRole('button',{name:/Bộ lọc nâng cao/}));
     fireEvent.click(screen.getByRole('switch',{name:'Bao gồm dữ liệu demo'}));

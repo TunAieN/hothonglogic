@@ -2,8 +2,8 @@
 
 namespace App\Services\Ai;
 
-use Illuminate\Support\Str;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Throwable;
 
 class KnowledgeRetriever
@@ -18,24 +18,34 @@ class KnowledgeRetriever
                     $embeddings = app(KnowledgeEmbeddings::class);
                     $vector = $embeddings->embed([$query], true)[0];
                     foreach ($indexed as $entry) {
-                        if ((json_decode($entry->metadata, true)['embedding_model'] ?? '') !== config('ai_chat.embedding_model')) continue;
+                        if ((json_decode($entry->metadata, true)['embedding_model'] ?? '') !== config('ai_chat.embedding_model')) {
+                            continue;
+                        }
                         $semantic[$entry->document_id] = ['hash' => $entry->content_hash, 'score' => $embeddings->cosine($vector, json_decode($entry->embedding, true))];
                     }
                 }
-            } catch (Throwable) { /* Bounded keyword fallback if embeddings or index are unavailable. */ }
+            } catch (Throwable) { /* Bounded keyword fallback if embeddings or index are unavailable. */
+            }
         }
         $documents ??= json_decode(file_get_contents(resource_path('ai/knowledge.json')), true, 512, JSON_THROW_ON_ERROR);
         $tokens = $this->tokens($query);
         $now = now();
         $matches = [];
         foreach ($documents as $document) {
-            if (! $this->approved($document)) continue;
+            if (! $this->approved($document)) {
+                continue;
+            }
             $words = $this->tokens($document['title'].' '.$document['category'].' '.$document['content']);
             $score = count(array_intersect($tokens, $words)) / max(1, count($tokens));
-            if (isset($semantic[$document['document_id']]) && hash_equals($document['content_hash'], $semantic[$document['document_id']]['hash'])) $score = 0.35 * $score + 0.65 * max(0, $semantic[$document['document_id']]['score']);
-            if ($score > 0) $matches[] = $document + ['score' => $score];
+            if (isset($semantic[$document['document_id']]) && hash_equals($document['content_hash'], $semantic[$document['document_id']]['hash'])) {
+                $score = 0.35 * $score + 0.65 * max(0, $semantic[$document['document_id']]['score']);
+            }
+            if ($score > 0) {
+                $matches[] = $document + ['score' => $score];
+            }
         }
         usort($matches, fn ($a, $b) => $b['score'] <=> $a['score']);
+
         return array_slice($matches, 0, 4);
     }
 
@@ -51,7 +61,10 @@ class KnowledgeRetriever
                 && ! empty($document['last_verified_at']) && ! empty($document['content_hash'])
                 && (! ($document['effective_from'] ?? null) || now()->gte($document['effective_from']))
                 && (! ($document['effective_to'] ?? null) || now()->lt($document['effective_to']))
-                && hash_equals($document['content_hash'], hash('sha256', $document['content']));
-        } catch (Throwable) { return false; }
+                && hash_equals($document['content_hash'], hash('sha256', $document['content']))
+                && (! isset($document['summary']) || (! empty($document['summary_hash']) && hash_equals($document['summary_hash'], hash('sha256', $document['summary']))));
+        } catch (Throwable) {
+            return false;
+        }
     }
 }

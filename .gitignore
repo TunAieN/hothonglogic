@@ -30,6 +30,15 @@ vendor/
 .tmp-*/
 customer-web/.tmp-ai-qa.vite.config.mjs
 /.codex-artifacts/
+/artifacts/
+/admin-panel/artifacts/
+/storage/qa/
+/INTEGRATED-RUNTIME-CHECKSUM-GATE.json
+/consignment-vas-20261214-QA-RUNTIME-GATE*.json
+/runtime-recovery-20261212-qa-gate.json
+/docs/rate-limiter-release-readiness.zip
+__pycache__/
+*.pyc
 /OUTPUT/
 /PowerPoint_BaoVe_DATN_Logistics/
 /PowerPoint_BaoVe_DATN_Logistics.zip

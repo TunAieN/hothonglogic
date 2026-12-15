@@ -1,4 +1,4 @@
-import { graphqlRequest } from "./graphqlClient.js";
+import { graphqlRequest, GraphQLRequestError } from "./graphqlClient.js";
 
 const LOGIN_MUTATION = `
   mutation Login($email: String!, $password: String!) {
@@ -26,8 +26,8 @@ export async function login({ endpoint, email, password }) {
     variables: { email, password },
   });
 
-  if (!data?.login) {
-    throw new Error("Sai tài khoản hoặc mật khẩu.");
+  if (!data?.login?.access_token || typeof data.login.access_token !== 'string' || !data.login.user?.id) {
+    throw new GraphQLRequestError('Invalid login response', [], null, 'INVALID_RESPONSE');
   }
 
   return data.login;

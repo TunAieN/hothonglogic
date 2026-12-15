@@ -110,7 +110,7 @@ const buildStats = (statistics: InvoiceStatistics): InvoiceStat[] => {
     { key: "total", label: "Tổng hóa đơn", value: statistics.totalInvoices.toLocaleString("vi-VN"), trend: "—", direction: "up", helper: "Toàn bộ hệ thống", tone: "blue" },
     { key: "paid", label: "Đã thanh toán", value: statistics.paidInvoices.toLocaleString("vi-VN"), trend: "—", direction: "up", helper: "Toàn bộ hệ thống", tone: "green" },
     { key: "unpaid", label: "Chưa thanh toán", value: statistics.unpaidInvoices.toLocaleString("vi-VN"), trend: "—", direction: "down", helper: "Toàn bộ hệ thống", tone: "red" },
-    { key: "revenue", label: "Tổng doanh thu", value: money(statistics.totalRevenue), trend: "—", direction: "up", helper: "Toàn bộ hệ thống", tone: "orange" },
+    { key: "revenue", label: "Giá trị hóa đơn gốc", value: money(statistics.totalRevenue), trend: "—", direction: "up", helper: "Giữ nguyên lịch sử; điều chỉnh và thu/hoàn xem báo cáo tài chính", tone: "orange" },
   ];
 };
 

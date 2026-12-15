@@ -100,7 +100,7 @@ final class CustomerPricingQuote
             'demo' => $this->isQaDemo(),
             'exchange_rate' => $this->exchange(), 'options' => $options,
             'audience' => collect($options)->contains('pricing_scope', 'account') ? 'Có bảng giá theo chính sách tài khoản; xem phạm vi áp dụng từng tuyến.' : 'Bảng giá khách hàng công khai',
-            'purchase_fee' => ['status' => 'quote_required', 'message' => 'Phí mua hộ được xác nhận theo đơn hàng. Liên hệ để nhận báo giá chi tiết.'],
+            'purchase_fee' => app(\App\Services\Fees\PurchaseFeeService::class)->catalogue(),
             'additional_services' => [
                 ['id' => 'inspection', 'name' => 'Kiểm hàng', 'message' => 'Báo giá sau kiểm tra'],
                 ['id' => 'wooden', 'name' => 'Đóng kiện gỗ', 'message' => 'Báo giá sau kiểm tra'],
@@ -129,7 +129,10 @@ final class CustomerPricingQuote
             } else {
                 $missing[] = 'Chưa có tỷ giá CNY/VND hợp lệ.';
             }
-            $missing[] = 'Phí mua hộ: xác nhận theo đơn.';
+            $purchaseFee = app(\App\Services\Fees\PurchaseFeeService::class)->quote($exchange ? $this->orders->convertCnyToVnd($amountCny, $exchange['rate']) : null);
+            if (isset($purchaseFee['final_amount_vnd'])) {
+                $lines[] = ['code'=>'purchase_fee','label'=>'Phí mua hộ ('.$purchaseFee['percentage'].'%)','amount_vnd'=>$purchaseFee['final_amount_vnd']];
+            } else { $missing[] = $purchaseFee['message']; }
             $missing[] = 'Ship nội địa Trung Quốc: xác nhận theo shop.';
         }
         $option = collect($this->options($group))->first(fn ($o) => $o['service_id'] == ($data['service_id'] ?? 0) && $o['route_id'] == ($data['route_id'] ?? 0) && $o['warehouse_id'] == ($data['warehouse_id'] ?? 0));

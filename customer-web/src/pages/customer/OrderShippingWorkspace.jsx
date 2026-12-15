@@ -53,7 +53,7 @@ function Shipments({ result, error, routes, onRetry }) {
   return <Panel icon={Box} title="Vận đơn & kiện hàng" action={groups.length > 0 && <span className={styles.count}>{groups.length} vận đơn / nhóm kiện</span>}>
     {error ? <div className={styles.body}><p className={styles.error} role="alert">{error}</p><button className={styles.button} type="button" onClick={onRetry}>Thử lại</button></div>
       : !result ? <p className={styles.empty} role="status">Đang tải vận đơn…</p>
-      : groups.length ? <ShipmentRows groups={groups.slice(0, 3)} routes={routes} /> : <p className={styles.empty}>Chưa có mã vận đơn nội địa.</p>}
+      : groups.length ? <ShipmentRows groups={groups.slice(0, 3)} routes={routes} /> : <div className={styles.emptyShipment}><p>Chưa có mã vận đơn nội địa.</p><Package size={66} strokeWidth={1.2} aria-hidden="true" /></div>}
     {(groups.length > 3 || labels.length > 0) && <div className={styles.footer}><button className={styles.button} type="button" onClick={() => setExpanded(true)}>{groups.length > 3 ? `Xem tất cả (${groups.length})` : 'Chi tiết giao hàng'}</button></div>}
     {expanded && <Modal open title="Tất cả vận đơn & kiện hàng" icon={Package} onClose={closeExpanded} className={styles.modal}>
       <div className={styles.modalBody}>{groups.length > 5 && <label className={styles.search}>Tìm mã vận đơn<input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Nhập mã vận đơn" /></label>}
@@ -96,7 +96,7 @@ function DeliveryPayment({ checkout, onEdit }) {
   </Panel>;
 }
 
-function ProgressSummary({ order, groups }) {
+function ProgressSummary({ order, groups, actions }) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const closeHistory = useCallback(() => setHistoryOpen(false), []);
   const steps = orderMilestones(order, groups);
@@ -106,6 +106,7 @@ function ProgressSummary({ order, groups }) {
       <span className={styles.stepIcon}>{step.state === 'done' ? <Check size={17} aria-label="Hoàn thành" /> : step.state === 'issue' ? <AlertCircle size={17} aria-label="Có vấn đề" /> : <span aria-hidden="true">{index + 1}</span>}</span><span>{step.label}</span>
     </li>)}</ol>
     {['complaint', 'cancelled'].includes(order.status) && <p className={styles.issueStatus}><StatusBadge status={order.status} /></p>}
+    {actions && <div className={styles.progressActions}>{actions}</div>}
     {historyOpen && <Modal open title="Toàn bộ lịch sử đơn hàng" icon={History} onClose={closeHistory} className={styles.modal}>
       <div className={styles.modalBody}>{events.length ? <ol className={styles.history}>{events.map((event, index) => <li key={`${event.type}-${event.occurred_at}-${index}`}>
         <span className={styles.historyDot} /><div><strong>{historyLabels[event.type] || event.label || event.type?.replaceAll('_', ' ') || 'Sự kiện'}</strong><time dateTime={event.occurred_at}>{fullDate(event.occurred_at)}</time>
@@ -116,7 +117,7 @@ function ProgressSummary({ order, groups }) {
   </Panel>;
 }
 
-export function OrderShippingWorkspace({ order, routes, onEditCheckout, onAcceptService, serviceBusy, serviceError }) {
+export function OrderShippingWorkspace({ order, routes, onEditCheckout, onAcceptService, serviceBusy, serviceError, children, actions }) {
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
@@ -126,6 +127,15 @@ export function OrderShippingWorkspace({ order, routes, onEditCheckout, onAccept
       .catch((reason) => { if (active) setError(reason?.message || 'Không thể tải vận đơn.'); });
     return () => { active = false; };
   }, [order.id, retry]);
+  if (children) return children({
+    shipping: <Panel icon={Truck} title="Vận chuyển & giao nhận" className={styles.shippingCard}>
+      <div className={styles.shippingBody}>
+        <ServiceSummary shipping={order.cross_border_shipping} onAccept={onAcceptService} busy={serviceBusy} error={serviceError} />
+        <div className={styles.deliveryColumns}><DeliveryPayment checkout={order.checkout} onEdit={onEditCheckout} /><Shipments result={result} error={error} routes={routes} onRetry={() => setRetry((n) => n + 1)} /></div>
+      </div>
+    </Panel>,
+    progress: <ProgressSummary order={order} groups={result?.results || []} actions={actions} />,
+  });
   return <section className={styles.workspace} aria-label="Vận chuyển và giao nhận" data-order-shipping-workspace>
     <ServiceSummary shipping={order.cross_border_shipping} onAccept={onAcceptService} busy={serviceBusy} error={serviceError} />
     <div className={styles.twoColumns}><Shipments result={result} error={error} routes={routes} onRetry={() => setRetry((n) => n + 1)} /><DeliveryPayment checkout={order.checkout} onEdit={onEditCheckout} /></div>

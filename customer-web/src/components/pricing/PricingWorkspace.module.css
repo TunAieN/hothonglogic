@@ -20,3 +20,4 @@
 
 .accountWorkspace .overview{grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin:0}.accountWorkspace .overview article{padding:14px 11px;gap:9px}.accountWorkspace .overview .icon{width:32px;height:32px;flex-basis:32px}.accountWorkspace .overview strong{font-size:14px}.accountWorkspace .overview h2{font-size:12px}.accountHeading{padding:20px 24px;margin-bottom:20px;border:1px solid #d9e8fc;border-radius:15px;background:linear-gradient(110deg,#f7faff,#e0efff);color:#0b3568}.accountHeading header{margin-bottom:0}.accountHeading h1{color:#0b3568}
 @media(max-width:560px){.accountWorkspace .overview{grid-template-columns:minmax(0,1fr)}.accountHeading{padding:16px;margin-bottom:16px}}
+.extras > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }

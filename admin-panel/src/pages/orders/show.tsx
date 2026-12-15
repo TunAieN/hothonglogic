@@ -1,5 +1,7 @@
+import { ConsignmentOrderDetails } from '../consignments/ConsignmentOrderDetails';
 import { usePurchaseIntake, receivePurchaseOrder } from './usePurchaseIntake';
 import { PurchaseIntakeSummary } from './components/PurchaseIntakeSummary';
+import { depositPolicyClient, depositPolicyHeaders, depositPolicyErrorMessage } from './depositPolicyRequest';
 import { useEffect, useMemo, useState } from "react";
 import type { CSSProperties } from "react";
 import { DeleteButton, Show } from "@refinedev/antd";
@@ -18,7 +20,6 @@ import {
   Input,
   List,
   message,
-  Modal,
   Result,
   Row,
   Space,
@@ -74,7 +75,7 @@ import {
   formatVnd,
   hasPositiveMoney,
 } from "../../shared/utils/currency";
-import "./tracking-manager-modal.css";
+import { OrderTrackingModalFrame } from "./components/OrderTrackingModalFrame";
 import { TrackingManagerWorkspace } from "./components/TrackingManagerWorkspace";
 import { canAddTracking, purchaseTrackingCount, type TrackingDraft } from "./components/trackingPurchaseLimit";
 
@@ -421,6 +422,15 @@ const ProductThumb = ({ item }: { item: IOrderItem }) => {
 export const OrderShow = () => {
   const { id } = useParams<{ id: string }>();
   const { query } = useShow<IOrder>({ resource: "orders", id });
+  if (query.isLoading) return <Typography.Text>Đang tải đơn hàng…</Typography.Text>;
+  return query.data?.data.service_order_kind === "consignment"
+    ? <ConsignmentOrderDetails key={id} order={query.data.data} onRefresh={() => void query.refetch()} />
+    : <PurchaseOrderShow />;
+};
+
+const PurchaseOrderShow = () => {
+  const { id } = useParams<{ id: string }>();
+  const { query } = useShow<IOrder>({ resource: "orders", id });
   const { data, isLoading, isFetching, isError, error } = query;
   const { mutate: updateOrder, mutateAsync: updateOrderAsync } = useUpdate<IOrder>();
   const [messageApi, contextHolder] = message.useMessage();
@@ -463,14 +473,14 @@ export const OrderShow = () => {
     setRiskPoliciesLoading(true);
     setRiskPoliciesError(null);
     syncGraphqlAuthToken();
-    void client.request<{ riskDepositPolicies: RiskDepositPolicy[] }>(`query RiskDepositPolicies {
+    void depositPolicyClient.request<{ riskDepositPolicies: RiskDepositPolicy[] }>(`query RiskDepositPolicies {
       riskDepositPolicies { id code name priority minimum_deposit_percent surcharge_percent requires_manager_approval is_active }
-    }`).then((result) => {
+    }`, undefined, depositPolicyHeaders()).then((result) => {
       if (active) setRiskPolicies(result.riskDepositPolicies.filter((item) => item.is_active));
-    }).catch(() => {
+    }).catch((reason) => {
       if (active) {
         setRiskPolicies([]);
-        setRiskPoliciesError("Không thể tải danh mục rủi ro đang có hiệu lực.");
+        setRiskPoliciesError(depositPolicyErrorMessage(reason));
       }
     }).finally(() => { if (active) setRiskPoliciesLoading(false); });
     return () => { active = false; };
@@ -481,23 +491,24 @@ export const OrderShow = () => {
     let active = true;
     setDepositPolicyPreviewLoading(true);
     setDepositPolicyPreviewError(null);
+    setDepositPolicyPreview(null);
     syncGraphqlAuthToken();
-    void client.request<{ orderDepositPolicyPreview: DepositPolicyPreview }>(`query OrderDepositPolicyPreview($order_id: ID!, $risk_level: String) {
+    void depositPolicyClient.request<{ orderDepositPolicyPreview: DepositPolicyPreview }>(`query OrderDepositPolicyPreview($order_id: ID!, $risk_level: String) {
       orderDepositPolicyPreview(order_id: $order_id, risk_level: $risk_level) {
         vip_code vip_name qualified_spend_vnd vip_policy_enabled vip_proposed_percent vip_effective_percent
         risk_code risk_name risk_minimum_percent risk_surcharge_percent additive_percent risk_requires_manager_approval capital_minimum_percent
         recommended_percent fallback_percent fallback_applied policy_formula policy_configuration_valid product_total_cny exchange_rate exchange_rate_locked
         product_total_vnd deposit_amount_vnd can_calculate calculation_message can_approve_exception
       }
-    }`, { order_id: record.id, risk_level: riskLevel || null }).then((result) => {
+    }`, { order_id: record.id, risk_level: riskLevel || null }, depositPolicyHeaders()).then((result) => {
       if (active) {
         setDepositPolicyPreview(result.orderDepositPolicyPreview);
         setDepositPercentage(Number(result.orderDepositPolicyPreview.recommended_percent));
       }
-    }).catch(() => {
+    }).catch((reason) => {
       if (active) {
         setDepositPolicyPreview(null);
-        setDepositPolicyPreviewError("Không thể lấy breakdown đặt cọc từ backend. Chưa thể xác nhận đơn.");
+        setDepositPolicyPreviewError(depositPolicyErrorMessage(reason));
       }
     }).finally(() => { if (active) setDepositPolicyPreviewLoading(false); });
     return () => { active = false; };
@@ -2289,14 +2300,10 @@ export const OrderShow = () => {
         onClose={() => setIsTaobaoPurchaseModalOpen(false)}
         onSubmit={submitTaobaoPurchases}
       />
-      <Modal
+      <OrderTrackingModalFrame
+        orderCode={record?.order_code}
         open={isTrackingManagerOpen}
-        onCancel={() => setIsTrackingManagerOpen(false)}
-        width={1200}
-        destroyOnHidden={false}
-        centered
-        title={null}
-        className="tracking-manager-modal"
+        onClose={() => setIsTrackingManagerOpen(false)}
         footer={
           <footer className="tracking-manager-modal__footer">
             {isTrackingEditable && normalizedOrderStatus === "awaiting_tracking" ? (
@@ -2326,12 +2333,6 @@ export const OrderShow = () => {
           </footer>
         }
       >
-        <header className="tracking-manager-modal__header">
-          <span className="tracking-manager-modal__header-icon"><TruckOutlined /></span>
-          <h2 title={record?.order_code}>Quản lý mã vận đơn - Đơn hàng {record?.order_code ?? "-"}</h2>
-        </header>
-
-        <div className="tracking-manager-modal__body">
           <section className="tracking-manager-modal__overview">
             <div className="tracking-manager-modal__order">
               <span className="tracking-manager-modal__order-icon"><FileTextOutlined /></span>
@@ -2377,8 +2378,7 @@ export const OrderShow = () => {
               <div><strong>Đơn hàng đang ở chế độ chỉ xem</strong><p>Đơn hàng đã ở trạng thái không còn cho phép chỉnh sửa mã vận đơn.</p></div>
             </section>
           ) : null}
-        </div>
-      </Modal>
+      </OrderTrackingModalFrame>
     </>
   );
 };

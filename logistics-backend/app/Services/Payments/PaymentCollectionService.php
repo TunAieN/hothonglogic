@@ -303,6 +303,7 @@ final class PaymentCollectionService
             $request->update(['status' => 'delivered']);
             $case->update(['handed_over_at' => now(), 'delivered_at' => now(), 'receipt_confirmed_at' => now(), 'pickup_code' => null]);
             $this->audit($case, 'pickup_handover', ['recipient' => $recipient, 'evidence' => $evidence, 'package_ids' => $packages->modelKeys()]);
+            app(\App\Services\Orders\ConsignmentDelivery::class)->synchronize($packages->modelKeys());
 
             return $case;
         }, 3);
@@ -584,7 +585,7 @@ final class PaymentCollectionService
         if ($method === 'cod' && ! $enabled && $voucher->deliveryRequest?->checkout_method === 'cod') {
             throw new HttpException(422, 'Chính sách duyệt COD đang tắt. Cần bật chính sách trước khi kiểm tra lại.');
         }
-        if (! $enabled || $voucher->voucher_type === 'deposit'
+        if (! $enabled || $voucher->isDeposit()
             || (! $paidPickup && ($amount <= 0 || ! in_array($voucher->status, [PaymentVoucher::STATUS_WAITING_PAYMENT, PaymentVoucher::STATUS_PARTIAL_PAID], true)))) {
             throw new HttpException(422, 'Phương án thu tiền không áp dụng cho phiếu này.');
         }
@@ -616,7 +617,7 @@ final class PaymentCollectionService
             if (! $this->usesVipCod($voucher, $method) && PaymentCollectionAuthorization::query()->where('customer_id', $voucher->customer_id)
                 ->where('payment_voucher_id', '!=', $voucher->id)->whereIn('method', ['cod', 'deposit_cod'])->where('status', 'approved')
                 ->where(fn ($query) => $query->where('approval_expires_at', '>', now())->orWhereNotNull('shipping_task_id'))
-                ->whereHas('voucher', fn ($query) => $query->whereRaw(PaymentVoucher::REMAINING_VND_SQL.' > 0'))->exists()) {
+                ->whereHas('voucher', fn ($query) => $query->whereRaw(PaymentVoucher::remainingSql().' > 0'))->exists()) {
                 throw new HttpException(422, 'Khách hàng còn yêu cầu thu hộ chưa xử lý.');
             }
         }

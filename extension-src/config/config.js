@@ -3,7 +3,7 @@ export const ACTIVE_ENVIRONMENT = "development";
 const ENVIRONMENTS = Object.freeze({
   development: Object.freeze({
     graphqlEndpoint: "http://127.0.0.1:8000/graphql",
-    adminOrderUrl: "http://localhost:5173/orders/external/create",
+    adminOrderUrl: "http://127.0.0.1:5174/orders/external/create",
   }),
   production: Object.freeze({
     graphqlEndpoint: "https://api.example.invalid/graphql",

@@ -8,6 +8,17 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class CnPackage extends Model
 {
+    protected static function booted(): void
+    {
+        static::saving(function (self $package) {
+            if (! $package->exists || $package->isDirty(['order_id', 'order_tracking_id', 'warehouse_id', 'tracking_number', 'weight', 'actual_length', 'actual_width', 'actual_height', 'volume', 'volumetric_weight', 'chargeable_weight', 'cross_border_service_id', 'service_snapshot'])) {
+                \App\Services\Orders\ConsignmentScope::assertUnfunded($package->order_id ? (int) $package->order_id : null);
+                if ($package->exists && $package->getOriginal('order_id')) \App\Services\Orders\ConsignmentScope::assertUnfunded((int) $package->getOriginal('order_id'));
+            }
+        });
+        static::deleting(fn (self $package) => \App\Services\Orders\ConsignmentScope::assertPackageMutable($package->id));
+    }
+
     protected $fillable = [
         'warehouse_id',
         'order_id',

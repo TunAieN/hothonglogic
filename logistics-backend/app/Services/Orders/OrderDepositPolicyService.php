@@ -16,6 +16,21 @@ class OrderDepositPolicyService
 {
     private const CURRENT_FALLBACK_PERCENT = 70.0;
 
+    /** Same VIP tier and fallback; shipping has no purchase-capital/risk basis. */
+    public function shippingPolicy(\App\Models\Customer $customer, int $retailFreightVnd): array
+    {
+        $customer->loadMissing('vipTier');
+        $tier = $customer->vipTier;
+        $configured = $tier?->deposit_policy_enabled && $tier?->base_deposit_percent !== null;
+        $percent = (string) ($configured ? $tier->base_deposit_percent : self::CURRENT_FALLBACK_PERCENT);
+        $number = \Brick\Math\BigDecimal::of($percent);
+        abort_if($retailFreightVnd < 0 || $number->isLessThan(0) || $number->isGreaterThan(100), 422, 'Cước hoặc tỷ lệ cọc VIP không hợp lệ.');
+        return ['vip_tier_id' => $tier?->id, 'vip_code' => $tier?->code, 'vip_name' => $tier?->name,
+            'percent' => $percent, 'basis' => 'customer_international_freight', 'base_amount_vnd' => $retailFreightVnd,
+            'deposit_amount_vnd' => \Brick\Math\BigDecimal::of($retailFreightVnd)->multipliedBy($number)->dividedBy(100, 0, \Brick\Math\RoundingMode::HALF_UP)->toInt(),
+            'fallback_applied' => ! $configured, 'rounding' => 'HALF_UP', 'policy_version' => 'consignment-shipping-v1'];
+    }
+
     public function __construct(
         private readonly PermissionService $permissions,
         private readonly OrderPricingService $pricing,

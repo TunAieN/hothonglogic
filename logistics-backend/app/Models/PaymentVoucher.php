@@ -8,6 +8,21 @@ use Illuminate\Database\Eloquent\Model;
 
 class PaymentVoucher extends Model
 {
+    public function isDeposit(): bool
+    {
+        return in_array($this->voucher_type, ['deposit', 'shipping_deposit'], true);
+    }
+
+    protected static function booted(): void
+    {
+        static::updating(function (self $voucher) {
+            if (! $voucher->getOriginal('financial_version')) return;
+            abort_if($voucher->isDirty(['customer_id', 'order_id', 'voucher_type', 'subtotal', 'discount_amount', 'total_amount', 'financial_snapshot', 'financial_version']), 409,
+                'Phiếu đã có snapshot tài chính không được sửa nghĩa vụ gốc. Dùng chứng từ điều chỉnh được duyệt.');
+        });
+        static::deleting(fn (self $voucher) => abort_if((bool) $voucher->financial_version, 409, 'Không xóa phiếu có lịch sử phân bổ tài chính.'));
+    }
+
     public const STATUS_DRAFT = PaymentVoucherStatus::DRAFT->value;
 
     public const STATUS_WAITING_PAYMENT = PaymentVoucherStatus::WAITING_PAYMENT->value;
@@ -19,6 +34,43 @@ class PaymentVoucher extends Model
     public const STATUS_CANCELLED = PaymentVoucherStatus::CANCELLED->value;
 
     public const REMAINING_VND_SQL = 'ROUND(payment_vouchers.total_amount) - ROUND(payment_vouchers.paid_amount)';
+
+    public static function remainingSql(string $table = 'payment_vouchers'): string
+    {
+        if (! preg_match('/\A[a-z_]+\z/D', $table)) throw new \InvalidArgumentException('Invalid internal table alias');
+        $legacy='ROUND('.$table.'.total_amount) - ROUND('.$table.'.paid_amount)';
+        if (! \App\Services\Finance\FinancialSchema::installed()) return $legacy;
+        return 'COALESCE(JSON_EXTRACT('.$table.'.financial_position, \'$.remaining_vnd\'), ('.$legacy.'))';
+    }
+
+    public static function netPayableSql(string $table = 'payment_vouchers'): string
+    {
+        return self::projectionSql($table,'net_payable_vnd','total_amount');
+    }
+
+    public static function netPaidSql(string $table = 'payment_vouchers'): string
+    {
+        return self::projectionSql($table,'net_paid_vnd','paid_amount');
+    }
+
+    public static function netObligationSql(string $table = 'payment_vouchers'): string
+    {
+        if(!preg_match('/\A[a-z_]+\z/D',$table))throw new \InvalidArgumentException('Invalid internal table alias');
+        if(!\App\Services\Finance\FinancialSchema::installed())return $table.'.total_amount';
+        return "CASE WHEN $table.voucher_type IN ('deposit','shipping_deposit') THEN ".self::netPayableSql($table).' ELSE '.self::projectionSql($table,'net_obligation_vnd','total_amount').' END';
+    }
+
+    public static function settledSql(string $table = 'payment_vouchers'): string
+    {
+        return self::projectionSql($table,'settled_vnd','paid_amount');
+    }
+
+    private static function projectionSql(string $table, string $key, string $fallback): string
+    {
+        if(!preg_match('/\A[a-z_]+\z/D',$table))throw new \InvalidArgumentException('Invalid internal table alias');
+        if(!\App\Services\Finance\FinancialSchema::installed())return $table.'.'.$fallback;
+        return "COALESCE(JSON_EXTRACT($table.financial_position, '$.$key'), $table.$fallback)";
+    }
 
     public const ACTIVE_STATUSES = [
         PaymentVoucherStatus::DRAFT->value,
@@ -57,6 +109,9 @@ class PaymentVoucher extends Model
     ];
 
     protected $casts = [
+        'financial_version' => 'integer',
+        'financial_snapshot' => 'array',
+        'financial_position' => 'array',
         'exchange_rate' => 'decimal:4',
         'total_amount' => 'float',
         'paid_amount' => 'float',
@@ -101,10 +156,13 @@ class PaymentVoucher extends Model
 
     public function getRemainingAmountAttribute(mixed $legacyValue): float
     {
-        if ($this->voucher_type === 'deposit' && ($this->status === self::STATUS_CANCELLED || $this->cancelled_at)) {
+        if ($this->isDeposit() && ($this->status === self::STATUS_CANCELLED || $this->cancelled_at)) {
             return 0;
         }
 
+        if ($this->financial_version && is_array($this->financial_position)) {
+            return (float) $this->financial_position['remaining_vnd'];
+        }
         return (float) max(0, (int) round((float) $this->total_amount) - (int) round((float) $this->paid_amount));
     }
 

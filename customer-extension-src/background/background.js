@@ -1,6 +1,7 @@
 import { captureIsolatedExtraction, decodeIsolatedResult } from "./isolated-extraction.js";
 import { inspect1688Frame } from "./ali1688-frame-probe.js";
 import { read1688PageState } from "./ali1688-main.js";
+import { inspect1688Images } from "./ali1688-image-diagnostics.js";
 import { DIAGNOSTIC_KEY, safeProductUrl, saveDiagnostic, runStatus, exportSummary, TERMINAL_RUN_STATES } from "./diagnostics.js";
 import { BUILD_INFO } from "../config/build-info.js";
 import { ALLOWED_WEBSITE_ORIGINS } from "../config/allowed-origins.js";
@@ -102,7 +103,8 @@ async function extract(requestId) {
   try {
     await updateRequest(requestId, { status: 'loading', execution_started_at: Date.now() });
     deadlineTimer = setTimeout(() => void expireRequests().catch(() => {}), REQUEST_TIMEOUT_MS + 100);
-    tab = request.target_tab_id != null ? await chrome.tabs.get(request.target_tab_id) : await findExistingTab(request.product_url);
+    tab = request.target_tab_id != null ? await chrome.tabs.get(request.target_tab_id)
+      : request.fresh_sku && selectedSkuOf(request.product_url) ? null : await findExistingTab(request.product_url);
     if (request.target_tab_id != null && (offerIdOf(tab.url) !== diagnostic.offer_id || selectedSkuOf(tab.url) !== diagnostic.requested_sku_id)) throw new Error('CURRENT_TAB_PRODUCT_CHANGED');
     if (request.visible_only && !tab?.active) throw new Error('CURRENT_TAB_NOT_ACTIVE');
     createdTab = !tab;
@@ -167,8 +169,26 @@ async function extract(requestId) {
       diagnostic.phase = 'main_runtime_probe'; await saveDiagnostic(diagnostic);
       try {
         const [main] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, world: 'MAIN', func: read1688PageState, args: [diagnostic.offer_id] });
-        const snapshot = main?.result;
+        let snapshot = main?.result;
+        // MAIN/component readiness is independent of document.readyState and
+        // the earlier DOM-only wait. Sample a bounded number of fresh snapshots.
+        const samples = [];
+        const fingerprint = (value) => JSON.stringify([value?.sku_evidence, value?.pricing_evidence, value?.projection_checkpoints]);
+        let signature = fingerprint(snapshot);
+        for (let attempt = 0; snapshot && !snapshot.error && attempt < 2; attempt++) {
+          samples.push({ component_rows: snapshot.projection_checkpoints?.component_rows || 0, returned_product_nodes: snapshot.returned_product_nodes });
+          await new Promise((resolve) => setTimeout(resolve, 350));
+          if (['cancelled', 'timed_out'].includes((await readRequests())[requestId]?.status)) return;
+          const [next] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, world: 'MAIN', func: read1688PageState, args: [diagnostic.offer_id] });
+          if (!next?.result || next.result.error) break;
+          const nextSignature = fingerprint(next.result);
+          snapshot = next.result;
+          if (nextSignature === signature && snapshot.projection_checkpoints?.component_rows) break;
+          signature = nextSignature;
+        }
+        diagnostic.main_sampling = { snapshots: samples.length + 1, bounded_component_samples: samples };
         diagnostic.main_runtime = snapshot ? { runtime_roots: snapshot.runtime_roots, component_readers: snapshot.component_readers, sku_schemas: snapshot.sku_schemas, schema_samples: snapshot.schema_samples, runtime_candidate_names: snapshot.runtime_candidate_names,
+          sku_evidence: snapshot.sku_evidence, pricing_evidence: snapshot.pricing_evidence, projection_checkpoints: snapshot.projection_checkpoints,
           rejected_offer_ids: snapshot.rejected_offer_ids, returned_product_nodes: snapshot.returned_product_nodes, ready_state: snapshot.ready_state, error: snapshot.error || null } : { error: 'MAIN_RETURNED_NO_RESULT' };
         if (snapshot?.states?.length && !snapshot.error) {
           const enrichedResults = await chrome.scripting.executeScript({ target: { tabId: tab.id }, world: 'ISOLATED', func: captureIsolatedExtraction,
@@ -197,7 +217,7 @@ async function extract(requestId) {
           const target = { tabId: tab.id, frameIds: [frame.frame_id] };
           const [mainFrame] = await chrome.scripting.executeScript({ target, world: 'MAIN', func: read1688PageState, args: [diagnostic.offer_id, { allowSkuPanel: true }] });
           const state = mainFrame?.result;
-          entry.main_runtime = state ? { runtime_roots: state.runtime_roots, component_readers: state.component_readers, sku_schemas: state.sku_schemas, schema_samples: state.schema_samples, returned_product_nodes: state.returned_product_nodes, error: state.error || null } : { error: 'FRAME_MAIN_RETURNED_NO_RESULT' };
+          entry.main_runtime = state ? { runtime_roots: state.runtime_roots, component_readers: state.component_readers, sku_schemas: state.sku_schemas, schema_samples: state.schema_samples, sku_evidence: state.sku_evidence, pricing_evidence: state.pricing_evidence, projection_checkpoints: state.projection_checkpoints, returned_product_nodes: state.returned_product_nodes, error: state.error || null } : { error: 'FRAME_MAIN_RETURNED_NO_RESULT' };
           await chrome.scripting.executeScript({ target, world: 'ISOLATED', files: ['shared/build-info.js', 'shared/1688-rendered-price.js', 'shared/sku-extractor.js', 'shared/product-contract.js', 'content/scraper.js'] });
           const frameResults = await chrome.scripting.executeScript({ target, world: 'ISOLATED', func: captureIsolatedExtraction,
             args: [{ expectedBuildId: BUILD_INFO.build_id, expectedUrl: request.product_url, productUrl: request.product_url, frameContext: true, skipWait: true,
@@ -217,11 +237,25 @@ async function extract(requestId) {
 
 
     } else {
-      try { response = await chrome.tabs.sendMessage(tab.id, { action: "extractProduct", requestId }); }
-      catch {
-        await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["shared/1688-rendered-price.js", "shared/sku-extractor.js", "shared/product-contract.js", "content/scraper.js", "content/content.js"] });
-        response = await chrome.tabs.sendMessage(tab.id, { action: "extractProduct", requestId });
+      // Read the current packaged scraper after Reload, not a listener closing
+      // over the previous build. The expected URL also guards SKU changes mid-read.
+      await chrome.scripting.executeScript({ target: { tabId: tab.id }, world: 'ISOLATED', files: [
+        'shared/build-info.js', 'shared/1688-rendered-price.js', 'shared/sku-extractor.js', 'shared/product-contract.js', 'content/scraper.js',
+      ] });
+      const results = await chrome.scripting.executeScript({ target: { tabId: tab.id }, world: 'ISOLATED', func: captureIsolatedExtraction,
+        args: [{ expectedBuildId: BUILD_INFO.build_id, expectedUrl: request.product_url, skipWait: true }] });
+      let captured = decodeIsolatedResult(results, BUILD_INFO.build_id);
+      if (captured.data && captured.data.extraction_status !== 'success') {
+        // Preserve the existing bounded settling wait for genuinely late data;
+        // complete embedded payloads do not depend on timers in a hidden tab.
+        const settled = await chrome.scripting.executeScript({ target: { tabId: tab.id }, world: 'ISOLATED', func: captureIsolatedExtraction,
+          args: [{ expectedBuildId: BUILD_INFO.build_id, expectedUrl: request.product_url }] });
+        const next = decodeIsolatedResult(settled, BUILD_INFO.build_id);
+        if (next.data) captured = next;
       }
+      diagnostic.result_build = captured.build || null;
+      diagnostic.isolated_error = captured.error || null;
+      response = { success: Boolean(captured.data), data: captured.data || null };
     }
     if (!response?.success || !response.data) {
       diagnostic.phase = 'extraction_failed_after_independent_probes';
@@ -250,6 +284,15 @@ async function extract(requestId) {
     if (response.data.diagnostics?.login_evidence || response.data.diagnostics?.verification_evidence) {
       response.data.extraction_status = response.data.extraction_status === 'success' ? 'success' : 'unavailable';
     }
+    if (is1688 && request.visible_only) {
+      diagnostic.phase = 'public_image_diagnostics'; await saveDiagnostic(diagnostic);
+      try {
+        const [checked] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, world: 'ISOLATED', func: inspect1688Images,
+          args: [diagnostic.offer_id, { product_id: response.data.product_id, gallery_images: response.data.gallery_images,
+            detail_images: response.data.detail_images, skus: response.data.skus.map((sku) => ({ sku_id: sku.sku_id, image: sku.image })) }] });
+        diagnostic.image_checks = checked?.result || { error: 'IMAGE_PROBE_NO_RESULT' };
+      } catch { diagnostic.image_checks = { error: 'IMAGE_PROBE_UNAVAILABLE' }; }
+    }
     diagnostic.phase = 'completed'; diagnostic.run_status = 'completed';
     diagnostic.completed_at = new Date().toISOString();
     diagnostic.elapsed_ms = Date.now() - Date.parse(diagnostic.started_at);
@@ -257,12 +300,14 @@ async function extract(requestId) {
     diagnostic.extraction = response.data.diagnostics;
     diagnostic.missing_fields = response.data.missing_fields;
     const assetUrl = (value) => { try { const url = new URL(value); return ['http:', 'https:'].includes(url.protocol) ? url.origin + url.pathname : null; } catch { return null; } };
-    diagnostic.product = { offer_id: response.data.product_id, title: response.data.title, selected_sku_id: response.data.selected_sku_id,
+    diagnostic.product = { offer_id: response.data.product_id, title: response.data.title, selected_sku_id: response.data.selected_sku_id, data_quality: response.data.data_quality,
+      seller_name: response.data.seller_name, seller_url: assetUrl(response.data.seller_url), sales_unit: response.data.sales_unit,
+      moq_scope: response.data.moq_scope, product_attributes: response.data.product_attributes || [],
       images: response.data.images.map(assetUrl).filter(Boolean), gallery_images: (response.data.gallery_images || []).map(assetUrl).filter(Boolean), detail_images: (response.data.detail_images || []).map(assetUrl).filter(Boolean), gallery_source: response.data.gallery_source || null, quantity_price_policy: response.data.quantity_price_policy || null, service_options: response.data.service_options || [], price_cny: response.data.price_cny, min_price_cny: response.data.min_price_cny, max_price_cny: response.data.max_price_cny,
       minimum_quantity: response.data.minimum_quantity, observed_prices: response.data.observed_prices, quantity_price_tiers: response.data.quantity_price_tiers,
       attribute_groups: response.data.attribute_groups.map((group) => ({ group_id: group.group_id, name: group.name, values: group.values.map((value) => ({ value_id: value.value_id, label: value.label, image: assetUrl(value.image) })) })),
       sku_count: response.data.skus.length, sku_payload_truncated: response.data.skus.length > 300,
-      skus: response.data.skus.slice(0, 300).map((sku) => ({ sku_id: sku.sku_id, label: sku.label, label_verified: sku.label_verified, specifications: sku.specifications || [], price_source: sku.price_source, attributes: sku.attributes, price_cny: sku.price_cny, stock: sku.stock ?? null, availability: sku.availability, minimum_quantity: sku.minimum_quantity, quantity_price_tiers: sku.quantity_price_tiers, image: assetUrl(sku.image) })) };
+      skus: response.data.skus.slice(0, 300).map((sku) => ({ sku_id: sku.sku_id, spec_id: sku.spec_id || null, label: sku.label, label_verified: sku.label_verified, specifications: sku.specifications || [], price_source: sku.price_source, attributes: sku.attributes, price_cny: sku.price_cny, stock: sku.stock ?? null, availability: sku.availability, minimum_quantity: sku.minimum_quantity, quantity_price_tiers: sku.quantity_price_tiers, image: assetUrl(sku.image) })) };
     await saveDiagnostic(diagnostic);
     const final = await updateRequest(requestId, { status: response.data.extraction_status === "unavailable" ? "needs_user_action" : "completed", result: response.data, requires_user_action: response.data.extraction_status === "unavailable" ? "open_product_tab" : null });
     if (!request.visible_only && createdTab && final?.status === "completed" && response.data.extraction_status === "success") await chrome.tabs.remove(tab.id).catch(() => {});
@@ -292,6 +337,15 @@ function waitForTab(tabId, requestId) {
       const request = (await readRequests())[requestId];
       if (!request || ["cancelled", "timed_out"].includes(request.status)) finish(() => reject(new Error("REQUEST_CANCELLED")));
       else if (Date.now() - started > PAGE_LOAD_TIMEOUT_MS) finish(() => reject(new Error("PAGE_LOAD_TIMEOUT")));
+      else if (/(?:taobao|tmall)\.com$/.test(new URL(request.product_url).hostname)) {
+        // Images/tracking can keep the tab loading after its SKU JSON is ready.
+        // Read only a readiness boolean; no marketplace requests are issued here.
+        try {
+          const [probe] = await chrome.scripting.executeScript({ target: { tabId }, world: 'ISOLATED', func: () =>
+            document.readyState !== 'loading' && [...document.scripts].some((script) => /"skuCore"\s*:/.test(script.textContent || '')) });
+          if (probe?.result === true) finish(resolve);
+        } catch { /* navigation may still be committing */ }
+      }
     }, 750);
     const finish = (callback) => { clearInterval(timer); chrome.tabs.onUpdated.removeListener(listener); callback(); };
     chrome.tabs.onUpdated.addListener(listener);
@@ -319,6 +373,7 @@ async function handle(message, sender, internal = false) {
     const active = Object.values(current).filter((entry) => ["queued", "loading"].includes(entry.status));
     if (active.length >= MAX_ACTIVE_REQUESTS) return { ok: false, error: { code: "TOO_MANY_REQUESTS" } };
     current[message.request_id] = { request_id: message.request_id, product_url: message.product_url, platform: message.platform, target_tab_id: internal ? message.target_tab_id : null, visible_only: internal && message.visible_only === true, diagnostic_mode: internal ? "current_visible_tab" : "website_request", client_origin: internal ? "extension_popup" : originOf(sender), client_revision: ["1688-diagnostics-v1", "1688-diagnostics-v2"].includes(message.client_revision) ? message.client_revision : null, status: "queued", created_at: Date.now(), updated_at: Date.now() };
+    current[message.request_id].fresh_sku = message.fresh_sku === true && /(?:taobao|tmall)\.com$/.test(new URL(message.product_url).hostname);
     return { ok: true, accepted: true, request: publicStatus(current[message.request_id]) };
   });
   if (accepted.ok) {

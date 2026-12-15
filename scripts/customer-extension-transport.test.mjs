@@ -48,7 +48,7 @@ test('background preserves an extraction exception and still runs MAIN/frame pro
     assert.equal(accepted.ok, true);
     let record;
     for (let tick = 0; tick < 1000; tick++) {
-      await new Promise((resolve) => setImmediate(resolve));
+      await new Promise((resolve) => setTimeout(resolve, 5));
       record = stores.local.productExtractionDiagnosticsV1?.find((entry) => entry.request_id === accepted.request.request_id);
       if (record?.run_status === 'failed') break;
     }

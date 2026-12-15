@@ -80,7 +80,7 @@ class CustomerFinanceService
                 $reusable = $pending->first(fn ($row) => (int) $row->payment_account_id === (int) $account->id
                     && (int) $row->amount_vnd === $amountVnd && (bool) ($row->metadata['vip_cod_prepayment'] ?? false) === $vipCodPrepayment);
                 if ($reusable) {
-                    if ($voucher->voucher_type !== 'deposit') {
+                    if (! $voucher->isDeposit()) {
                         $this->notifications->voucherPaymentRequested($voucher, $reusable->reference, $vipCodPrepayment ? $amountVnd : null);
                     }
 
@@ -106,7 +106,7 @@ class CustomerFinanceService
                         'account_number' => $account->account_number, 'account_holder' => $account->account_holder],
                     ...($vipCodPrepayment ? ['vip_cod_prepayment' => true] : [])],
             ]);
-            if ($voucher && $voucher->voucher_type !== 'deposit') {
+            if ($voucher && ! $voucher->isDeposit()) {
                 $this->notifications->voucherPaymentRequested($voucher, $intent->reference, $vipCodPrepayment ? $amountVnd : null);
             }
 
@@ -173,7 +173,7 @@ class CustomerFinanceService
             );
             $intent->update(['status' => 'completed', 'completed_at' => now(),
                 'payment_transaction_id' => $result['transaction']->id, 'ledger_id' => $ledger->id]);
-            if ($result['voucher']->voucher_type === 'deposit') {
+            if ($result['voucher']->isDeposit()) {
                 $this->notifications->depositPaid($result['voucher'], $result['transaction']);
             } elseif ($result['voucher']->status === PaymentVoucher::STATUS_PAID) {
                 $this->notifications->voucherPaid($result['voucher'], $result['transaction']);
@@ -301,6 +301,7 @@ class CustomerFinanceService
 
     public function voucherRemaining(PaymentVoucher $voucher): int
     {
+        if ($voucher->financial_version) return (int) $voucher->remaining_amount;
         $total = $this->ledger->vnd($voucher->getRawOriginal('total_amount'));
         $paid = $this->ledger->vnd($voucher->getRawOriginal('paid_amount'));
 

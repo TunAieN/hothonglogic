@@ -76,17 +76,30 @@ final class FinancialReconciliationReporting
                 ->orWhereExists(fn ($v) => $v->selectRaw('1')->from('payment_vouchers as v')->where('v.id', $voucherId)->whereColumn('v.order_id', 'o.id'));
         })->selectRaw("CONCAT('order:',o.id) id, o.order_code code, o.created_at date, 'order' category, o.status status, NULL amount, NULL paid,
             'Liên kết đơn hàng; tiền tổng chỉ hiển thị ở cấp chứng từ để tránh đếm trùng.' reason");
-        $result = $s->page(DB::query()->fromSub($invoices->unionAll($transactions)->unionAll($items)->unionAll($invoiceItems)->unionAll($voucher)->unionAll($orders), 'trace'), ['date' => 'date', 'amount' => 'amount']);
+        $trace=$invoices->unionAll($transactions)->unionAll($items)->unionAll($invoiceItems)->unionAll($voucher)->unionAll($orders);
+        if(\App\Services\Finance\FinancialSchema::installed()){
+            $adjustments=DB::table('financial_adjustments as a')->where('a.status','posted')->where(fn($q)=>$q->where('a.original_voucher_id',$voucherId)
+                ->orWhereExists(fn($link)=>$link->selectRaw('1')->from('financial_adjustment_applications as ap')->join('financial_adjustment_items as d','d.id','=','ap.adjustment_item_id')
+                    ->whereColumn('d.adjustment_id','a.id')->where('ap.payment_voucher_id',$voucherId)))
+                ->selectRaw("CONCAT('adjustment:',a.id) id,a.adjustment_code code,a.posted_at date,'financial_adjustment' category,a.status,
+                    CASE WHEN a.adjustment_type='credit' THEN -a.total_amount_vnd ELSE a.total_amount_vnd END amount,NULL paid,a.reason reason");
+            $refunds=DB::table('refund_allocations as r')->join('payment_allocations as p','p.id','=','r.payment_allocation_id')->where('p.payment_voucher_id',$voucherId)
+                ->selectRaw("CONCAT('refund-allocation:',r.id) id,CONCAT('Hoàn #',r.refund_request_id) code,r.executed_at date,'refund_allocation' category,r.status,
+                    r.amount_vnd amount,NULL paid,CONCAT(r.settlement_method,' / nguồn phân bổ #',p.id) reason");
+            $trace->unionAll($adjustments)->unionAll($refunds);
+        }
+        $result = $s->page(DB::query()->fromSub($trace, 'trace'), ['date' => 'date', 'amount' => 'amount']);
         // Fetch only the selected voucher's package rows, using the same contribution definition.
         $sourceDate = Carbon::parse($source->created_at, 'UTC')->setTimezone($s->timezone)->toDateString();
         $packageScope = new FinancialReportScope(array_replace($s->input, ['dateFrom' => $sourceDate, 'dateTo' => $sourceDate]));
         $packages = $s->page((new FreightContributionReporting)->query($packageScope)->where('voucherId', $voucherId), ['date' => 'date', 'amount' => 'amount']);
 
+        $net=\App\Models\PaymentVoucher::netObligationSql('v');$paid=\App\Models\PaymentVoucher::settledSql('v');$remaining=\App\Models\PaymentVoucher::remainingSql('v');
         $header = $s->vouchers(false, true)->where('v.id', $voucherId)
             ->leftJoin('vn_warehouses as w', 'w.id', '=', 'v.vn_warehouse_id')
             ->leftJoin('payment_collection_authorizations as a', 'a.payment_voucher_id', '=', 'v.id')
-            ->selectRaw('v.id, v.voucher_code code, v.voucher_type voucherType, v.status status, v.created_at date, c.name customer,
-                v.total_amount amount, v.paid_amount paid, GREATEST(0,ROUND(v.total_amount)-ROUND(v.paid_amount)) remaining, w.name vnWarehouse, a.due_at dueAt, a.method method')->first();
+            ->selectRaw("v.id, v.voucher_code code, v.voucher_type voucherType, v.status status, v.created_at date, c.name customer,
+                $net amount, $paid paid, GREATEST(0,$remaining) remaining, w.name vnWarehouse, a.due_at dueAt, a.method method")->first();
         $totals = DB::table('payment_voucher_items')->where('payment_voucher_id', $voucherId)
             ->selectRaw('SUM(CASE WHEN amount>0 THEN amount ELSE 0 END) positiveAmount, SUM(CASE WHEN amount<0 THEN amount ELSE 0 END) adjustments, SUM(amount) actual')->first();
         $services = DB::table('payment_voucher_packages')->where('payment_voucher_id', $voucherId)->whereNotNull('service_name_snapshot')->distinct()->pluck('service_name_snapshot');

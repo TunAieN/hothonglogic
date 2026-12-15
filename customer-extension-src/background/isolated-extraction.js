@@ -18,7 +18,7 @@ export async function captureIsolatedExtraction(options) {
     if (options.requireVisible && document.visibilityState !== 'visible') throw new Error('CURRENT_TAB_BECAME_HIDDEN');
     if (options.expectedUrl) {
       const expected = new URL(options.expectedUrl); const current = new URL(location.href);
-      const identity = (url) => url.pathname.match(/offer\/(\d+)/)?.[1] || url.searchParams.get('offerId');
+      const identity = (url) => url.pathname.match(/offer\/(\d+)/)?.[1] || url.searchParams.get('offerId') || url.searchParams.get('id');
       const canonical = options.frameContext ? document.querySelector('link[rel="canonical"]')?.href : null;
       const frameId = identity(current) || (canonical ? identity(new URL(canonical, location.href)) : null);
       const allowedPanel = options.frameContext === true && current.origin === 'https://air.1688.com' && current.pathname === '/app/upkg-solution/od-panel/sku-panel.html' && frameId === identity(expected);

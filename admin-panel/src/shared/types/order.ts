@@ -42,6 +42,8 @@ export interface OrderItem {
 }
 
 export interface OrderItemInput {
+  id?: string;
+  editor_json?: string;
   product_name: string;
   product_link?: string | null;
   price_cny: number;
@@ -176,7 +178,7 @@ export interface CnPackage {
   created_at?: string | null;
   warehouse: CnWarehouse;
   receiver?: Pick<User, "id" | "name" | "email"> & { phone?: string | null; role?: Role | null };
-  order?: Pick<OrderSummary, "id" | "order_code" | "status"> & {
+  order?: Pick<OrderSummary, "id" | "order_code" | "status" | "service_order_kind"> & {
     customer?: Pick<Customer, "id" | "name" | "phone" | "email" | "address">;
     items?: OrderItem[];
   };
@@ -328,6 +330,8 @@ export interface OrderSummary {
   creator?: Pick<User, "id" | "name"> | null;
   accountManager?: Pick<User, "id" | "name"> | null;
   creation_source?: "legacy" | "admin_portal" | "customer_portal" | string;
+  service_order_kind?: 'purchase' | 'consignment';
+  consignment_declared_totals?: { currency: string; amount: string }[];
   submitted_at?: string | null;
   status: OrderStatus | string;
   total_amount: number;
@@ -394,6 +398,7 @@ export interface OrderCreateInput {
 }
 
 export interface OrderUpdateInput {
+  expected_revision?: string;
   customer_id?: string;
   account_manager_id?: string;
   items?: OrderItemInput[];

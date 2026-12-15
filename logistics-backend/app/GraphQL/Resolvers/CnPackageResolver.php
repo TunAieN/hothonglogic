@@ -3,6 +3,7 @@
 namespace App\GraphQL\Resolvers;
 
 use App\Exceptions\CnPackageInputException;
+use App\Exceptions\CnPackageWarehouseException;
 use App\Models\AuditLog;
 use App\Models\CnPackage;
 use App\Models\CnPackageItem;
@@ -14,6 +15,7 @@ use App\Models\OrderTrackingItem;
 use App\Models\User;
 use App\Services\Auth\PermissionService;
 use App\Services\Orders\CrossBorderShipping;
+use App\Services\Orders\ConsignmentAccess;
 use App\Services\Warehouses\China\CnPackageTrackingInputPolicy;
 use App\Support\BusinessWriteGuard;
 use Illuminate\Database\Eloquent\Builder;
@@ -35,15 +37,14 @@ class CnPackageResolver
     {
         return CnPackage::query()
             ->with(['warehouse', 'receiver.role', 'order.customer', 'order.items', 'orderTracking.trackingItems.orderItem', 'currentBatchPackage.batch.warehouse', 'packageItems.orderItem'])
+            ->where(fn (Builder $q) => $q->whereDoesntHave('order')->orWhereHas('order', fn (Builder $orders) => $this->scopeReadableConsignments($orders)))
             ->latest('received_at')
             ->latest('id');
     }
 
     public function show($_, array $args): CnPackage
     {
-        return CnPackage::query()
-            ->with(['warehouse', 'receiver.role', 'order.customer', 'order.items', 'orderTracking.trackingItems.orderItem', 'currentBatchPackage.batch.warehouse', 'packageItems.orderItem'])
-            ->findOrFail($args['id']);
+        return $this->list()->findOrFail($args['id']);
     }
 
     public function receivingOptions(): array
@@ -82,6 +83,7 @@ class CnPackageResolver
             }
 
             $matchedTracking = $this->matchOrderTracking($trackingNumber, true);
+            $this->assertConsignmentWarehouseAccess($matchedTracking?->order_id, (int) $warehouse->id, 'cn_packages.create');
             $weight = array_key_exists('weight', $input) ? $this->normalizeFloat($input['weight']) : null;
             $this->assertTrackingCanBeReceived($trackingNumber, $matchedTracking);
             if ((isset($input['expected_tracking_id']) && (string) $matchedTracking?->id !== (string) $input['expected_tracking_id'])
@@ -137,6 +139,7 @@ class CnPackageResolver
 
         return $this->runPackageWrite(function () use ($args) {
             $package = CnPackage::query()->lockForUpdate()->findOrFail($args['id']);
+            $this->assertConsignmentWarehouseAccess($package->order_id, (int) $package->warehouse_id, 'cn_packages.update');
             $input = $args['input'];
 
             if (isset($input['reconciliation'])) {
@@ -152,6 +155,7 @@ class CnPackageResolver
 
             if (! empty($input['warehouse_id']) || ! empty($input['warehouse_name']) || ! empty($input['warehouse_code'])) {
                 $warehouse = $this->resolveWarehouse($input);
+                $this->assertConsignmentWarehouseAccess($package->order_id, (int) $warehouse->id, 'cn_packages.update');
             }
 
             if (array_key_exists('receiver_user_id', $input)) {
@@ -234,6 +238,7 @@ class CnPackageResolver
             }
             $number = $this->normalizeTrackingNumber($input['verified_tracking_number']);
             $tracking = $this->matchOrderTracking($number, true);
+            $this->assertConsignmentWarehouseAccess($tracking?->order_id, (int) $package->warehouse_id, 'cn_packages.update');
             $this->assertTrackingCanBeReceived($number, $tracking, (int) $package->id);
             $changes['tracking_number'] = $number;
             if ($tracking) {
@@ -276,7 +281,7 @@ class CnPackageResolver
 
         $pattern = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $search).'%';
 
-        return Order::query()
+        return $this->scopeReadableConsignments(Order::query())
             ->select(['id', 'order_code', 'customer_id'])
             ->with(['customer:id,name', 'orderTrackings:id,order_id,tracking_number', 'taobaoPurchaseOrders:id,order_id,external_order_code,shop_name'])
             ->where(fn (Builder $orders) => $orders
@@ -310,6 +315,7 @@ class CnPackageResolver
             $order = $orderId ? Order::query()->lockForUpdate()->find($orderId) : null;
             $package = CnPackage::query()
                 ->lockForUpdate()->findOrFail($args['package_id']);
+            $this->assertConsignmentWarehouseAccess($package->order_id, (int) $package->warehouse_id, 'cn_packages.inspect');
 
             if ($package->batchPackages()->exists()) {
                 throw new HttpException(422, 'Package is already assigned to a batch.');
@@ -430,6 +436,8 @@ class CnPackageResolver
                 ->with(['warehouse', 'order.customer', 'orderTracking'])
                 ->findOrFail($args['id']);
 
+            $this->assertConsignmentWarehouseAccess($package->order_id, (int) $package->warehouse_id, 'cn_packages.delete');
+
             if ($package->batchPackages()->exists()) {
                 throw new HttpException(422, 'Package is already assigned to a batch.');
             }
@@ -444,6 +452,50 @@ class CnPackageResolver
             $this->refreshOrderTrackingStatus($package->orderTracking);
 
             return $deletedPackage;
+        });
+    }
+
+    private function assertConsignmentWarehouseAccess(?int $orderId, int $warehouseId, string $permission): void
+    {
+        $order = $orderId ? Order::find($orderId, ['id', 'service_order_kind', 'order_code']) : null;
+        if ($order?->service_order_kind !== 'consignment') {
+            return;
+        }
+        if (\App\Services\Orders\ConsignmentPilot::archived($order)) {
+            throw new CnPackageWarehouseException(409, 'Vận đơn thử chỉ dùng để đối chiếu khai báo, chưa được tiếp nhận.');
+        }
+        if (! Auth::id()) throw new CnPackageWarehouseException(401, 'Unauthenticated.');
+        try {
+            ConsignmentAccess::staff((int) Auth::id(), $permission, $warehouseId);
+        } catch (HttpException $exception) {
+            if ($exception->getStatusCode() !== 403) throw $exception;
+            throw new CnPackageWarehouseException(403, $exception->getMessage());
+        }
+        $declaredWarehouse = \App\Models\OrderConsignmentDetail::where('order_id', $orderId)->value('cn_warehouse_id');
+        if (! $declaredWarehouse || (int) $declaredWarehouse !== $warehouseId) {
+            throw new CnPackageWarehouseException(422, 'Kho nhận không khớp phạm vi đơn ký gửi đã khai báo.');
+        }
+    }
+
+    public function scopeReadableConsignments(Builder $query, bool $trackingWorkspace = false, ?User $actor = null): Builder
+    {
+        if (! Schema::hasColumn('orders', 'service_order_kind')) return $query;
+        $actor ??= Auth::user();
+        $allowed = $actor?->role?->key !== 'china_warehouse_partner'
+            && $this->permissions->allows($actor, 'orders.read')
+            && ($trackingWorkspace || $this->permissions->allows($actor, 'cn_packages.read'));
+        $pilotVisible = $trackingWorkspace && $actor && (int) $actor->id === config('consignment.pilot.staff_id');
+        $assigned = $actor ? (config('cn_warehouse.batch_warehouse_assignments', [])[$actor->id] ?? null) : [];
+        return $query->where(function (Builder $orders) use ($allowed, $assigned, $pilotVisible) {
+            $orders->whereNull('service_order_kind')->orWhere('service_order_kind', '!=', 'consignment');
+            if ($allowed) $orders->orWhere(function (Builder $consignments) use ($assigned, $pilotVisible) {
+                $consignments->where('service_order_kind', 'consignment');
+                if (! $pilotVisible) $consignments->where('order_code', 'not like', \App\Services\Orders\ConsignmentPilot::PREFIX.'%');
+                if ($assigned !== null) {
+                    $consignments->whereIn('orders.id', DB::table('order_consignment_details')->select('order_id')->whereIn('cn_warehouse_id', $assigned))
+                        ->whereDoesntHave('cnPackages', fn (Builder $packages) => $packages->whereNotIn('warehouse_id', $assigned)->orWhereNull('warehouse_id'));
+                }
+            });
         });
     }
 
@@ -582,10 +634,20 @@ class CnPackageResolver
         $trackingNumber = $this->normalizeTrackingNumber($args['tracking_number'] ?? null);
 
         $matchedTracking = $this->matchOrderTracking($trackingNumber);
+        if ($matchedTracking && ! $this->scopeReadableConsignments(Order::whereKey($matchedTracking->order_id))->exists()) {
+            return ['valid' => false, 'matched' => false, 'message' => 'Bạn không có quyền đối chiếu vận đơn tại kho này.', 'code' => 'CN_PACKAGE_WAREHOUSE_FORBIDDEN'];
+        }
         $ignorePackageId = isset($args['ignore_package_id']) ? (int) $args['ignore_package_id'] : null;
         $result = $this->trackingInputValidationState($trackingNumber, $matchedTracking, $ignorePackageId);
         if ($result['valid'] && $matchedTracking && $this->permissions->allows(Auth::user(), 'orders.read')) {
-            $result['order_code'] = $matchedTracking->order()->value('order_code');
+            $order = $matchedTracking->order;
+            $result['order_code'] = $order?->order_code;
+            if ($order?->service_order_kind === 'consignment') {
+                $result['consignment'] = [
+                    'order_id' => $order->id, 'customer_code' => $order->customer?->code,
+                    'products' => app(\App\Services\Orders\ConsignmentDeclarationItems::class)->trackingProducts($matchedTracking),
+                ];
+            }
             $result['purchase_orders'] = $matchedTracking->taobaoPurchaseOrders()
                 ->get(['taobao_purchase_orders.id', 'external_order_code', 'shop_name']);
         }
@@ -627,6 +689,7 @@ class CnPackageResolver
 
         $conflicting = $matchedTracking
             ? ($matchedTracking->packages()->exists()
+                || OrderTracking::whereRaw('UPPER(TRIM(tracking_number)) = ?', [$trackingNumber])->whereKeyNot($matchedTracking->id)->exists()
                 || $matchedTracking->taobaoPurchaseOrders()->where('taobao_purchase_orders.order_id', '<>', $matchedTracking->order_id)->exists())
             : OrderTracking::query()->whereRaw('UPPER(TRIM(tracking_number)) = ?', [$trackingNumber])->exists();
 
@@ -701,6 +764,10 @@ class CnPackageResolver
 
     private function syncOrderReceivingStatus(CnPackage $package): void
     {
+        if ($package->order_id && $package->received_at && Schema::hasTable('order_service_requests')) {
+            Order::whereKey($package->order_id)->lockForUpdate()->firstOrFail();
+            app(\App\Services\Fees\ValueAddedService::class)->mapPackage($package);
+        }
         if (! $package->order_id || ! $package->received_at) {
             return;
         }
@@ -714,6 +781,8 @@ class CnPackageResolver
             return;
         }
 
+        app(\App\Services\Orders\ConsignmentNotifications::class)->send($order, 'cn-arrived:'.$package->id,
+            'Kiện đã đến kho Trung Quốc', 'Kho đã tiếp nhận kiện '.$package->tracking_number.'. Số lượng từng sản phẩm sẽ được xác minh riêng.', ['cn_package_id' => $package->id]);
         if (strtolower((string) $order->status) !== 'waiting_cn_warehouse') {
             return;
         }

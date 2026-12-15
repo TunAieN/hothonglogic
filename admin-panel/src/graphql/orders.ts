@@ -7,6 +7,8 @@ export const ORDER_FIELDS = {
     approver { id name }
     purchaseAssignment { owner_id assigned_by assigned_at accepted_at started_at version owner { id name } }
     creation_source
+    service_order_kind
+    consignment_declared_totals { currency amount }
     submitted_at
     status
     total_amount
@@ -44,6 +46,7 @@ export const ORDER_FIELDS = {
   `,
   detail: `
     id
+    service_order_kind
     order_code
     customer_id
     approved_by

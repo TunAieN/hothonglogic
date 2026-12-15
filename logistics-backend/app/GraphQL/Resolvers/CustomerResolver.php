@@ -8,6 +8,8 @@ use App\Services\Auth\PermissionService;
 use App\Services\Customers\CustomerInputService;
 use App\Services\Customers\CustomerVipService;
 use App\Support\BusinessWriteGuard;
+use App\Support\ListRelationSelection;
+use GraphQL\Type\Definition\ResolveInfo;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -21,7 +23,7 @@ class CustomerResolver
         private readonly PermissionService $permissions,
     ) {}
 
-    public function list($_, array $args): Builder
+    public function list($_, array $args, mixed $context = null, ?ResolveInfo $info = null): Builder
     {
         $filter = $args['filter'] ?? [];
 
@@ -40,11 +42,15 @@ class CustomerResolver
             'status',
             'created_at',
         ]);
-        if (Schema::hasColumn('customers', 'vip_tier_id')) {
+        $selected = ListRelationSelection::selected($info);
+        $vipFields = ['vip_tier_id', 'vip_qualified_spend_vnd', 'vipTier', 'next_vip_tier_name', 'next_vip_threshold_vnd', 'vip_progress_percent'];
+        if (($selected === null || array_intersect($vipFields, array_keys($selected))) && Schema::hasColumn('customers', 'vip_tier_id')) {
             $query->addSelect(['vip_tier_id', 'vip_qualified_spend_vnd'])->with('vipTier');
         }
 
-        return $query->withCount('orders')
+        if ($selected === null || array_key_exists('orders_count', $selected)) $query->withCount('orders');
+
+        return $query
             ->when($this->filled($filter, 'search'), function (Builder $query) use ($filter) {
                 $search = trim((string) $filter['search']);
 

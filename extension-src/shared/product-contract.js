@@ -61,6 +61,7 @@
     return ({
     ...(value?.stock != null ? { stock: number(value.stock) } : {}),
     sku_id: text(value?.sku_id || value?.id) || null,
+    ...(is1688 && value?.spec_id ? { spec_id: text(value.spec_id) } : {}),
     combination_id: text(value?.combination_id) || null,
     label: is1688 ? displayLabel || 'Chưa lấy được tên phân loại' : text(value?.label || normalizedAttributes.map((attribute) => attribute.value).join(' / ') || [value?.color, value?.size].filter(Boolean).join(' / ')) || `Phân loại ${index + 1}`,
     ...(is1688 ? { label_verified: Boolean(displayLabel), specifications: (value?.specifications || []).map((attribute) => ({ name: text(attribute.name), value: text(attribute.value) })).filter((attribute) => attribute.name && attribute.value), price_source: { ...(value?.price_source || {}), source: value?.price_source?.source || '1688_source_sku', observed_at: value?.price_source?.observed_at || observedAt || null } } : {}),
@@ -106,6 +107,9 @@
     if (platform === '1688' && Array.isArray(raw?.gallery_images) && !raw.gallery_images.length) missing.push('gallery_images');
     if (price === null && !skus.some((entry) => entry.price_cny !== null || entry.quantity_price_tiers.length) && !quantityTiers(raw?.quantity_price_tiers).length && raw?.min_price_cny == null && !range) missing.push("price_cny");
     if (!skuComplete) missing.push("skus");
+    const missingSkuPrices = platform === '1688' ? skus.filter((entry) => entry.price_cny == null && !entry.quantity_price_tiers.length
+      && !(raw?.quantity_price_policy?.verification_status === 'verified' && raw.quantity_price_policy.applies_to_all_skus === true && quantityTiers(raw.quantity_price_tiers).length)).length : 0;
+    if (missingSkuPrices) missing.push('sku_prices');
     if (raw?.diagnostics?.requested_sku_id && !raw?.selected_sku_id) missing.push("selected_sku_id");
     return {
       protocol_version: PROTOCOL_VERSION,
@@ -128,14 +132,24 @@
       field_sources: raw?.field_sources || null,
       observed_prices: Array.isArray(raw?.observed_prices) ? raw.observed_prices : [],
       ...(platform === '1688' ? {
+        data_quality: { sku_mapping_complete: skuComplete, sku_count: skus.length, missing_sku_prices: missingSkuPrices,
+          price_complete: missingSkuPrices === 0 && (skus.length > 0 || price != null),
+          gallery_url_count: images(raw?.gallery_images ?? raw?.images ?? [], normalizedUrl, 100).length,
+          sku_image_url_count: skus.filter((entry) => entry.image).length,
+          detail_url_count: images(raw?.detail_images || [], normalizedUrl, 200).length, customer_image_loading: 'not_observed' },
         quantity_price_policy: raw?.quantity_price_policy?.verification_status === 'verified' && ['offer', 'sku'].includes(raw.quantity_price_policy.quantity_basis) && text(raw.quantity_price_policy.source)
           ? { verification_status: 'verified', quantity_basis: raw.quantity_price_policy.quantity_basis, mixed_sku_allowed: raw.quantity_price_policy.mixed_sku_allowed === true, applies_to_all_skus: raw.quantity_price_policy.applies_to_all_skus === true, source: text(raw.quantity_price_policy.source) }
-          : { verification_status: 'unverified', quantity_basis: 'unknown' },
+          : { verification_status: 'unverified', quantity_basis: 'unknown', ...(raw?.quantity_price_policy?.applies_to_all_skus === false ? { applies_to_all_skus: false, source: text(raw.quantity_price_policy.source) || 'scope_unverified' } : {}) },
         moq_scope: ['offer', 'sku'].includes(raw?.moq_scope) ? raw.moq_scope : 'unknown',
         product_attributes: (Array.isArray(raw?.product_attributes) ? raw.product_attributes : []).slice(0, 100).map((attribute) => ({ name: text(attribute.name || attribute.label), value: text(attribute.value) })).filter((attribute) => attribute.name && attribute.value),
         service_options: (Array.isArray(raw?.service_options) ? raw.service_options : []).slice(0, 50).map((option) => ({ name: text(option.name || option.label), values: (Array.isArray(option.values) ? option.values : []).slice(0, 50).map((value) => text(value?.name || value?.label || value)).filter(Boolean) })).filter((option) => option.name),
       } : {}),
-      diagnostics: raw?.diagnostics || null,
+      diagnostics: platform === '1688' ? { ...raw?.diagnostics, data_checkpoints: { ...raw?.diagnostics?.data_checkpoints,
+        normalized: { sku_count: skus.length, priced_skus: skus.filter((entry) => entry.price_cny != null).length,
+          stocked_skus: skus.filter((entry) => entry.stock != null).length,
+          gallery_count: images(raw?.gallery_images ?? raw?.images ?? [], normalizedUrl, 100).length,
+          detail_image_count: images(raw?.detail_images || [], normalizedUrl, 200).length,
+          tier_count: quantityTiers(raw?.quantity_price_tiers).length } } } : raw?.diagnostics || null,
       currency: "CNY",
       price_cny: price,
       original_price_cny: number(raw?.original_price_cny ?? raw?.originalPrice),
@@ -203,6 +217,19 @@
       merged.has_variants = base.has_variants || incoming.has_variants; merged.sku_extraction_complete = incoming.sku_extraction_complete && (!base.attribute_groups?.length || incoming.attribute_groups?.length > 0);
       merged.selected_sku_id = incoming.selected_sku_id;
     }
+    // Complete combinations do not imply complete prices/images/stock. Fill only
+    // missing scalar fields for the same explicit SKU ID in a verified frame.
+    merged.skus = (merged.skus || []).map((sku) => {
+      const extra = incoming.skus?.find((entry) => entry.sku_id === sku.sku_id);
+      if (!extra) return sku;
+      const result = { ...sku };
+      for (const key of ['price_cny', 'image', 'stock', 'availability', 'minimum_quantity']) if (result[key] == null && extra[key] != null) {
+        result[key] = extra[key];
+        if (key === 'price_cny') result.price_source = extra.price_source;
+      }
+      if (!result.quantity_price_tiers?.length && extra.quantity_price_tiers?.length) result.quantity_price_tiers = extra.quantity_price_tiers;
+      return result;
+    });
     if (!base.quantity_price_tiers?.length && incoming.quantity_price_tiers?.length) merged.quantity_price_tiers = incoming.quantity_price_tiers;
     if (base.quantity_price_policy?.verification_status !== 'verified' && incoming.quantity_price_policy?.verification_status === 'verified') merged.quantity_price_policy = incoming.quantity_price_policy;
     if (!base.service_options?.length && incoming.service_options?.length) merged.service_options = incoming.service_options;

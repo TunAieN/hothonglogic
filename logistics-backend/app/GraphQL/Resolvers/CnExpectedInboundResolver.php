@@ -66,6 +66,7 @@ class CnExpectedInboundResolver
 
     private function applyExpectedScope(Builder $query): Builder
     {
+        $query->whereHas('order', fn (Builder $orders) => app(CnPackageResolver::class)->scopeReadableConsignments($orders));
         return $query->where(function (Builder $expected) {
             $expected
                 ->whereNotExists(function ($packages) {
@@ -131,6 +132,7 @@ class CnExpectedInboundResolver
         $trackingItems = $tracking->trackingItems
             ->filter(fn ($item) => $item->orderItem !== null)
             ->values();
+        $consignment = $tracking->order?->service_order_kind === 'consignment';
 
         return [
             'id' => (string) $tracking->id,
@@ -140,6 +142,7 @@ class CnExpectedInboundResolver
             'order' => $tracking->order ? [
                 'id' => (string) $tracking->order->id,
                 'order_code' => $tracking->order->order_code,
+                'order_kind' => $consignment ? 'consignment' : 'purchase',
                 'customer' => $tracking->order->customer ? [
                     'id' => (string) $tracking->order->customer->id,
                     'code' => $tracking->order->customer->code,
@@ -151,7 +154,9 @@ class CnExpectedInboundResolver
                 'external_order_code' => $purchase->external_order_code,
                 'shop_name' => $purchase->shop_name,
             ])->values()->all(),
-            'products' => $trackingItems->map(fn ($trackingItem) => [
+            'products' => $consignment
+                ? app(\App\Services\Orders\ConsignmentDeclarationItems::class)->trackingProducts($tracking)
+                : $trackingItems->map(fn ($trackingItem) => [
                 'id' => (string) $trackingItem->orderItem->id,
                 'name' => $trackingItem->orderItem->product_name,
                 'image' => $trackingItem->orderItem->product_image,
@@ -163,8 +168,7 @@ class CnExpectedInboundResolver
                 'sku_count' => $trackingItems->count(),
                 'total_quantity' => (int) $trackingItems->sum('quantity'),
             ],
-            // No expected warehouse foreign key exists on order_trackings in schema 057.
-            'warehouse' => null,
+            'warehouse' => $consignment ? $tracking->order->consignmentDetail?->cnWarehouse : null,
         ];
     }
 

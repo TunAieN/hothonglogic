@@ -9,7 +9,7 @@ vi.mock("../src/providers/crossBorderTransport", () => ({ crossBorderRequest: mo
 vi.mock("../src/pages/cn-batches/useBatchWorkspace", () => ({ useBatchWorkspace: mocks.workspace }));
 vi.mock("../src/pages/cn-batches/dispatchProgress", () => ({ saveDispatchProgress: mocks.save }));
 vi.mock("../src/pages/cn-batches/BatchWorkspaceParts", () => ({ BatchFacts: () => null, BatchHeading: ({ title }) => <span>{title}</span>, BatchPackageItems: () => null, BatchPackagesTable: () => null, BatchReviewAlerts: () => null }));
-const batch = { id: "qa", batchCode: "QA-BATCH", status: "pending", shippingType: "fast", packages: [], crossBorder: { route: "QA Route", partner: "QA Partner" } };
+const batch = { id: "qa", batchCode: "QA-BATCH", status: "pending", shippingType: "fast", packages: [{ id: 'pkg', weight: 4.5, actual_length: 10, actual_width: 10, actual_height: 10 }], crossBorder: { route: "QA Route", partner: "QA Partner" } };
 const fields = { destination_warehouse_id: "1", shipping_type: "fast", packaging_type: "carton", transport_container_count: 1, actual_batch_weight: 5, package_material_weight: 0.5, actual_length: 20, actual_width: 20, actual_height: 25, carrier_name: "QA Carrier", freight_cost: 66, departed_at: "2026-11-30 00:00:00", expected_arrival_at: "2026-12-05 00:00:00" };
 const cost = { currency: "CNY", estimated_total: "1250.50", confirmed_total: null, status: "estimated", chargeable_weight: "20", surcharge_total: "0", rate_snapshot: { applied_on: "2026-12-01", money_scale: 2, rate_card: { name: "QA Contract", code: "QA" }, weights: { goods_kg: "20", packaging_kg: "0", gross_kg: "20", volumetric_kg: "0" } } };
 beforeEach(() => {
@@ -22,6 +22,37 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+test("packing rejects thin box inline, blocks save/next and accepts correction", async () => {
+  const workspace = mocks.workspace();
+  mocks.workspace.mockReturnValue({ ...workspace, review: { ...workspace.review,
+    progress: { ...workspace.review.progress, completed_through: 1,
+      fields: {...fields, actual_length:10, actual_width:10, actual_height:10} } } });
+  render(<DispatchBatchModal batch={batch} canDispatch onCancel={vi.fn()} onSubmit={vi.fn()} />);
+  await waitFor(() => expect(screen.getByRole('button',{name:/Tiếp tục/}).disabled).toBe(false));
+  fireEvent.change(screen.getByLabelText('Chiều cao (cm)'), {target:{value:'1'}});
+  await screen.findByText(/Bao\/thùng không chứa vừa kiện/);
+  expect(screen.getByRole('button',{name:/Tiếp tục/}).disabled).toBe(true);
+  expect(screen.getByRole('button',{name:'Lưu tiến độ'}).disabled).toBe(true);
+  expect(mocks.save).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText('Chiều cao (cm)'), {target:{value:'10'}});
+  await waitFor(() => expect(screen.getByRole('button',{name:/Tiếp tục/}).disabled).toBe(false));
+  fireEvent.click(screen.getByRole('button',{name:/Tiếp tục/}));
+  await waitFor(() => expect(mocks.save).toHaveBeenCalledOnce());
+});
+
+test('reopened invalid packing remains editable when package changes reset review', async () => {
+  const workspace = mocks.workspace();
+  mocks.workspace.mockReturnValue({...workspace, review:{...workspace.review, progress:{...workspace.review.progress,
+    completed_through:0, needs_review:true, fields:{...fields, actual_height:1}}}});
+  render(<DispatchBatchModal batch={batch} canDispatch onCancel={vi.fn()} onSubmit={vi.fn()} />);
+  expect(screen.getByLabelText('Chiều cao (cm)').closest('section').hidden).toBe(false);
+  await screen.findByText(/Bao\/thùng không chứa vừa kiện/);
+  expect(screen.getByRole('button',{name:'Lưu tiến độ'}).disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText('Chiều cao (cm)'),{target:{value:'25'}});
+  await waitFor(() => expect(screen.getByRole('button',{name:'Lưu tiến độ'}).disabled).toBe(false));
+  expect(mocks.save).not.toHaveBeenCalled();
+});
+
 test("ordinary internal packing continues without a reason and keeps other step values", async () => {
   const workspace = mocks.workspace();
   mocks.workspace.mockReturnValue({ ...workspace, review: { ...workspace.review,
@@ -32,6 +63,7 @@ test("ordinary internal packing continues without a reason and keeps other step 
   expect(disclosure.open).toBe(false);
   fireEvent.click(disclosure.querySelector("summary"));
   expect(disclosure.open).toBe(true);
+  await waitFor(() => expect(screen.getByRole("button", { name: /Tiếp tục/ }).disabled).toBe(false));
   fireEvent.click(screen.getByRole("button", { name: /Tiếp tục/ }));
   await waitFor(() => expect(mocks.save).toHaveBeenCalledOnce());
   expect(mocks.save.mock.calls[0][1].step).toBe(2);
@@ -86,6 +118,7 @@ test.each([false, true])("new batch hides RMB for partner=%s and omits old draft
   expect(screen.queryByText("Chi phí vận chuyển (RMB)")).toBeNull();
   expect(screen.getByText("Thông tin tuyến vận chuyển")).toBeTruthy();
   expect(screen.getByText("Thông tin bàn giao và thời gian")).toBeTruthy();
+  await waitFor(() => expect(screen.getByRole("button", { name: "Lưu tiến độ" }).disabled).toBe(false));
   fireEvent.click(screen.getByRole("button", { name: "Lưu tiến độ" }));
   await waitFor(() => expect(mocks.save).toHaveBeenCalledOnce());
   expect(mocks.save.mock.calls[0][1].fields).not.toHaveProperty("freight_cost");
@@ -95,6 +128,7 @@ test("legacy preserves manual freight when reopening saved draft", async () => {
   mocks.workspace.mockReturnValue({ ...mocks.workspace(), batch: { ...batch, crossBorder: undefined } });
   render(<DispatchBatchModal batch={{ ...batch, crossBorder: undefined }} canDispatch onCancel={vi.fn()} onSubmit={vi.fn()} />);
   expect(screen.getByLabelText("Chi phí vận chuyển (RMB)").value).toBe("66");
+  await waitFor(() => expect(screen.getByRole("button", { name: "Lưu tiến độ" }).disabled).toBe(false));
   fireEvent.click(screen.getByRole("button", { name: "Lưu tiến độ" }));
   await waitFor(() => expect(mocks.save).toHaveBeenCalledOnce());
   expect(mocks.save.mock.calls[0][1].fields.freight_cost).toBe(66);

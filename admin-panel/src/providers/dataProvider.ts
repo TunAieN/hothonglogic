@@ -65,7 +65,11 @@ type PaginatedResponse<TRecord> = {
 type ListMetaOverrides = {
   fields?: string;
   listQueryName?: string;
+  signal?: AbortSignal;
+  includeOrderStatusCounts?: boolean;
 };
+
+export type OrderStatusCounts = { pending: number; purchasing: number };
 
 type ListGraphQLResponse<TResource extends ResourceName> = Record<
   TResource,
@@ -106,6 +110,7 @@ const buildListQuery = (
   fields: string,
   listArguments = "first: $first, page: $page",
   variableDefinitions = "$page: Int!, $first: Int!",
+  additionalFields = "",
 ) => `
   query (${variableDefinitions}) {
     ${queryName}(${listArguments}) {
@@ -116,6 +121,7 @@ const buildListQuery = (
         total
       }
     }
+    ${additionalFields}
   }
 `;
 
@@ -154,12 +160,14 @@ const getMutationConfig = (
 const requestWithAuth = async <TResponse>(
   query: string,
   variables: object,
+  signal?: AbortSignal,
 ) => {
   syncGraphqlAuthToken();
-  return client.request<TResponse>(query, variables, getGraphqlAuthHeaders());
+  return client.request<TResponse>({ document: query, variables, requestHeaders: getGraphqlAuthHeaders(), signal });
 };
 
 type OrdersListFilter = {
+  service_order_kind?: string;
   search?: string;
   customer_id?: string;
   created_by?: string;
@@ -217,6 +225,9 @@ const getOrdersListFilter = (filters?: GetListParams["filters"]): OrdersListFilt
       }
 
       switch (filter.field) {
+        case "service_order_kind":
+          mappedFilter.service_order_kind = String(value);
+          break;
         case "search":
           mappedFilter.search = String(value);
           break;
@@ -350,6 +361,7 @@ const getListByResource = async <TResource extends ResourceName>(
   const fields = meta?.fields ?? fieldMap[resource].list;
   const { page, perPage } = getPagination(pagination);
   const ordersFilter = resource === "orders" ? getOrdersListFilter(filters) : undefined;
+  const includeOrderStatusCounts = resource === "orders" && meta?.includeOrderStatusCounts;
   const customersFilter = resource === "customers" ? getCustomersListFilter(filters) : undefined;
   const employeesFilter = resource === "employees" ? getEmployeesListFilter(filters) : undefined;
   const query =
@@ -359,6 +371,7 @@ const getListByResource = async <TResource extends ResourceName>(
           fields,
           "first: $first, page: $page, filter: $filter",
           "$page: Int!, $first: Int!, $filter: OrderFilterInput",
+          includeOrderStatusCounts ? "orderStatusCounts(filter: $filter) { pending purchasing }" : "",
         )
       : resource === "customers"
         ? buildListQuery(
@@ -375,29 +388,31 @@ const getListByResource = async <TResource extends ResourceName>(
               "$page: Int!, $first: Int!, $filter: EmployeeFilterInput",
             )
           : buildListQuery(listQueryName, fields);
-  const response = await requestWithAuth<ListGraphQLResponse<TResource>>(query, {
+  const response = await requestWithAuth<ListGraphQLResponse<TResource> & { orderStatusCounts?: OrderStatusCounts }>(query, {
     page,
     first: perPage,
     ...(ordersFilter ? { filter: ordersFilter } : {}),
     ...(customersFilter ? { filter: customersFilter } : {}),
     ...(employeesFilter ? { filter: employeesFilter } : {}),
-  });
+  }, meta?.signal);
   const result = response[listQueryName as TResource];
 
   return {
     data: result.data,
     total: result.paginatorInfo.total,
+    ...(includeOrderStatusCounts ? { orderStatusCounts: response.orderStatusCounts } : {}),
   };
 };
 
 const getOneByResource = async <TResource extends ResourceName>(
   resource: TResource,
   id: GetOneParams["id"],
+  signal?: AbortSignal,
 ) => {
   const config = getResourceConfig(resource);
   const fields = fieldMap[resource].detail;
   const query = buildDetailQuery(config.detailQueryName, fields);
-  const response = await requestWithAuth<DetailGraphQLResponse<TResource>>(query, { id });
+  const response = await requestWithAuth<DetailGraphQLResponse<TResource>>(query, { id }, signal);
   const data = response[config.detailQueryName];
 
   if (!data) {
@@ -475,15 +490,15 @@ const getList: DataProvider["getList"] = async <TData extends BaseRecord = BaseR
   );
 
   return {
+    ...result,
     data: result.data as unknown as TData[],
-    total: result.total,
   };
 };
 
 const getOne: DataProvider["getOne"] = async <TData extends BaseRecord = BaseRecord>(
   params: Parameters<NonNullable<DataProvider["getOne"]>>[0],
 ) => {
-  const result = await getOneByResource(params.resource as ResourceName, params.id);
+  const result = await getOneByResource(params.resource as ResourceName, params.id, params.meta?.signal);
 
   return {
     data: result.data as unknown as TData,

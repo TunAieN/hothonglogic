@@ -6,11 +6,13 @@ import type { OrderEditFormValues, SelectOption } from "../orderEditTypes";
 type ReceiverInformationSectionProps = {
   shippingMethodOptions: SelectOption[];
   disabled?: boolean;
+  hideShippingMethod?: boolean;
 };
 
 export const ReceiverInformationSection = ({
   shippingMethodOptions,
   disabled = false,
+  hideShippingMethod = false,
 }: ReceiverInformationSectionProps) => (
   <OrderEditSectionCard icon={<UserOutlined />} title="Thông tin người nhận">
     <Row gutter={[20, 0]}>
@@ -41,7 +43,7 @@ export const ReceiverInformationSection = ({
           <Input disabled={disabled} placeholder="Nhập địa chỉ nhận" />
         </Form.Item>
       </Col>
-      <Col xs={24}>
+      {!hideShippingMethod && <Col xs={24}>
         <Form.Item<OrderEditFormValues>
           label="Phương thức vận chuyển"
           name="shippingMethod"
@@ -53,7 +55,7 @@ export const ReceiverInformationSection = ({
             placeholder="Chọn phương thức vận chuyển"
           />
         </Form.Item>
-      </Col>
+      </Col>}
     </Row>
   </OrderEditSectionCard>
 );

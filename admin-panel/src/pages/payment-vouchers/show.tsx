@@ -1,4 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { consignmentOrdersPath } from '../orders/orderPaths';
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useGetIdentity } from "@refinedev/core";
+import type { User } from "../../shared/types";
+import { hasPermission } from "../../shared/auth/permissions";
 import type { ReactNode } from "react";
 import dayjs from "dayjs";
 import { Link, useNavigate, useParams } from "react-router";
@@ -7,6 +11,8 @@ import { ArrowLeftOutlined, BankOutlined, CalendarOutlined, CheckCircleOutlined,
 import type { ColumnsType } from "antd/es/table";
 import { cancelPaymentVoucher, confirmPaymentTransaction, fetchPaymentVoucher, getPaymentErrorMessage } from "./api";
 import { PaymentCollectionPanel } from "./PaymentCollectionPanel";
+import { FinancialPositionCard } from './FinancialPositionCard';
+import { completeReceipt, pendingReceipt, readReceipt, receiptIntent } from "./manualReceiptIntent";
 import type { PaymentTransaction, PaymentVoucher, PaymentVoucherRelatedOrder } from "./types";
 import "./payment-vouchers.css";
 
@@ -24,10 +30,12 @@ const statusLabels: Record<string, { text: string; tone: "warning" | "info" | "s
 
 const voucherTypeLabels: Record<string, string> = {
   deposit: "Đặt cọc đơn hàng",
+  shipping_deposit: "Đặt cọc vận chuyển ký gửi",
   shipment: "Thanh toán vận đơn",
   shipping: "Thanh toán vận đơn",
   shipment_payment: "Thanh toán vận đơn",
   order_payment: "Thanh toán đơn hàng",
+  financial_settlement: "Quyết toán tài chính khi hủy đơn",
 };
 
 type VoucherPackage = PaymentVoucher["packages"][number];
@@ -50,7 +58,7 @@ const paymentMethodLabel = (value?: string | null) => {
 };
 
 const getVoucherTypeLabel = (voucher: PaymentVoucher) => voucherTypeLabels[voucher.voucher_type] ?? "Khác";
-const isOrderDepositVoucher = (voucher: PaymentVoucher) => voucher.voucher_type === "deposit";
+const isOrderDepositVoucher = (voucher: PaymentVoucher) => ['deposit', 'shipping_deposit'].includes(voucher.voucher_type);
 const itemTotal = (voucher: PaymentVoucher, itemType: string) => voucher.items
   .filter((item) => item.item_type === itemType)
   .reduce((sum, item) => sum + Number(item.amount ?? 0), 0);
@@ -239,6 +247,7 @@ const DepositSummaryCard = ({ voucher }: { voucher: PaymentVoucher }) => {
 };
 
 const ShipmentPaymentSummaryCard = ({ voucher }: { voucher: PaymentVoucher }) => {
+  const purchaseFee = itemTotal(voucher, "purchase_fee");
   const weightShippingTotal = itemTotal(voucher, "weight_fee");
   const deliveryFeeTotal = itemTotal(voucher, "domestic_shipping");
   const chinaShippingItems = voucher.items?.filter((item) => item.item_type === "china_domestic_shipping") ?? [];
@@ -247,7 +256,9 @@ const ShipmentPaymentSummaryCard = ({ voucher }: { voucher: PaymentVoucher }) =>
   return (
     <DetailCard title="Tổng quan thanh toán" className="payment-vouchers-show__summary-card">
       <div className="payment-vouchers-show__summary-list">
-        <SummaryLine label="Tổng giá trị đơn hàng" value={money(voucher.base_amount_vnd)} />
+        {(itemTotal(voucher, 'order_amount') > 0 || Number(voucher.base_amount_vnd) > 0) && <SummaryLine label="Tổng giá trị đơn hàng" value={money(voucher.base_amount_vnd)} />}
+        {purchaseFee > 0 && <SummaryLine label="Phí mua hộ" value={money(purchaseFee)} />}
+        {voucher.items.filter(item => item.item_type === 'vas_fee' || item.item_type === 'storage_fee').map(item => <SummaryLine key={item.id} label={item.description} value={money(Number(item.amount))} />)}
         {chinaShippingItems.map((item) => <SummaryLine key={item.id} label={item.description} value={money(Number(item.amount))} />)}
         <SummaryLine label="Phí cân nặng / vận chuyển" value={money(weightShippingTotal)} />
         <SummaryLine label="Phí vận chuyển nội địa Việt Nam" value={money(deliveryFeeTotal)} />
@@ -404,11 +415,18 @@ export const SepayAutomationCard = ({ voucher, onRefresh }: { voucher: PaymentVo
 };
 
 export const PaymentVoucherShow = () => {
+  const { data: identity } = useGetIdentity<User>();
+  const canConfirm = ["payments.confirm", "payment_transactions.confirm", "payments.all"].some(permission => hasPermission(identity, permission));
+  const canUpdate = ["payment_vouchers.update", "payment_vouchers.cancel", "payments.all"].some(permission => hasPermission(identity, permission));
   const { id } = useParams();
   const navigate = useNavigate();
   const [voucher, setVoucher] = useState<PaymentVoucher | null>(null);
   const [loading, setLoading] = useState(false);
   const [paymentOpen, setPaymentOpen] = useState(false);
+  const paymentMutex = useRef(false);
+  const [confirmingPayment, setConfirmingPayment] = useState(false);
+  const [receiptPending, setReceiptPending] = useState(() => id ? pendingReceipt(id) : false);
+  useEffect(() => { setReceiptPending(id ? pendingReceipt(id) : false); }, [id]);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [form] = Form.useForm();
   const [cancelForm] = Form.useForm();
@@ -435,29 +453,45 @@ export const PaymentVoucherShow = () => {
   }, [id, refreshNonce]);
 
   const handleConfirmPayment = async () => {
-    if (!voucher) return;
+    if (!voucher || !canConfirm || paymentMutex.current) return;
+    paymentMutex.current = true;
+    setConfirmingPayment(true);
     try {
-      const values = await form.validateFields();
-      const updated = await confirmPaymentTransaction(voucher.id, {
+      const values = pendingReceipt(voucher.id) ? form.getFieldsValue() : await form.validateFields();
+      const input = receiptIntent(voucher.id, {
         amount: Number(values.amount),
         payment_method: values.payment_method,
-        bank_name: values.bank_name,
-        bank_transaction_code: values.bank_transaction_code,
-        received_at: values.received_at?.format("YYYY-MM-DD HH:mm:ss"),
+        bank_name: values.payment_method === "bank_transfer" ? values.bank_name : undefined,
+        bank_transaction_code: values.payment_method === "bank_transfer" ? values.bank_transaction_code : undefined,
+        received_at: values.received_at?.toISOString(),
         note: values.note,
         proof_image_path: values.proof_image_path,
       });
+      setReceiptPending(true);
+      const updated = await confirmPaymentTransaction(voucher.id, input);
+      completeReceipt(voucher.id);
+      setReceiptPending(false);
       setVoucher(updated);
+      setRefreshNonce((value) => value + 1);
       setPaymentOpen(false);
       form.resetFields();
       message.success("Đã xác nhận thanh toán.");
     } catch (error) {
+      const rejected = (error as { response?: { errors?: Array<{ path?: unknown[]; extensions?: { status?: number } }> } }).response?.errors?.some((entry) =>
+        entry.extensions?.status === 422 && entry.path?.length === 1 && entry.path[0] === "confirmPaymentTransaction");
+      if (rejected) {
+        completeReceipt(voucher.id);
+        setReceiptPending(false);
+      }
       message.error(getPaymentErrorMessage(error));
+    } finally {
+      paymentMutex.current = false;
+      setConfirmingPayment(false);
     }
   };
 
   const handleCancel = async () => {
-    if (!voucher) return;
+    if (!voucher || !canUpdate) return;
     try {
       const values = await cancelForm.validateFields();
       const updated = await cancelPaymentVoucher(voucher.id, values.reason);
@@ -514,23 +548,26 @@ export const PaymentVoucherShow = () => {
   }
 
   const isDeposit = isOrderDepositVoucher(voucher);
-  const canPay = ["waiting_payment", "partial_paid"].includes(voucher.status);
-  const canCancel = canPay;
+  const statusAllowsPayment = ["waiting_payment", "partial_paid"].includes(voucher.status);
+  const canPay = canConfirm && statusAllowsPayment;
+  const canCancel = canUpdate && statusAllowsPayment && !receiptPending;
 
   return (
     <div className="payment-vouchers-show">
       <VoucherHeader
         voucher={voucher}
         isDeposit={isDeposit}
-        canPay={canPay}
+        canPay={canPay || (canConfirm && receiptPending)}
         canCancel={canCancel}
         onBack={() => navigate("/payment-vouchers")}
         onConfirmPayment={() => {
+          const pending = readReceipt(voucher.id);
           form.setFieldsValue({
             amount: voucher.remaining_amount,
             payment_method: "cash",
-            received_at: dayjs(),
             bank_name: getPaymentAccount(voucher),
+            ...pending,
+            received_at: pending?.received_at ? dayjs(pending.received_at) : dayjs(),
           });
           setPaymentOpen(true);
         }}
@@ -538,14 +575,15 @@ export const PaymentVoucherShow = () => {
       />
 
       <SepayAutomationCard voucher={voucher} onRefresh={() => setRefreshNonce((value) => value + 1)} />
+      <FinancialPositionCard voucher={voucher} />
 
       <div className="payment-vouchers-show__top-grid">
         <VoucherInfoCard voucher={voucher} isDeposit={isDeposit} />
         <CustomerInfoCard voucher={voucher} />
-        {isDeposit ? <DepositSummaryCard voucher={voucher} /> : <ShipmentPaymentSummaryCard voucher={voucher} />}
+        {voucher.voucher_type === 'shipping_deposit' ? <DetailCard title="Cọc vận chuyển ký gửi"><div className="payment-vouchers-show__summary-list"><SummaryLine label="Số tiền cọc theo phiếu" value={money(voucher.total_amount)} /><SummaryLine label="Đã thanh toán" value={money(voucher.paid_amount)} /><SummaryLine label="Còn phải thanh toán" value={money(voucher.remaining_amount)} strong /><p>Cọc chỉ tính trên cước quốc tế của toàn bộ kiện đã xác nhận, được khấu trừ khi quyết toán.</p></div></DetailCard> : isDeposit ? <DepositSummaryCard voucher={voucher} /> : <ShipmentPaymentSummaryCard voucher={voucher} />}
       </div>
 
-      {isDeposit ? <DepositOrdersSection order={voucher.order} voucher={voucher} /> : <ShipmentItemsSection voucher={voucher} columns={packageColumns} />}
+      {voucher.voucher_type === 'shipping_deposit' ? <DetailCard title="Phạm vi cọc vận chuyển">{voucher.items.map(item => <p key={item.id}>{item.description} · {money(Number(item.amount))}</p>)}<Link to={voucher.order?.id ? `/orders/show/${voucher.order.id}` : consignmentOrdersPath}>Xem toàn bộ kiện và căn cứ cân đo của đơn ký gửi</Link></DetailCard> : isDeposit ? <DepositOrdersSection order={voucher.order} voucher={voucher} /> : <ShipmentItemsSection voucher={voucher} columns={packageColumns} />}
 
       <div className="payment-vouchers-show__secondary-grid">
         <PaymentHistoryCard voucher={voucher} columns={transactionColumns} isDeposit={isDeposit} />
@@ -553,7 +591,7 @@ export const PaymentVoucherShow = () => {
       </div>
 
       <NotesCard voucher={voucher} />
-      {!isDeposit && <PaymentCollectionPanel voucherId={voucher.id} customerId={voucher.customer.id} paymentStatus={voucher.status} />}
+      {!isDeposit && voucher.voucher_type !== 'financial_settlement' && <PaymentCollectionPanel voucherId={voucher.id} customerId={voucher.customer.id} paymentStatus={voucher.status} />}
 
       <Modal
         className="payment-vouchers-show__payment-modal"
@@ -562,9 +600,10 @@ export const PaymentVoucherShow = () => {
         width={840}
         centered
         onCancel={() => setPaymentOpen(false)}
-        footer={<div className="payment-vouchers-show__payment-modal-footer"><Button icon={<CloseOutlined />} onClick={() => setPaymentOpen(false)}>Hủy</Button><Button type="primary" icon={<CheckCircleOutlined />} onClick={() => void handleConfirmPayment()}>Xác nhận đã nhận tiền</Button></div>}
+        footer={<div className="payment-vouchers-show__payment-modal-footer"><Button disabled={confirmingPayment} icon={<CloseOutlined />} onClick={() => setPaymentOpen(false)}>Đóng</Button><Button type="primary" loading={confirmingPayment} disabled={confirmingPayment} icon={<CheckCircleOutlined />} onClick={() => void handleConfirmPayment()}>{receiptPending ? "Kiểm tra lại yêu cầu thu tiền" : "Xác nhận đã nhận tiền"}</Button></div>}
       >
-        <Form form={form} layout="vertical" className="payment-vouchers-show__payment-form">
+        {receiptPending && <Alert type="warning" title="Đang giữ yêu cầu thu tiền trước đó" description="Thử lại sẽ gửi đúng mã và nội dung ban đầu. Không lập lần thu mới khi chưa xác định kết quả. Nếu nội dung bị từ chối, cần đối soát trước khi xóa yêu cầu." />}
+        <Form form={form} layout="vertical" disabled={confirmingPayment || receiptPending} style={{ pointerEvents: confirmingPayment || receiptPending ? "none" : undefined }} className="payment-vouchers-show__payment-form">
           <div className="payment-vouchers-show__payment-card">
             <Form.Item noStyle shouldUpdate>
               {({ getFieldValue }) => {

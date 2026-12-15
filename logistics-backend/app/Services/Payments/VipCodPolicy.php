@@ -80,7 +80,7 @@ final class VipCodPolicy
         $maxCod = min($available, $perShipment);
         $overdue = PaymentCollectionAuthorization::query()->where('customer_id', $customerId)
             ->where('method', 'postpaid')->where('status', 'approved')->whereNull('returned_at')
-            ->where('due_at', '<', now())->whereHas('voucher', fn ($query) => $query->whereRaw(PaymentVoucher::REMAINING_VND_SQL.' > 0'))
+            ->where('due_at', '<', now())->whereHas('voucher', fn ($query) => $query->whereRaw(PaymentVoucher::remainingSql().' > 0'))
             ->when($lock, fn ($query) => $query->lockForUpdate())->first(['id']) !== null;
         $tierUnavailable = ! $tier?->is_active || (($forCheckout || ! $requireCarrier) && ($limit <= 0 || $perShipment <= 0))
             || (! $forCheckout && (! $tier->cod_enabled || ! $effective || Carbon::parse($effective)->isFuture()));
@@ -154,7 +154,7 @@ final class VipCodPolicy
 
     public function prepaymentAmount(PaymentVoucher $voucher, bool $lock = false): int
     {
-        if (! $this->installed() || $voucher->voucher_type === 'deposit'
+        if (! $this->installed() || $voucher->isDeposit()
             || ! in_array($voucher->status, [PaymentVoucher::STATUS_WAITING_PAYMENT, PaymentVoucher::STATUS_PARTIAL_PAID], true)) {
             return 0;
         }

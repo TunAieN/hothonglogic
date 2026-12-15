@@ -274,3 +274,7 @@
   .dispatch-wizard__checklist > li { grid-template-columns: 15px 1fr; }
   .dispatch-wizard__checklist small { grid-column: 2; text-align: left; }
 }
+.dispatch-wizard__current-actor { display: flex; align-items: center; gap: 12px; padding: 12px; background: #f3f7ff; border: 1px solid #dce8fa; border-radius: 10px; }
+.dispatch-wizard__current-actor > div { display: grid; gap: 3px; min-width: 0; }
+.dispatch-wizard__current-actor strong, .dispatch-wizard__current-actor span { overflow-wrap: anywhere; }
+.dispatch-wizard__current-actor small { color: #64748b; }

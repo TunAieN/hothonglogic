@@ -1,5 +1,6 @@
 ﻿import { client, getGraphqlAuthHeaders, syncGraphqlAuthToken } from "../../providers/graphqlClient";
 import type { Invoice, InvoiceStatus, PaymentMethod } from "./types";
+import type { PaymentVoucher } from '../payment-vouchers/types';
 
 const INVOICE_FIELDS = `
   id
@@ -30,6 +31,8 @@ const INVOICE_FIELDS = `
     total_amount
     paid_amount
     remaining_amount
+    financial_position { version original_gross_vnd original_payable_vnd net_obligation_vnd adjustments_vnd net_payable_vnd net_paid_vnd remaining_vnd excess_vnd settled_vnd prepaid_vnd refunded_vnd transferred_vnd }
+    financial_adjustments { id adjustment_code adjustment_type total_amount_vnd status posted_at original_voucher_id original_invoice_id reversal_of_id }
     created_at
     transactions { id transaction_code amount payment_method bank_name bank_transaction_code received_at status note confirmed_by }
     packages { id order_id order { id order_code created_at } }
@@ -88,6 +91,8 @@ type BackendInvoice = {
   confirmer?: { id: string; name: string } | null;
   order?: { id: string; order_code: string; created_at?: string | null } | null;
   voucher?: {
+    financial_position?: PaymentVoucher['financial_position'];
+    financial_adjustments?: PaymentVoucher['financial_adjustments'];
     id: string;
     voucher_code: string;
     voucher_type: string;
@@ -159,7 +164,8 @@ const getOrderFromInvoice = (invoice: BackendInvoice) => {
 export const mapBackendInvoice = (invoice: BackendInvoice): Invoice => {
   const totalAmount = Number(invoice.total_amount ?? 0);
   const paidAmount = Number(invoice.paid_amount ?? 0);
-  const remainingAmount = Math.max(totalAmount - paidAmount, 0);
+  const position=invoice.voucher?.financial_position;
+  const remainingAmount = position ? position.remaining_vnd : Math.max(totalAmount - paidAmount, 0);
   const order = invoice.order ?? getOrderFromInvoice(invoice);
   const paymentMethod = mapPaymentMethod(invoice.voucher?.payment_method_expected);
   const issuedAt = invoice.issued_at ?? invoice.created_at ?? "";
@@ -189,7 +195,9 @@ export const mapBackendInvoice = (invoice: BackendInvoice): Invoice => {
     total_amount: totalAmount,
     paid_amount: paidAmount,
     remaining_amount: remainingAmount,
-    status: mapInvoiceStatus(invoice.status),
+    financial_position:position,
+    financial_adjustments:invoice.voucher?.financial_adjustments,
+    status: position && !['cancelled','voided'].includes(invoice.status) ? (remainingAmount<=0 ? 'paid' : position.settled_vnd>0 ? 'partially_paid' : 'pending') : mapInvoiceStatus(invoice.status),
     backend_status: invoice.status,
     payment_method: paymentMethod,
     items: (invoice.items ?? []).map((item) => ({

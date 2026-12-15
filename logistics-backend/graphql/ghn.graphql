@@ -30,6 +30,9 @@ input GhnShippingQuoteInput {
   to_ward_code: String!
   insurance_value: Float
   cod_amount: Float
+  length_cm: Float
+  width_cm: Float
+  height_cm: Float
 }
 
 extend type Query {

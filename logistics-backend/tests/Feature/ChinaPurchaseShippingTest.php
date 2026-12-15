@@ -24,6 +24,36 @@ use Tests\TestCase;
 
 final class ChinaPurchaseShippingTest extends TestCase
 {
+    public function test_voucher_items_allow_empty_storage_but_reject_inconsistent_storage_before_posting(): void
+    {
+        $voucher = PaymentVoucher::query()->create([]);
+        $writeItems = new \ReflectionMethod(PaymentVoucherService::class, 'persistVoucherItems');
+        $service = app(PaymentVoucherService::class);
+        $preview = [
+            'china_domestic_shipping_items' => [], 'product_total' => 720000, 'product_total_cny' => 200,
+            'packages' => [], 'surcharges' => [], 'delivery_fee_total' => 0,
+            'deposit_applied' => 0, 'customer_credit_applied' => 0,
+        ];
+        foreach ([
+            ['storage_total' => 1000],
+            ['contains_consignment' => true],
+            ['storage_items' => null],
+            ['storage_items' => [['site' => 'cn']]],
+        ] as $storage) {
+            try {
+                $writeItems->invoke($service, $voucher, $preview + $storage);
+                $this->fail('An inconsistent storage quote must be rejected.');
+            } catch (HttpException $exception) {
+                $this->assertSame(422, $exception->getStatusCode());
+                $this->assertSame(0, $voucher->items()->count());
+            }
+        }
+
+        DB::transaction(fn () => $writeItems->invoke($service, $voucher, $preview + ['storage_items' => [], 'storage_total' => 0]));
+        $this->assertSame(0, $voucher->items()->where('item_type', 'storage_fee')->count());
+        $this->assertSame(720000, $voucher->componentSubtotal());
+    }
+
     protected function setUp(): void
     {
         parent::setUp();

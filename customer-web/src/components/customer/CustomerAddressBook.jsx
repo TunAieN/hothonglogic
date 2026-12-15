@@ -1,15 +1,20 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import ValueAddedSelector from './ValueAddedSelector.jsx';
+import { valueAddedScope } from './valueAddedScope.js';
 import { Check, Home, LoaderCircle, MapPin, Pencil, Plus, Star, Trash2 } from "lucide-react";
-import { createCustomerAddress, deleteCustomerAddress, getAddressDistricts, getAddressProvinces, getAddressWards, getCustomerAddresses, getPurchaseCheckoutOptions, setDefaultCustomerAddress, updateCustomerAddress } from "../../api/customerPortal.js";
+import { createCustomerAddress, deleteCustomerAddress, getAddressDistricts, getAddressProvinces, getAddressWards, getPurchaseCheckoutOptions, setDefaultCustomerAddress, updateCustomerAddress } from "../../api/customerPortal.js";
+import { useCustomerAddressBook as useAddressBook } from './useCustomerAddressBook.js';
 import { EmptyState, FieldError, Modal } from "./PortalComponents.jsx";
 import { checkoutPaymentLabels, formatVnd } from "../../utils/customerFormatters.js";
+import PurchaseFeeSummary from "./PurchaseFeeSummary.jsx";
+import CheckoutSummary from "./CheckoutSummary.jsx";
 import { getTotals } from "../../services/customerLocalCart.js";
 import css from "./CustomerAddressBook.module.css";
 
 const emptyForm = { label: "Nhà riêng", receiver_name: "", receiver_phone: "", province_code: "", province_name: "", district_code: "", district_name: "", ward_code: "", ward_name: "", address_line: "", delivery_note: "", is_default: false };
 const errorText = (error) => error?.message || "Không thể xử lý địa chỉ. Vui lòng thử lại.";
 
-function AddressForm({ initialValue, onSaved, onCancel }) {
+export function AddressForm({ initialValue, onSaved, onCancel }) {
   const [form, setForm] = useState(() => ({ ...emptyForm, ...(initialValue || {}) }));
   const [provinces, setProvinces] = useState([]); const [districts, setDistricts] = useState([]); const [wards, setWards] = useState([]);
   const [loading, setLoading] = useState(false); const [error, setError] = useState("");
@@ -33,13 +38,6 @@ function AddressForm({ initialValue, onSaved, onCancel }) {
 
 function AddressCard({ address, selected, selectable, onSelect, onEdit, onDelete, onDefault, busy }) {
   return <article className={`${css.card} ${selected ? css.selected : ""}`}>{selectable && <button className={css.selectArea} type="button" onClick={() => onSelect(address.id)} aria-pressed={selected} aria-label={`Chọn địa chỉ ${address.label}`} />}<header><span className={css.icon}><Home /></span><div><strong>{address.label || "Địa chỉ giao hàng"}</strong><p>{address.receiver_name} · {address.receiver_phone}</p></div>{address.is_default && <em><Star />Mặc định</em>}</header><p className={css.address}><MapPin />{address.full_address}</p>{address.delivery_note && <small>Ghi chú: {address.delivery_note}</small>}{!selectable && <footer><button onClick={() => onEdit(address)}><Pencil />Sửa</button>{!address.is_default && <button onClick={() => onDefault(address.id)} disabled={busy}><Star />Đặt mặc định</button>}<button className={css.danger} onClick={() => onDelete(address)} disabled={busy}><Trash2 />Xóa</button></footer>}{selectable && <span className={css.radio}>{selected && <Check />}</span>}</article>;
-}
-
-function useAddressBook(open = true) {
-  const [addresses, setAddresses] = useState([]); const [loading, setLoading] = useState(false); const [error, setError] = useState("");
-  const load = useCallback(async () => { setLoading(true); setError(""); try { const value = await getCustomerAddresses(); setAddresses(value.addresses || []); } catch (reason) { setError(errorText(reason)); } finally { setLoading(false); } }, []);
-  useEffect(() => { if (open) void Promise.resolve().then(load); }, [load, open]);
-  return { addresses, loading, error, load };
 }
 
 export function AddressBook() {
@@ -66,6 +64,8 @@ export function PurchaseCheckoutModal({ onClose, onConfirm, busy, items = [], in
   const [options, setOptions] = useState(null);
   const [optionsError, setOptionsError] = useState("");
   const [serviceKey, setServiceKey] = useState("");
+  const [selectedValueAdded, setSelectedValueAdded] = useState([]);
+  const [valueAddedScopes, setValueAddedScopes] = useState({});
   const pickup = delivery === "pickup_at_warehouse";
   const { addresses, loading, error, load } = useAddressBook(delivery === "delivery");
   useEffect(() => {
@@ -89,7 +89,8 @@ export function PurchaseCheckoutModal({ onClose, onConfirm, busy, items = [], in
   const estimatedCod = estimatedGoods !== null && receiptAvailable && options?.vip_cod
     ? Math.min(estimatedGoods, options.vip_cod.max_cod_vnd) : null;
   const canSubmit = options?.ready && delivery && (payment === "prepaid" || (payment === payOnReceipt && receiptAvailable))
-    && (pickup ? warehouse && confirmed : address && !loading) && (!chooseService || service);
+    && (pickup ? warehouse && confirmed : address && !loading) && (!chooseService || service)
+    && selectedValueAdded.every(id => valueAddedScopes[id]?.length !== 0);
   const changeDelivery = (method) => {
     setDelivery(method);
     setPayment("");
@@ -100,10 +101,11 @@ export function PurchaseCheckoutModal({ onClose, onConfirm, busy, items = [], in
     delivery_method: delivery, collection_method: payment,
     ...(pickup ? { vn_warehouse_id: Number(warehouse.id), warehouse_confirmed: true } : { customer_address_id: Number(address.id) }),
     ...(chooseService ? { cross_border_service_id: Number(service.id), cross_border_route_id: Number(service.route_id) } : {}),
+    ...(!initial && selectedValueAdded.length ? { services: (options?.value_added_services || []).filter(item => selectedValueAdded.includes(item.service_id)).map(item => ({ service_id: item.service_id, rate_card_id: item.rate_card_id, ...valueAddedScope(valueAddedScopes[item.service_id]), consent_evidence: `Khách tự chọn ${item.name} và chấp thuận bảng giá phiên bản ${item.version} trên Customer Web.` })) } : {}),
   });
 
-  return <Modal open onClose={() => { if (!busy) onClose(); }} title={initial ? "Cập nhật giao nhận và thanh toán" : "Xác nhận yêu cầu mua hộ"} icon={MapPin} className={css.selectionModal}>
-    <div className={css.selectionBody}>
+  return <Modal open onClose={() => { if (!busy) onClose(); }} title={initial ? "Cập nhật giao nhận và thanh toán" : "Xác nhận yêu cầu mua hộ"} icon={MapPin} className={initial ? css.selectionModal : `${css.selectionModal} ${css.checkoutModal}`}>
+    <div className={initial ? css.selectionBody : `${css.selectionBody} ${css.checkoutBody}`}>
       {(optionsError || submitError) && <p className={css.error} role="alert">{optionsError || submitError}</p>}
       {!options && !optionsError && <p role="status">Đang tải phương án giao nhận…</p>}
       {options && !options.ready && <p className={css.error} role="alert">Checkout đang chờ cập nhật. Giỏ hàng vẫn được giữ nguyên.</p>}
@@ -171,14 +173,20 @@ export function PurchaseCheckoutModal({ onClose, onConfirm, busy, items = [], in
         {!services.length && <p>{pickup && !warehouse ? "Chọn kho nhận để xem dịch vụ hỗ trợ." : "Chưa có dịch vụ vận chuyển cho kho hoặc tuyến này."}</p>}
         <p>Cước tính theo cân tính phí. Phí chính thức được xác định sau khi có cân tính phí của kiện.</p>
       </fieldset>}
-      <section className={css.checkoutSection}>
+      {!initial && <ValueAddedSelector services={options?.value_added_services || []} selected={selectedValueAdded} onChange={setSelectedValueAdded}
+        items={items.map(item => item.title)} scopes={valueAddedScopes}
+        onScopeChange={(id, positions) => setValueAddedScopes(current => ({ ...current, [id]: positions }))} disabled={busy} />}
+      {!initial ? <CheckoutSummary items={items} delivery={delivery} payment={payment} warehouse={warehouse} address={address} service={service}>
+        <PurchaseFeeSummary items={items} variant="checkout" totalLabel={items.length && !reference.unknownPriceCount ? `${reference.knownTotalCny.toLocaleString('vi-VN')} CNY` : 'Chưa xác định'} />
+      </CheckoutSummary> : <section className={css.checkoutSection}>
         <h3>Tóm tắt lựa chọn</h3>
+        {items.length > 0 && <PurchaseFeeSummary items={items} />}
         {chooseService && service && <p>{service.name} · {service.route_name}</p>}
         {!!items.length && <ul>{items.map((item) => <li key={item.local_item_id}>{item.title} × {item.quantity}</li>)}</ul>}
         {delivery && <p>{pickup ? "Nhận tại kho Việt Nam" : "Giao tận nơi"} · {pickup ? warehouse?.address : address?.full_address}</p>}
         {payment && <p>{checkoutPaymentLabels[payment]}</p>}
         {payment !== "cod" && <p>Đơn mua hộ vẫn có thể cần đặt cọc. Số tiền cuối cùng được xác định sau khi kiểm tra giá, trọng lượng và cước.</p>}
-      </section>
+      </section>}
     </div>
     <footer className={css.selectionActions}>
       <button type="button" disabled={busy} onClick={onClose}>Hủy</button>

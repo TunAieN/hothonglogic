@@ -43,7 +43,7 @@ class CnExpectedInboundSafetyTest extends TestCase
     {
         $resolver = file_get_contents(dirname(__DIR__, 2).'/app/GraphQL/Resolvers/CnExpectedInboundResolver.php');
 
-        self::assertStringContainsString("'warehouse' => null", $resolver);
+        self::assertStringContainsString("'warehouse' => \$consignment ? \$tracking->order->consignmentDetail?->cnWarehouse : null", $resolver);
         self::assertStringNotContainsString('CnWarehouse::query()->first', $resolver);
     }
 }

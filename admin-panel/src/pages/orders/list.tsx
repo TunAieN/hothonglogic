@@ -1,6 +1,8 @@
+import { formatDeclarationAmount } from '../consignments/declarationAmount';
 import { PurchaseOwnershipQueue } from './components/PurchaseOwnershipPanel';
 import { Collapse } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dayjs from "dayjs";
 import { ManagementFilterPanel } from "../../shared/components/ManagementFilterPanel";
 import { countAppliedTableFilters } from "../../shared/components/filter-count";
 import type { CrudFilter, HttpError } from "@refinedev/core";
@@ -13,6 +15,7 @@ import {
 } from "@refinedev/antd";
 import { useUpdate } from "@refinedev/core";
 import {
+    Alert,
     App,
     Avatar,
     Button,
@@ -42,7 +45,7 @@ import {
     UserOutlined,
 } from "@ant-design/icons";
 import type { Customer as ICustomer, Order as IOrder, OrderUpdateInput, User } from "../../shared/types";
-import { dataProvider } from "../../providers/dataProvider";
+import { dataProvider, type OrderStatusCounts } from "../../providers/dataProvider";
 import { getTtlCache, setTtlCache } from "../../shared/utils/ttlCache";
 import { AdminTableSkeleton, LoadingOverlay, SkeletonStatCard } from "../../shared/components/admin-loading";
 import { PageHeader, PageHeaderActions, StatCard, StatsGrid } from "../../shared/components/admin-page-summary";
@@ -80,6 +83,7 @@ type DateFilterValue = {
 };
 
 type OrderFilterValues = {
+    serviceOrderKind?: string;
     search?: string;
     customerId?: string;
     staffId?: string;
@@ -185,7 +189,6 @@ const buildSelectOptions = (
 };
 
 export const OrderList = () => {
-    console.log("OrderPage render");
     const { message } = App.useApp();
     const [filterForm] = Form.useForm<OrderFilterValues>();
     const [rejectForm] = Form.useForm<RejectOrderFormValues>();
@@ -201,6 +204,7 @@ export const OrderList = () => {
     const { tableProps, tableQuery, filters: appliedFilters, setFilters, setCurrentPage } = useTable<IOrder>({
         resource: "orders",
         syncWithLocation: true,
+        meta: { includeOrderStatusCounts: true },
     });
     const { mutateAsync: updateOrder } = useUpdate<IOrder, HttpError, OrderUpdateInput>();
     const filterDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -208,12 +212,9 @@ export const OrderList = () => {
     const orders = useMemo(() => tableProps.dataSource ?? [], [tableProps.dataSource]);
     const isInitialLoading = Boolean(tableQuery?.isLoading && orders.length === 0);
     const isRefreshing = Boolean(tableQuery?.isFetching && !isInitialLoading);
-    const totalOrders =
-        typeof tableProps.pagination === "object"
-            ? tableProps.pagination.total ?? orders.length
-            : orders.length;
-    const pendingOrders = orders.filter((order) => order.status === "pending").length;
-    const approvedOrders = orders.filter((order) => order.status === "purchasing").length;
+    const hasLoadError = tableQuery.isError;
+    const totalOrders = tableQuery.data?.total;
+    const statusCounts: OrderStatusCounts | undefined = tableQuery.data?.orderStatusCounts;
     const customerOptions = useMemo(
         () => buildSelectOptions(customerRecords),
         [customerRecords],
@@ -238,6 +239,25 @@ export const OrderList = () => {
                   return pagination;
               })()
             : rawPagination;
+
+    useEffect(() => {
+        const value = (field: string) => {
+            const filter = appliedFilters.find((entry) => "field" in entry && entry.field === field);
+            return typeof filter?.value === "string" ? filter.value : undefined;
+        };
+        const createdFrom = value("created_from");
+        const createdTo = value("created_to");
+        filterForm.setFieldsValue({
+            serviceOrderKind: value("service_order_kind"),
+            search: value("search"),
+            customerId: value("customer_id"),
+            staffId: value("created_by"),
+            orderCode: value("order_code"),
+            status: value("status") as OrderStatus | undefined,
+            createdFrom: createdFrom ? dayjs(createdFrom) : undefined,
+            createdTo: createdTo ? dayjs(createdTo) : undefined,
+        });
+    }, [appliedFilters, filterForm]);
 
     useEffect(() => {
         const timeoutId = setTimeout(() => {
@@ -352,6 +372,7 @@ export const OrderList = () => {
 
     const buildOrderFilters = (values: OrderFilterValues): CrudFilter[] =>
         [
+            { field: "service_order_kind", operator: "eq" as const, value: values.serviceOrderKind || undefined },
             {
                 field: "search",
                 operator: "contains" as const,
@@ -485,6 +506,8 @@ export const OrderList = () => {
     };
 
     const columns: ColumnsType<IOrder> = [
+        { title: 'Loại đơn', dataIndex: 'service_order_kind', key: 'service_order_kind', width: 120,
+            render: value => <Tag color={value === 'consignment' ? 'geekblue' : 'default'}>{value === 'consignment' ? 'Ký gửi' : 'Mua hộ'}</Tag> },
         {
             title: "Order Code",
             dataIndex: "order_code",
@@ -524,10 +547,17 @@ export const OrderList = () => {
             },
         },
         {
-            title: "Tổng tiền hàng",
+            title: "Tiền hàng / Giá trị khai báo",
             key: "product_total",
             align: "right",
-            render: (_, record) => record.exchange_rate_locked_at ? (
+            render: (_, record) => record.service_order_kind === 'consignment' ? (
+                <Space direction="vertical" size={0} align="end">
+                    {record.consignment_declared_totals?.length ? record.consignment_declared_totals.map(total =>
+                        <Text strong key={total.currency}>{formatDeclarationAmount(total.amount, total.currency)}</Text>)
+                        : <Text type="secondary">Chưa khai giá trị</Text>}
+                    <Text type="secondary">Giá trị khai báo</Text>
+                </Space>
+            ) : record.exchange_rate_locked_at ? (
                 <Space direction="vertical" size={0} align="end">
                     <Text strong>{formatVnd(record.product_total_vnd)}</Text>
                     <Text type="secondary">{formatCny(record.product_total_cny)}</Text>
@@ -624,15 +654,15 @@ export const OrderList = () => {
                     }
                 />
 
-                {isInitialLoading ? (
+                {hasLoadError ? null : isInitialLoading ? (
                     <OrderListStatsSkeleton />
-                ) : (
+                ) : totalOrders !== undefined && statusCounts ? (
                     <StatsGrid columns={3}>
                         <StatCard label="Total Orders" value={totalOrders} icon={<ShoppingOutlined />} tone="blue" />
-                        <StatCard label="Pending Orders" value={pendingOrders} icon={<CarOutlined />} tone="orange" />
-                        <StatCard label="Purchasing Orders" value={approvedOrders} icon={<CheckCircleOutlined />} tone="green" />
+                        <StatCard label="Pending Orders" value={statusCounts.pending} icon={<CarOutlined />} tone="orange" />
+                        <StatCard label="Purchasing Orders" value={statusCounts.purchasing} icon={<CheckCircleOutlined />} tone="green" />
                     </StatsGrid>
-                )}
+                ) : null}
 
                 <ManagementFilterPanel cardProps={{ size: "small", styles: { body: filterCardBodyStyle } }}
                     activeFilterCount={countAppliedTableFilters(appliedFilters, ["created_from", "created_to"])}>
@@ -704,6 +734,15 @@ export const OrderList = () => {
                             </Col>
                             <Col xs={24} sm={12} lg={6}>
                                 <Form.Item
+                                    name="serviceOrderKind"
+                                    label="Loại đơn"
+                                    style={compactFormItemStyle}
+                                >
+                                    <Select allowClear placeholder="Tất cả đơn" options={[{ value: 'purchase', label: 'Mua hộ' }, { value: 'consignment', label: 'Ký gửi' }]} />
+                                </Form.Item>
+                            </Col>
+                            <Col xs={24} sm={12} lg={6}>
+                                <Form.Item
                                     name="status"
                                     label="Status"
                                     style={compactFormItemStyle}
@@ -756,7 +795,15 @@ export const OrderList = () => {
                 </ManagementFilterPanel>
 
                 <Card>
-                    {isInitialLoading ? (
+                    {hasLoadError ? (
+                        <Alert
+                            type="error"
+                            showIcon
+                            title="Không tải được danh sách đơn hàng"
+                            description="Không thể lấy danh sách và thống kê. Hãy thử tải lại."
+                            action={<Button onClick={() => void tableQuery.refetch()} loading={tableQuery.isFetching}>Tải lại</Button>}
+                        />
+                    ) : isInitialLoading ? (
                         <AdminTableSkeleton columns={columns} rowCount={10} />
                     ) : (
                         <LoadingOverlay spinning={isRefreshing}>

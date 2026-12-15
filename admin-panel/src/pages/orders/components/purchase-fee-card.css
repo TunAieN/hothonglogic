@@ -1,0 +1,42 @@
+.order-workspace__summary.order-workspace__summary { padding: 0; overflow: hidden; box-shadow: 0 4px 14px #102b5009; }
+.order-workspace__summary > .order-workspace__section-heading { margin: 0; padding: 13px 16px; background: linear-gradient(115deg,#102b50,#194c94); color: #fff; }
+.order-workspace__summary > .order-workspace__section-heading h4 { color: #fff; font-size: 15px; }
+.order-workspace__summary > .order-workspace__section-heading > .anticon { padding: 0; background: none; color: #fff; font-size: 17px; }
+.order-workspace__summary-content { padding: 10px 13px 14px; min-width: 0; }
+.order-workspace__summary-content .order-workspace__summary-row { gap: 10px; font-size: 12px; border-bottom: 1px solid #e8edf5; }
+.order-workspace__summary-content .order-workspace__summary-row > span { display: flex; gap: 8px; align-items: center; }
+.order-workspace__summary-row > span .anticon { color: #1764c0; }
+.order-workspace__summary-content .order-workspace__summary-deposit { margin-bottom: 0; gap: 10px; font-size: 12px; }
+.order-workspace__deposit-value { display: grid; justify-items: end; gap: 3px; min-width: 0; }
+.order-workspace__deposit-value strong { font-variant-numeric: tabular-nums; text-align: right; }
+.order-workspace__deposit-value .ant-tag { margin: 0; white-space: normal; font-size: 10px; line-height: 17px; border-radius: 6px; text-align: right; }
+.order-fee { margin-top: 13px; padding-top: 13px; border-top: 1px solid #e4ebf5; min-width: 0; }
+.order-fee__loading { display: flex; align-items: center; gap: 8px; padding: 16px 0; color: #61728a; font-size: 12px; }
+.order-fee__compact { padding: 10px 11px; border: 1px solid #dfe8f6; border-radius: 10px; background: linear-gradient(125deg,#f6f9ff,#eef5ff); }
+.order-fee__heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 7px; }
+.order-fee__heading > strong { display: flex; align-items: center; gap: 7px; color: #122f53; font-size: 13px; }
+.order-fee__heading > strong .anticon { color: #1764c0; padding: 5px; border-radius: 7px; background: #e2edff; }
+.order-fee__heading .ant-tag { margin: 0; font-size: 10px; line-height: 18px; border: 0; border-radius: 7px; }
+.order-fee__amount { display: block; margin: 4px 0 8px; color: #0759bc; font-size: 23px; font-weight: 750; font-variant-numeric: tabular-nums; line-height: 1.3; }
+.order-fee__chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.order-fee__chips > span { display: inline-flex; align-items: center; gap: 5px; padding: 3px 7px; border: 1px solid #dfe8f6; border-radius: 7px; background: #f8fbff; color: #345071; font-size: 10px; line-height: 1.6; overflow-wrap: anywhere; }
+.order-fee__chips > span:first-child { background: #e4efff; color: #1764c0; }
+.order-fee__chips .anticon { color: #1764c0; }
+.order-fee__details-button.ant-btn { display: flex; align-items: center; justify-content: flex-start; gap: 6px; margin-top: 10px; border-color: #dce9fa; border-radius: 8px; color: #1764c0; background: #f1f7ff; font-size: 12px; }
+.order-fee__details-button > .anticon:last-child { margin-left: auto; font-size: 11px; }
+.order-fee__adjusted.ant-tag { margin-top: 8px; white-space: normal; }
+.order-fee__position { margin-top: 13px; padding-top: 13px; border-top: 1px solid #e4ebf5; }
+.order-fee__position h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 9px; color: #142d4d; font-size: 13px; }
+.order-fee__position h3 .anticon { color: #1764c0; }
+.order-fee__position dl { margin: 0; display: grid; gap: 7px; }
+.order-fee__position dl > div { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,auto); align-items: baseline; gap: 10px; font-size: 12px; }
+.order-fee__position dt { color: #53647b; overflow-wrap: anywhere; }
+.order-fee__position dd { margin: 0; text-align: right; color: #132b49; font-weight: 700; font-variant-numeric: tabular-nums; }
+.order-fee__position .order-fee__remaining { padding: 8px; border-radius: 8px; background: #edf4ff; }
+.order-fee__remaining.is-settled-vouchers { background: #eaf9ef; }
+.order-fee__remaining.is-settled-vouchers dd { color: #14733b; }
+.order-fee__notice { display: flex; align-items: flex-start; gap: 6px; margin: 9px 0 0; color: #64748b; font-size: 10px; line-height: 1.6; }
+.order-fee__notice .anticon { flex: none; margin-top: 3px; }
+.order-fee__note { margin: 8px 0 0; color: #62728a; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+.order-fee-detail .ant-descriptions-item-content { overflow-wrap: anywhere; }
+@media(max-width:480px) { .order-fee__compact { padding: 10px; } .order-workspace__summary-content { padding-inline: 12px; } }

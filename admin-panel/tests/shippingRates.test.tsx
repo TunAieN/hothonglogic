@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ShippingRatesPage } from '../src/pages/shipping-rates';
 import { RateEditor } from '../src/pages/shipping-rates/RateEditor';
+import type { ComponentProps } from 'react';
 const mocks=vi.hoisted(()=>({request:vi.fn()}));
 vi.mock('../src/pages/shipping-rates/workspace-api',()=>({workspaceRequest:mocks.request}));
 const rate={id:851,kind:'retail',name:'VietTrung Tiêu chuẩn',status:'active',display_status:'active',service_id:1,service_name:'Tiêu chuẩn',route_id:1,route_name:'Quảng Châu → Hà Nội',currency:'VND',calculation_method:'progressive',customer_type:null,warehouse_id:null,effective_from:'2026-12-01',effective_to:null,editable:false,used:true,details:[{id:1,min_weight:0.001,max_weight:5,price:35000,price_type:'per_kg'}]};
@@ -58,7 +59,7 @@ test('preview remains an unsaved proposal and becomes stale after changing a ban
   mocks.request.mockResolvedValue({draft:true,write_performed:false,eligible_catalogue:true,activation_warnings:[],notice:'Bản chưa lưu',
     lines:[{code:'goods',label:'Tiền hàng',amount_vnd:1800000},{code:'freight',label:'Cước Trung Quốc – Việt Nam',amount_vnd:335000}],known_total_vnd:2135000,
     missing_charges:['Phí mua hộ chờ xác nhận'],configuration:{name:'Giá đề xuất'}});
-  render(<RateEditor data={data as any} initialKind="retail" rate={rate as any} clone onClose={()=>{}} onSaved={vi.fn()}/>);
+  render(<RateEditor data={data as ComponentProps<typeof RateEditor>['data']} initialKind="retail" rate={rate as ComponentProps<typeof RateEditor>['rate']} clone onClose={()=>{}} onSaved={vi.fn()}/>);
   fireEvent.change(screen.getByRole('spinbutton',{name:'Giá CNY xem trước'}),{target:{value:'100'}});
   fireEvent.change(screen.getByRole('spinbutton',{name:'Số lượng xem trước'}),{target:{value:'5'}});
   fireEvent.click(screen.getByRole('button',{name:'Xem trước bản chưa lưu'}));

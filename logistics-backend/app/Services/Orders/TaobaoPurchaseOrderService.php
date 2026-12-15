@@ -156,6 +156,7 @@ final class TaobaoPurchaseOrderService
                     }
                     $before = $target->toArray();
                     $target->update(['status' => 'confirmed', 'confirmed_by' => $userId, 'confirmed_at' => now(), 'updated_by' => $userId]);
+                    app(\App\Services\Finance\PurchaseExecutionService::class)->capture($target);
                     $this->audit($userId, 'taobao_purchase_confirmed', $target, $before);
                 }
                 $order->refresh()->load(['items', 'taobaoPurchaseOrders.items.orderItem', 'taobaoPurchaseOrders.trackings']);

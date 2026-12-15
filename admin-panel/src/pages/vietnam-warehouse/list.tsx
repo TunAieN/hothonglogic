@@ -1,3 +1,4 @@
+import { useMessageContext } from '../customer-notifications/useMessageContext';
 import { useEffect, useMemo, useState } from "react";
 import dayjs from "dayjs";
 import { Badge, Button, Card, Form, Input, Modal, Select, Space, Spin, Table, Tabs, Tag, Tooltip, Typography, message } from "antd";
@@ -82,6 +83,7 @@ export const VietnamWarehousePage = () => {
   const [batchInfoOpen, setBatchInfoOpen] = useState(false);
   const [receiveOpen, setReceiveOpen] = useState(false);
   const [storedDetail, setStoredDetail] = useState<VietnamWarehousePackageListItem | null>(null);
+  useMessageContext(storedDetail ? {kind:'vn_packages',id:String(storedDetail.id)} : null);
   const [errorDetail, setErrorDetail] = useState<VietnamWarehousePackageListItem | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string>();

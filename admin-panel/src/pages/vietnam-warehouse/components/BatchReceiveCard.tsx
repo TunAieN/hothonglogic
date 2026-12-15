@@ -19,7 +19,7 @@ export const BatchReceiveCard = ({ form, batchPreview, onSubmit }: Props) => {
         </Text>
       }
     >
-      <Form<{ batchCode: string }> form={form} layout="vertical" onFinish={onSubmit}>
+      <Form<{ batchCode: string }> name="vnBatchLookup" form={form} layout="vertical" onFinish={onSubmit}>
         <Row gutter={[16, 0]} align="bottom">
           <Col xs={24} lg={8}>
             <Form.Item

@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState } from "react";
 import { ManagementFilterPanel } from "../../shared/components/ManagementFilterPanel";
 import { countAppliedFilters } from "../../shared/components/filter-count";
 import type { Key } from "react";
-import { useDelete, useGetIdentity, useList, useUpdate } from "@refinedev/core";
+import { useDataProvider, useDelete, useGetIdentity, useList, useUpdate } from "@refinedev/core";
+import { useLocation } from "react-router";
+import { lookupError } from "../lookups/lookupApi";
 import {
   Alert,
   Button,
@@ -30,6 +32,7 @@ import {
   ClockCircleOutlined,
   DeleteOutlined,
   EditOutlined,
+  SwapOutlined,
   EyeOutlined,
   FileExcelOutlined,
   InboxOutlined,
@@ -64,6 +67,7 @@ import { DispatchBatchModal } from "./DispatchBatchModal";
 import type { DispatchBatchInput } from "./DispatchBatchModal";
 import { EditBatchModal } from "./EditBatchModal";
 import { BatchDetailModal } from "./BatchDetailModal";
+import { MoveConsignmentGroupModal } from "./MoveConsignmentGroupModal";
 
 const { Text } = Typography;
 const CnBatchStatsSkeleton = () => (
@@ -228,6 +232,19 @@ export const CnBatchesPage = () => {
   const [selectedRowKeys, setSelectedRowKeys] = useState<Key[]>([]);
   const [selectedRows, setSelectedRows] = useState<BatchViewModel[]>([]);
   const [detailBatch, setDetailBatch] = useState<BatchViewModel | null>(null);
+  const [moveSource, setMoveSource] = useState<BatchViewModel | null>(null);
+  const [lookupBatchError, setLookupBatchError] = useState("");
+  const getDataProvider = useDataProvider();
+  const { search: batchLookupSearch } = useLocation();
+  useEffect(() => {
+    const id = new URLSearchParams(batchLookupSearch).get('batch');
+    if (!id || !/^\d+$/.test(id)) return;
+    let live = true;
+    void getDataProvider().getOne<BatchApiRecord>({resource:'cnBatches',id}).then(({data}) => {
+      if (live) setDetailBatch(mapApiBatchToViewModel(data));
+    }).catch(error => { if (live) setLookupBatchError(lookupError(error)); });
+    return () => { live = false; };
+  }, [getDataProvider, batchLookupSearch]);
   const [editingBatch, setEditingBatch] = useState<BatchViewModel | null>(null);
   const [inboundModalOpen, setInboundModalOpen] = useState(false);
   const [submittingInbound, setSubmittingInbound] = useState(false);
@@ -565,6 +582,12 @@ export const CnBatchesPage = () => {
               </Tooltip>
             ) : null}
 
+            {canUpdateBatch && record.status === "pending" && record.crossBorder && record.totalPackages > 0 && (
+              <Tooltip title="Chuyển toàn bộ kiện của đơn ký gửi">
+                <Button type="text" aria-label="Chuyển nhóm kiện ký gửi" icon={<SwapOutlined />} onClick={() => setMoveSource(record)} />
+              </Tooltip>
+            )}
+
             {canUpdateBatch && (editState.allowed ? (
               <Tooltip title="Sửa lô hàng">
                 <Button type="text" icon={<EditOutlined />} onClick={() => openEditModal(record)} />
@@ -614,6 +637,7 @@ export const CnBatchesPage = () => {
   return (
     <Space direction="vertical" size="large" style={{ width: "100%" }}>
       {pageError ? <Alert type="error" message={pageError} showIcon /> : null}
+      {lookupBatchError ? <Alert type="error" title={lookupBatchError} showIcon /> : null}
 
       <PageHeader
         title="Quản lý lô hàng vận chuyển"
@@ -740,6 +764,13 @@ export const CnBatchesPage = () => {
         )}
       </Card>
 
+      {moveSource && <MoveConsignmentGroupModal source={moveSource} onCancel={() => setMoveSource(null)} onMoved={(code) => {
+        setMoveSource(null);
+        setSelectedRows([]);
+        setSelectedRowKeys([]);
+        void batchListQuery.refetch();
+        message.success(`Đã chuyển toàn bộ kiện sang lô ${code}.`);
+      }} />}
       {detailBatch && <BatchDetailModal key={detailBatch.id} summary={detailBatch} canPrepareDispatch={canPrepareDispatch}
         onCancel={() => setDetailBatch(null)} onDispatch={(batch) => {
           setDetailBatch(null);

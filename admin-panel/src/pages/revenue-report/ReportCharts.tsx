@@ -29,6 +29,9 @@ export function SecondaryMetrics({ report }: { report: FinancialReport }) {
       <span>Nạp ví <b>{money(metric(report, 'wallet_topup'))}</b></span>
       <Tooltip title="Các khoản đã khấu trừ hoặc cấn trừ trên phiếu, không phải khoản tiền mới nhận"><span>Cấn trừ <b>{money(metric(report, 'adjustments'))}</b></span></Tooltip>
       <span>Phụ phí <b>{money(fee(report, 'surcharge'))}</b></span>
+      <span>Dịch vụ gia tăng <b>{money(metric(report, 'vasRevenue'))}</b></span>
+      <Tooltip title="Để trống khi còn dịch vụ chưa xác nhận giá vốn. Giá vốn bằng 0 vẫn là dữ liệu đã xác nhận."><span>Giá vốn dịch vụ <b>{money(metric(report, 'vasConfirmedCost'))}</b></span></Tooltip>
+      <span>Chênh lệch dịch vụ <b>{money(metric(report, 'vasContribution'))}</b></span>
     </div>
   </div>;
 }
@@ -79,6 +82,7 @@ export function ReceiptSources({ report }: { report: FinancialReport }) {
 export function FeeComposition({ report, onDetails }: { report: FinancialReport; onDetails: () => void }) {
   const rows = [
     { title: 'Cước Trung–Việt', amount: fee(report, 'weight_fee', 'shipping_fee'), tone: 'blue' },
+    ...(fee(report, 'purchase_fee') ? [{title:'Phí mua hộ',amount:fee(report,'purchase_fee'),tone:'violet'}] : []),
     { title: 'Phí giao nội địa Việt Nam', amount: fee(report, 'domestic_shipping'), tone: 'green' },
     { title: 'Các khoản phụ phí', amount: fee(report, 'surcharge'), tone: 'amber' },
     ...(fee(report, 'china_domestic_shipping') ? [{ title: 'Phí giao nội địa Trung Quốc', amount: fee(report, 'china_domestic_shipping'), tone: 'violet' }] : []),

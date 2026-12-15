@@ -1,0 +1,73 @@
+input TrackingWorkspaceFilter {
+  kind: String
+  order_kind: String
+  search: String
+  status: String
+  carrier: String
+  platform: String
+  warehouse_id: ID
+  reconciliation: String
+  created_from: String
+  created_to: String
+  has_issue: Boolean
+}
+type TrackingWorkspacePurchase { id: ID!, code: String!, platform: String }
+type TrackingWorkspaceCapability { can_edit: Boolean!, can_delete: Boolean!, edit_reason: String, delete_reason: String }
+type TrackingWorkspaceAllocation {
+  id: ID!, order_item_id: ID!, name: String!, image: String, sku: String, variant: String
+  ordered: Int, purchased: Int, quantity: Int!, purchase_codes: String
+}
+type TrackingWorkspaceFact { label: String!, value: String! }
+type TrackingWorkspaceEvent { title: String!, time: String!, source: String!, actor: String }
+type TrackingWorkspaceLink { code: String!, route: String! }
+type TrackingWorkspaceEntry {
+  id: ID!, kind: String!, code: String!, carrier: String, status: String
+  order_id: ID, order_code: String, customer: String, purchases: [TrackingWorkspacePurchase!]!
+  order_kind: String, receiving_blocked: Boolean!
+  quantity: Int, warehouse: String, created_at: String!, updated_at: String!
+  revision: String, note: String, capabilities: TrackingWorkspaceCapability
+  allocations: [TrackingWorkspaceAllocation!], facts: [TrackingWorkspaceFact!]
+  events: [TrackingWorkspaceEvent!], links: [TrackingWorkspaceLink!]
+}
+type TrackingWorkspaceStatistic { status: String!, total: Int! }
+type TrackingWorkspaceResult { items: [TrackingWorkspaceEntry!]!, total: Int!, page: Int!, statistics: [TrackingWorkspaceStatistic!]!, milestones: [TrackingWorkspaceStatistic!]! }
+type TrackingWorkspaceWarehouse { id: ID!, name: String! }
+type TrackingWorkspaceOptions { warehouses: [TrackingWorkspaceWarehouse!]! }
+input TrackingWorkspaceUpdate {
+  tracking_number: String!, carrier: String, note: String
+  tracking_items: [OrderPackageItemInput!]
+}
+input ConsignmentTrackingAllocationInput { order_item_id: ID!, quantity: Int! }
+input ConsignmentTrackingRowInput {
+  id: ID
+  tracking_number: String!
+  carrier: String
+  items: [ConsignmentTrackingAllocationInput!]!
+}
+input ConsignmentTrackingReplaceInput {
+  revision: String!
+  reason: String!
+  trackings: [ConsignmentTrackingRowInput!]!
+}
+extend type Query {
+  trackingWorkspaceOptions: TrackingWorkspaceOptions!
+    @guard(with: ["api"])
+    @permission(requires: "orders.read")
+    @field(resolver: "App\\GraphQL\\Resolvers\\TrackingWorkspaceResolver@options")
+  trackingWorkspace(filter: TrackingWorkspaceFilter, page: Int = 1, first: Int = 20, sort: String): TrackingWorkspaceResult!
+    @guard(with: ["api"])
+    @field(resolver: "App\\GraphQL\\Resolvers\\TrackingWorkspaceResolver@listing")
+  trackingWorkspaceDetail(id: ID!, kind: String = "cn"): TrackingWorkspaceEntry!
+    @guard(with: ["api"])
+    @field(resolver: "App\\GraphQL\\Resolvers\\TrackingWorkspaceResolver@detail")
+}
+extend type Mutation {
+  replaceConsignmentTrackings(order_id: ID!, input: ConsignmentTrackingReplaceInput!): Boolean!
+    @guard(with: ["api"])
+    @permission(requires: "orders.update")
+    @field(resolver: "App\\GraphQL\\Resolvers\\TrackingWorkspaceResolver@replaceConsignment")
+  manageWorkspaceTracking(id: ID!, revision: String!, input: TrackingWorkspaceUpdate, delete: Boolean = false): Boolean!
+    @guard(with: ["api"])
+    @permission(requires: "orders.update")
+    @field(resolver: "App\\GraphQL\\Resolvers\\OrderResolver@manageTracking")
+}

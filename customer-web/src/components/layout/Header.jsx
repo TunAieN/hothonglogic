@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Bell, BookOpen, ChevronDown, CircleHelp, ClipboardList, LogOut, Menu, PackageCheck, PackagePlus, Search, ShoppingCart, Truck, UserRound, UserRoundPlus, WalletCards, Warehouse, X } from "lucide-react";
 import { useCustomerSession } from "../auth/customerSessionContext.js";
+import { getAuthLocation } from "../auth/authModalLocation.js";
 import { portalRoutes } from "../../config/customerPortal.js";
 import styles from "./Header.module.css";
 
@@ -112,7 +113,7 @@ export default function Header() {
   const mobileTrigger = useRef(null);
   const closeTimer = useRef(null);
   const openedByHover = useRef(null);
-  const pathname = window.location.pathname.replace(/\/+$/, "") || "/";
+  const { pathname } = getAuthLocation();
   const faqActive = hash === "#faq" && (pathname === "/" || pathname === "/huong-dan");
   const isActive = (href) => href === "/#faq" ? faqActive : !faqActive && (href === pathname || (href !== "/" && pathname.startsWith(`${href}/`)));
   const cancelClose = () => window.clearTimeout(closeTimer.current);

@@ -1,0 +1,153 @@
+type MessagingCustomer {
+    id: ID!
+    code: String!
+    name: String!
+}
+type MessagingType {
+    key: String!
+    label: String!
+}
+type MessagingTemplate {
+    id: ID!
+    type: String!
+    title: String!
+    body: String!
+}
+type MessagingCatalog {
+    types: [MessagingType!]!
+    templates: [MessagingTemplate!]!
+}
+type MessagingContext {
+    kind: String!
+    id: ID!
+    code: String!
+    customers: [MessagingCustomer!]!
+}
+type MessagingPreview {
+    token: String!
+    recipients: [MessagingCustomer!]!
+    type: String!
+    title: String!
+    body: String!
+    priority: String!
+    action_url: String
+    context: MessagingContext
+}
+type MessagingResult {
+    customer_id: ID!
+    id: ID
+    status: String!
+    error: String
+}
+type MessagingStats {
+    total: Int!
+    sent: Int!
+    read: Int!
+    unread: Int!
+    failed: Int!
+}
+type MessagingRow {
+    id: ID!
+    title: String!
+    body: String!
+    type: String!
+    status: String!
+    customer: MessagingCustomer
+    sender: String!
+    source: String!
+    priority: String!
+    sent_at: String
+    read_at: String
+    action_url: String
+    context_kind: String
+    context_id: ID
+}
+type MessagingHistory {
+    total: Int!
+    stats: MessagingStats!
+    rows: [MessagingRow!]!
+}
+input MessagingInput {
+    customer_ids: [Int!]!
+    type: String!
+    title: String!
+    body: String!
+    priority: String!
+    context_kind: String
+    context_id: Int
+}
+input MessagingFilters {
+    page: Int
+    search: String
+    type: String
+    source: String
+    priority: String
+    read: String
+    sender_id: Int
+    customer_id: Int
+    from: String
+    to: String
+}
+input MessagingAudience {
+    all: Boolean
+    vip_tier_id: Int
+    status: String
+}
+input MessagingTemplateInput {
+    id: Int
+    type: String!
+    title: String!
+    body: String!
+}
+extend type Query {
+    customerMessagingAudience(
+        filters: MessagingAudience!
+    ): [MessagingCustomer!]!
+        @guard(with: ["api"])
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\CustomerMessagingResolver@audience"
+        )
+    customerMessagingCatalog: MessagingCatalog!
+        @guard(with: ["api"])
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\CustomerMessagingResolver@catalog"
+        )
+    customerMessagingCustomers(term: String!): [MessagingCustomer!]!
+        @guard(with: ["api"])
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\CustomerMessagingResolver@customers"
+        )
+    customerMessagingContext(kind: String!, id: ID!): MessagingContext!
+        @guard(with: ["api"])
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\CustomerMessagingResolver@context"
+        )
+    customerMessagingHistory(filters: MessagingFilters): MessagingHistory!
+        @guard(with: ["api"])
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\CustomerMessagingResolver@history"
+        )
+}
+extend type Mutation {
+    previewCustomerMessage(input: MessagingInput!): MessagingPreview!
+        @guard(with: ["api"])
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\CustomerMessagingResolver@preview"
+        )
+    sendCustomerMessage(
+        token: String!
+        key: String!
+        offset: Int = 0
+    ): [MessagingResult!]!
+        @guard(with: ["api"])
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\CustomerMessagingResolver@send"
+        )
+    saveCustomerMessageTemplate(
+        input: MessagingTemplateInput!
+    ): MessagingTemplate!
+        @guard(with: ["api"])
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\CustomerMessagingResolver@saveTemplate"
+        )
+}

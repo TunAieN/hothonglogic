@@ -54,6 +54,7 @@ class PurchaseOwnershipService
     /** Caller already holds Customer -> Order locks inside the confirmation transaction. */
     public function receiveForConfirmation(Order $order, User $actor, string $nextStatus): void
     {
+        abort_if($order->service_order_kind === 'consignment', 422, 'Đơn ký gửi không có nghiệp vụ tiếp nhận mua hàng.');
         if (DB::transactionLevel() === 0) throw new \LogicException('Confirmation requires an order transaction.');
         app(PermissionService::class)->authorize($actor, 'orders.update');
         abort_unless($this->eligible($actor), 403, 'Chỉ nhân viên Mua hàng đủ quyền hoặc Super Admin được xác nhận và tiếp nhận đơn.');
@@ -135,6 +136,7 @@ class PurchaseOwnershipService
     /** Invoked inside the existing order lock; never infer ownership from shop creators. */
     public function assertCanPurchase(Order $order, User $actor): void
     {
+        abort_if($order->service_order_kind === 'consignment', 422, 'Không thực hiện mua hàng cho đơn ký gửi.');
         if (! Schema::hasTable('order_purchase_assignments')) {
             return;
         } // Compatibility during additive rollout and isolated legacy-schema tests.

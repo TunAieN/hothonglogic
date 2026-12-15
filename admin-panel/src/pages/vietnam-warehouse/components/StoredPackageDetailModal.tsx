@@ -1,5 +1,7 @@
+import { ContextMessageButton } from '../../customer-notifications/context';
 import type { ReactNode } from "react";
 import { Button, Modal, Table, Tag, Timeline, Tooltip, Typography } from "antd";
+import { Link } from "react-router";
 import {
   BarcodeOutlined, CalendarOutlined, CheckSquareOutlined, ClockCircleOutlined, CloseOutlined, DashboardOutlined,
   FileTextOutlined, HomeOutlined, InboxOutlined, InfoCircleOutlined, OrderedListOutlined, SafetyCertificateOutlined,
@@ -53,9 +55,11 @@ export const StoredPackageDetailModal = ({ open, loading, item, onClose }: Props
   >
     {item ? <div className="vn-stored-package-content">
       <DetailSection title="Thông tin cơ bản" icon={<InfoCircleOutlined />}>
-        <DetailFacts facts={[
+        <ContextMessageButton kind="vn_packages" id={String(item.id)} /><DetailFacts facts={[
           { label: "Mã vận đơn", icon: <BarcodeOutlined />, value: <Text className="vn-stored-package-copy" copyable={{ text: item.trackingCode }}><DetailValue value={item.trackingCode} /></Text> },
-          { label: "Mã đơn hàng", icon: <FileTextOutlined />, value: <DetailValue value={item.orderCode} /> },
+          { label: "Mã đơn hàng", icon: <FileTextOutlined />, value: item.consignmentOrderId
+            ? <Link to={`/orders/show/${item.consignmentOrderId}`}>{item.orderCode}</Link>
+            : <DetailValue value={item.orderCode} /> },
           { label: "Mã lô hàng", icon: <InboxOutlined />, value: <DetailValue value={item.batchCode} /> },
           { label: "Khách hàng", icon: <UserOutlined />, value: <DetailValue value={item.customerName} /> },
           { label: "Kho nhận", icon: <HomeOutlined />, value: <DetailValue value={item.warehouseName} /> },

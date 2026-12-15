@@ -7,6 +7,21 @@ use Illuminate\Database\Eloquent\Model;
 
 class Invoice extends Model
 {
+    protected static function booted(): void
+    {
+        static::updating(function (self $invoice) {
+            if (! \App\Services\Finance\FinancialSchema::installed()) return;
+            if ($invoice->voucher()->whereNotNull('financial_version')->exists()) {
+                abort_if($invoice->isDirty(['payment_voucher_id', 'customer_id', 'order_id', 'total_amount', 'paid_amount', 'invoice_code', 'status']), 409,
+                    'Hóa đơn có lịch sử tài chính được giữ nguyên; dùng chứng từ điều chỉnh hoặc đảo liên kết.');
+            }
+        });
+        static::deleting(function (self $invoice) {
+            if (! \App\Services\Finance\FinancialSchema::installed()) return;
+            abort_if($invoice->voucher()->whereNotNull('financial_version')->exists(), 409, 'Không xóa hóa đơn có phân bổ tài chính.');
+        });
+    }
+
     public const STATUS_PENDING = InvoiceStatus::PENDING->value;
 
     public const STATUS_CONFIRMED = InvoiceStatus::CONFIRMED->value;

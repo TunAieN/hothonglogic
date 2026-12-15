@@ -1,6 +1,7 @@
 import React from "react";
-import { Avatar, Badge, Button, Input, Layout as AntdLayout, Space, Tooltip } from "antd";
-import { BellOutlined, MenuOutlined, SearchOutlined, SettingOutlined } from "@ant-design/icons";
+import { Avatar, Badge, Button, Layout as AntdLayout, Space, Tooltip } from "antd";
+import { BellOutlined, MenuOutlined, SettingOutlined } from "@ant-design/icons";
+import { LookupQuickSearch } from "../../pages/lookups/LookupQuickSearch";
 
 type CustomHeaderProps = {
   onMenuClick: () => void;
@@ -24,11 +25,7 @@ export const CustomHeader: React.FC<CustomHeaderProps> = ({ onMenuClick, isMobil
       </Tooltip>
 
       <div className="admin-shell__header-search">
-        <Input
-          placeholder="Tìm kiếm đơn hàng, khách hàng, mã vận đơn..."
-          prefix={<SearchOutlined style={{ color: "var(--text-secondary)" }} />}
-          className="admin-shell__search-input"
-        />
+        <LookupQuickSearch />
       </div>
 
       <div className="admin-shell__header-actions">

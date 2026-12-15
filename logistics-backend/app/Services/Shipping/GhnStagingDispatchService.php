@@ -414,6 +414,7 @@ final class GhnStagingDispatchService
                 $case->whereNull('handed_over_at')->update(['handed_over_at' => $occurred]);
                 if ($status === 'delivered') {
                     PaymentCollectionAuthorization::query()->where('shipping_task_id', $task->id)->update(['delivered_at' => $occurred]);
+                    app(\App\Services\Orders\ConsignmentDelivery::class)->synchronize($task->exportSlip?->items->pluck('vn_package_id')->all() ?? []);
                 } elseif ($status === 'delivery_fail') {
                     PaymentCollectionAuthorization::query()->where('shipping_task_id', $task->id)->update(['failed_at' => $occurred]);
                 }

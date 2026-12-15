@@ -39,6 +39,9 @@ final class ShippingDispatchDraft
     public function issue(array $input, int $actor): array
     {
         BusinessWriteGuard::assertEnabled(__METHOD__);
+        $authenticated = app(ShippingTaskService::class)->creationActor();
+        abort_unless((int) $authenticated->id === $actor, 403, 'Hồ sơ không thuộc tài khoản đang đăng nhập.');
+        $input['delivery_staff_id'] = $authenticated->id;
         abort_unless(GhnTaskStagingLabel::available(), 403, 'GHN Staging chưa được bật.');
         $ids = $this->ids($input['order_ids']);
 
@@ -149,6 +152,8 @@ final class ShippingDispatchDraft
 
     public function finish(string $id, int $actor, ShippingTaskService $tasks, ?string $plannedDate = null): ShippingTask
     {
+        $authenticated = $tasks->creationActor();
+        abort_unless((int) $authenticated->id === $actor, 403, 'Hồ sơ không thuộc tài khoản đang đăng nhập.');
         return $this->locked(function () use ($id, $actor, $tasks, $plannedDate) {
             $record = $this->owned($id, $actor);
             if ($task = $tasks->creationTask($id)) {

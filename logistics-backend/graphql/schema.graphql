@@ -1,4 +1,5 @@
 #import shipping.graphql
+#import customer-messaging.graphql
 #import auth.graphql
 #import customers.graphql
 #import orders.graphql
@@ -15,24 +16,28 @@
 #import reports.graphql
 #import audit.graphql
 #import sepayReconciliation.graphql
+#import dashboard.graphql
+#import operations-lookups.graphql
+#import tracking-workspace.graphql
 
-scalar DateTime @scalar(class: "Nuwave\\Lighthouse\\Schema\\Types\\Scalars\\DateTime")
+scalar DateTime
+    @scalar(class: "Nuwave\\Lighthouse\\Schema\\Types\\Scalars\\DateTime")
 scalar Date @scalar(class: "Nuwave\\Lighthouse\\Schema\\Types\\Scalars\\Date")
 
 type ProductLookupRequest {
-  id: ID!
-  customer_id: ID!
-  customer_code: String
-  customer_name: String
-  platform: String!
-  source_url: String!
-  status: String!
-  claimed_by: ID
-  staff_name: String
-  product_data_json: String
-  staff_note: String
-  created_at: DateTime!
-  updated_at: DateTime!
+    id: ID!
+    customer_id: ID!
+    customer_code: String
+    customer_name: String
+    platform: String!
+    source_url: String!
+    status: String!
+    claimed_by: ID
+    staff_name: String
+    product_data_json: String
+    staff_note: String
+    created_at: DateTime!
+    updated_at: DateTime!
 }
 
 # =========================
@@ -40,344 +45,517 @@ type ProductLookupRequest {
 # =========================
 
 type Query {
-  productLookupRequests(status: String): [ProductLookupRequest!]!
-    @guard(with: ["api"])
-    @permission(requires: "orders.read")
-    @field(resolver: "App\\GraphQL\\Resolvers\\ProductLookupRequestResolver@list")
-  # =========================
-  # Auth / Users / Roles
-  # =========================
+    dashboardSummary(
+        from: DateTime!
+        to: DateTime!
+        today: String! @rules(apply: ["date_format:Y-m-d"])
+    ): DashboardSummary!
+        @guard(with: ["api"])
+        @field(resolver: "App\\GraphQL\\Resolvers\\DashboardResolver@summary")
+    productLookupRequests(status: String): [ProductLookupRequest!]!
+        @guard(with: ["api"])
+        @permission(requires: "orders.read")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\ProductLookupRequestResolver@list"
+        )
+    # =========================
+    # Auth / Users / Roles
+    # =========================
 
-  user(
-    id: ID @eq @rules(apply: ["prohibits:email", "required_without:email"])
-    email: String @eq @rules(apply: ["prohibits:id", "required_without:id", "email"])
-  ): User
-    @guard(with: ["api"])
-    @permission(requires: "employees.read")
-    @find
-  users(
-    name: String @where(operator: "like")
-  ): [User!]!
-    @guard(with: ["api"])
-    @permission(requires: "employees.read")
-    @paginate(defaultCount: 10)
-  employees(filter: EmployeeFilterInput): [User!]!
-    @guard(with: ["api"])
-    @permission(requires: "employees.read")
-    @paginate(defaultCount: 10, builder: "App\\GraphQL\\Resolvers\\EmployeeResolver@list")
-  employee(id: ID!): User
-    @guard(with: ["api"])
-    @permission(requires: "employees.read")
-    @field(resolver: "App\\GraphQL\\Resolvers\\EmployeeResolver@show")
-  roles: [Role!]!
-    @guard(with: ["api"])
-    @permission(requires: "roles.read")
-    @field(resolver: "App\\GraphQL\\Resolvers\\RoleResolver@list")
-  employeeStatistics: EmployeeStatistics!
-    @guard(with: ["api"])
-    @permission(requires: "employees.read")
-    @field(resolver: "App\\GraphQL\\Resolvers\\EmployeeResolver@statistics")
-  employeeDetailStatistics(employee_id: ID!): [EmployeeStatisticItem!]!
-    @guard(with: ["api"])
-    @permission(requires: "employees.read")
-    @field(resolver: "App\\GraphQL\\Resolvers\\EmployeeDetailResolver@statistics")
-  employeeActivity(employee_id: ID!): [AuditLog!]!
-    @guard(with: ["api"])
-    @permission(requires: "employees.read")
-    @field(resolver: "App\\GraphQL\\Resolvers\\EmployeeDetailResolver@activity")
-  me: User
-    @guard(with: ["api"])
-    @field(resolver: "App\\GraphQL\\Resolvers\\AuthResolver@me")
+    user(
+        id: ID @eq @rules(apply: ["prohibits:email", "required_without:email"])
+        email: String
+            @eq
+            @rules(apply: ["prohibits:id", "required_without:id", "email"])
+    ): User @guard(with: ["api"]) @permission(requires: "employees.read") @find
+    users(name: String @where(operator: "like")): [User!]!
+        @guard(with: ["api"])
+        @permission(requires: "employees.read")
+        @paginate(defaultCount: 10)
+    employees(filter: EmployeeFilterInput): [User!]!
+        @guard(with: ["api"])
+        @permission(requires: "employees.read")
+        @paginate(
+            defaultCount: 10
+            builder: "App\\GraphQL\\Resolvers\\EmployeeResolver@list"
+        )
+    employee(id: ID!): User
+        @guard(with: ["api"])
+        @permission(requires: "employees.read")
+        @field(resolver: "App\\GraphQL\\Resolvers\\EmployeeResolver@show")
+    roles: [Role!]!
+        @guard(with: ["api"])
+        @permission(requires: "roles.read")
+        @field(resolver: "App\\GraphQL\\Resolvers\\RoleResolver@list")
+    employeeStatistics: EmployeeStatistics!
+        @guard(with: ["api"])
+        @permission(requires: "employees.read")
+        @field(resolver: "App\\GraphQL\\Resolvers\\EmployeeResolver@statistics")
+    employeeDetailStatistics(employee_id: ID!): [EmployeeStatisticItem!]!
+        @guard(with: ["api"])
+        @permission(requires: "employees.read")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\EmployeeDetailResolver@statistics"
+        )
+    employeeActivity(employee_id: ID!): [AuditLog!]!
+        @guard(with: ["api"])
+        @permission(requires: "employees.read")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\EmployeeDetailResolver@activity"
+        )
+    me: User
+        @guard(with: ["api"])
+        @field(resolver: "App\\GraphQL\\Resolvers\\AuthResolver@me")
 
-  # =========================
-  # Customers
-  # =========================
+    # =========================
+    # Customers
+    # =========================
 
-  customers(filter: CustomerFilterInput): [Customer!]!
-    @guard(with: ["api"])
-    @permission(requires: "customers.read")
-    @paginate(defaultCount: 10, builder: "App\\GraphQL\\Resolvers\\CustomerResolver@list")
-  customer(id: ID!): Customer
-    @guard(with: ["api"])
-    @permission(requires: "customers.read")
-    @field(resolver: "App\\GraphQL\\Resolvers\\CustomerResolver@show")
-  vipTiers: [VipTier!]!
-    @guard(with: ["api"])
-    @permission(requires: "customers.read")
-    @field(resolver: "App\\GraphQL\\Resolvers\\VipPolicyResolver@tiers")
-  riskDepositPolicies: [RiskDepositPolicy!]!
-    @guard(with: ["api"])
-    @permission(requires: "orders.read")
-    @field(resolver: "App\\GraphQL\\Resolvers\\VipPolicyResolver@risks")
-  orderDepositPolicyPreview(order_id: ID!, risk_level: String): OrderDepositPolicyPreview!
-    @guard(with: ["api"])
-    @permission(requires: "orders.read")
-    @field(resolver: "App\\GraphQL\\Resolvers\\OrderResolver@depositPolicyPreview")
-  vipPolicyHistory: [AuditLog!]!
-    @guard(with: ["api"])
-    @permission(requires: "audit_logs.read")
-    @field(resolver: "App\\GraphQL\\Resolvers\\VipPolicyResolver@history")
-  customerAddresses(customer_id: ID!): [CustomerAddress!]!
-    @guard(with: ["api"])
-    @permission(requires: "payment_vouchers.read")
-    @field(resolver: "App\\GraphQL\\Resolvers\\CustomerAddressResolver@list")
+    customers(filter: CustomerFilterInput): [Customer!]!
+        @guard(with: ["api"])
+        @permission(requires: "customers.read")
+        @paginate(
+            defaultCount: 10
+            builder: "App\\GraphQL\\Resolvers\\CustomerResolver@list"
+        )
+    customer(id: ID!): Customer
+        @guard(with: ["api"])
+        @permission(requires: "customers.read")
+        @field(resolver: "App\\GraphQL\\Resolvers\\CustomerResolver@show")
+    vipTiers: [VipTier!]!
+        @guard(with: ["api"])
+        @permission(requires: "customers.read")
+        @field(resolver: "App\\GraphQL\\Resolvers\\VipPolicyResolver@tiers")
+    riskDepositPolicies: [RiskDepositPolicy!]!
+        @guard(with: ["api"])
+        @permission(requires: "orders.read")
+        @field(resolver: "App\\GraphQL\\Resolvers\\VipPolicyResolver@risks")
+    orderDepositPolicyPreview(
+        order_id: ID!
+        risk_level: String
+    ): OrderDepositPolicyPreview!
+        @guard(with: ["api"])
+        @permission(requires: "orders.read")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\OrderResolver@depositPolicyPreview"
+        )
+    vipPolicyHistory: [AuditLog!]!
+        @guard(with: ["api"])
+        @permission(requires: "audit_logs.read")
+        @field(resolver: "App\\GraphQL\\Resolvers\\VipPolicyResolver@history")
+    customerAddresses(customer_id: ID!): [CustomerAddress!]!
+        @guard(with: ["api"])
+        @permission(requires: "payment_vouchers.read")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\CustomerAddressResolver@list"
+        )
 
-  # =========================
-  # Orders
-  # =========================
+    # =========================
+    # Orders
+    # =========================
 
-  orders(filter: OrderFilterInput): [Order!]!
-    @guard(with: ["api"])
-    @permission(requires: "orders.read")
-    @paginate(defaultCount: 10, builder: "App\\GraphQL\\Resolvers\\OrderResolver@list")
-  order(id: ID! @eq): Order
-    @guard(with: ["api"])
-    @permission(requires: "orders.read")
-    @find
-  taobaoPurchaseProgress(order_id: ID!): TaobaoPurchaseProgress!
-    @guard(with: ["api"])
-    @permission(requires: "orders.read")
-    @field(resolver: "App\\GraphQL\\Resolvers\\TaobaoPurchaseOrderResolver@progress")
+    orders(filter: OrderFilterInput): [Order!]!
+        @guard(with: ["api"])
+        @permission(requires: "orders.read")
+        @paginate(
+            defaultCount: 10
+            builder: "App\\GraphQL\\Resolvers\\OrderResolver@list"
+        )
+    orderStatusCounts(filter: OrderFilterInput): OrderStatusCounts!
+        @guard(with: ["api"])
+        @permission(requires: "orders.read")
+        @field(resolver: "App\\GraphQL\\Resolvers\\OrderResolver@statusCounts")
+    order(id: ID! @eq): Order
+        @guard(with: ["api"])
+        @permission(requires: "orders.read")
+        @find
+    taobaoPurchaseProgress(order_id: ID!): TaobaoPurchaseProgress!
+        @guard(with: ["api"])
+        @permission(requires: "orders.read")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\TaobaoPurchaseOrderResolver@progress"
+        )
 
-  # =========================
-  # China Warehouse
-  # =========================
+    # =========================
+    # China Warehouse
+    # =========================
 
-  cnPackages: [CnPackage!]!
-    @guard(with: ["api"])
-    @permission(requires: "cn_packages.read")
-    @paginate(defaultCount: 50, builder: "App\\GraphQL\\Resolvers\\CnPackageResolver@list")
-  cnPackage(id: ID!): CnPackage
-    @guard(with: ["api"])
-    @permission(requires: "cn_packages.read")
-    @field(resolver: "App\\GraphQL\\Resolvers\\CnPackageResolver@show")
-  cnReceivingOptions: CnReceivingOptions!
-    @guard(with: ["api"])
-    @permission(requires: "cn_packages.read")
-    @field(resolver: "App\\GraphQL\\Resolvers\\CnPackageResolver@receivingOptions")
-  cnPackageTrackingValidation(tracking_number: String!, ignore_package_id: ID): CnPackageTrackingValidation!
-    @guard(with: ["api"])
-    @permission(requires: "cn_packages.read")
-    @field(resolver: "App\\GraphQL\\Resolvers\\CnPackageResolver@trackingInputValidation")
-  cnPackageReconciliationOrders(search: String!): [CnPackageReconciliationOrder!]!
-    @guard(with: ["api"])
-    @permission(requires: "cn_packages.update")
-    @field(resolver: "App\\GraphQL\\Resolvers\\CnPackageResolver@reconciliationOrders")
-  cnTrackingPurchaseVerification(package_id: ID!): CnTrackingPurchaseVerification!
-    @guard(with: ["api"])
-    @permission(requires: "cn_packages.read")
-    @field(resolver: "App\\GraphQL\\Resolvers\\CnTrackingPurchaseLinkResolver@show")
-  cnPackageInspectionReview(package_id: ID!, items: [OrderPackageItemInput!]): CnPackageInspectionReview!
-    @guard(with: ["api"])
-    @permission(requires: "cn_packages.read")
-    @field(resolver: "App\\GraphQL\\Resolvers\\CnTrackingPurchaseLinkResolver@inspectionReview")
-  cnExpectedInboundTrackings(
-    filter: CnExpectedInboundFilterInput
-    first: Int = 10
-    page: Int = 1
-  ): CnExpectedInboundConnection!
-    @guard(with: ["api"])
-    @permission(requires: "cn_packages.read")
-    @field(resolver: "App\\GraphQL\\Resolvers\\CnExpectedInboundResolver@list")
+    cnPackages: [CnPackage!]!
+        @guard(with: ["api"])
+        @permission(requires: "cn_packages.read")
+        @paginate(
+            defaultCount: 50
+            builder: "App\\GraphQL\\Resolvers\\CnPackageResolver@list"
+        )
+    cnPackage(id: ID!): CnPackage
+        @guard(with: ["api"])
+        @permission(requires: "cn_packages.read")
+        @field(resolver: "App\\GraphQL\\Resolvers\\CnPackageResolver@show")
+    cnReceivingOptions: CnReceivingOptions!
+        @guard(with: ["api"])
+        @permission(requires: "cn_packages.read")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\CnPackageResolver@receivingOptions"
+        )
+    cnPackageTrackingValidation(
+        tracking_number: String!
+        ignore_package_id: ID
+    ): CnPackageTrackingValidation!
+        @guard(with: ["api"])
+        @permission(requires: "cn_packages.read")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\CnPackageResolver@trackingInputValidation"
+        )
+    cnPackageReconciliationOrders(
+        search: String!
+    ): [CnPackageReconciliationOrder!]!
+        @guard(with: ["api"])
+        @permission(requires: "cn_packages.update")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\CnPackageResolver@reconciliationOrders"
+        )
+    cnTrackingPurchaseVerification(
+        package_id: ID!
+    ): CnTrackingPurchaseVerification!
+        @guard(with: ["api"])
+        @permission(requires: "cn_packages.read")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\CnTrackingPurchaseLinkResolver@show"
+        )
+    cnPackageInspectionReview(
+        package_id: ID!
+        items: [OrderPackageItemInput!]
+    ): CnPackageInspectionReview!
+        @guard(with: ["api"])
+        @permission(requires: "cn_packages.read")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\CnTrackingPurchaseLinkResolver@inspectionReview"
+        )
+    cnExpectedInboundTrackings(
+        filter: CnExpectedInboundFilterInput
+        first: Int = 10
+        page: Int = 1
+    ): CnExpectedInboundConnection!
+        @guard(with: ["api"])
+        @permission(requires: "cn_packages.read")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\CnExpectedInboundResolver@list"
+        )
 
-  # =========================
-  # China Batches
-  # =========================
+    # =========================
+    # China Batches
+    # =========================
 
-  cnBatches: [CnBatch!]!
-    @guard(with: ["api"])
-    @permission(requires: "cn_batches.read")
-    @paginate(defaultCount: 20, builder: "App\\GraphQL\\Resolvers\\CnBatchResolver@list")
-  cnBatchesForPackages(warehouse_id: ID!, status: String = "pending", search: String, oldest_first: Boolean = false): [CnBatch!]!
-    @guard(with: ["api"])
-    @permission(requires: "cn_batches.read")
-    @paginate(defaultCount: 5, maxCount: 20, builder: "App\\GraphQL\\Resolvers\\CnBatchResolver@listForPackages")
-  cnBatchReceivingOptions(warehouse_id: ID!): CnBatchReceivingOptions!
-    @guard(with: ["api"])
-    @permission(requires: "cn_batches.create")
-    @field(resolver: "App\\GraphQL\\Resolvers\\CnBatchResolver@receivingOptions")
-  cnBatch(id: ID!): CnBatch
-    @guard(with: ["api"])
-    @permission(requires: "cn_batches.read")
-    @field(resolver: "App\\GraphQL\\Resolvers\\CnBatchResolver@show")
-  cnBatchDispatchReview(id: ID!): CnBatchDispatchReview
-    @guard(with: ["api"])
-    @permission(requires: "cn_batches.read")
-    @field(resolver: "App\\GraphQL\\Resolvers\\CnBatchResolver@dispatchReview")
-  cnBatchByCode(batch_code: String!): CnBatch
-    @guard(with: ["api"])
-    @permission(requires: "vn_warehouse.read")
-    @field(resolver: "App\\GraphQL\\Resolvers\\VietnamWarehouseResolver@cnBatchByCode")
+    cnBatches: [CnBatch!]!
+        @guard(with: ["api"])
+        @permission(requires: "cn_batches.read")
+        @paginate(
+            defaultCount: 20
+            builder: "App\\GraphQL\\Resolvers\\CnBatchResolver@list"
+        )
+    cnBatchesForPackages(
+        warehouse_id: ID!
+        status: String = "pending"
+        search: String
+        oldest_first: Boolean = false
+    ): [CnBatch!]!
+        @guard(with: ["api"])
+        @permission(requires: "cn_batches.read")
+        @paginate(
+            defaultCount: 5
+            maxCount: 20
+            builder: "App\\GraphQL\\Resolvers\\CnBatchResolver@listForPackages"
+        )
+    cnBatchReceivingOptions(warehouse_id: ID!): CnBatchReceivingOptions!
+        @guard(with: ["api"])
+        @permission(requires: "cn_batches.create")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\CnBatchResolver@receivingOptions"
+        )
+    cnBatch(id: ID!): CnBatch
+        @guard(with: ["api"])
+        @permission(requires: "cn_batches.read")
+        @field(resolver: "App\\GraphQL\\Resolvers\\CnBatchResolver@show")
+    cnBatchDispatchReview(id: ID!): CnBatchDispatchReview
+        @guard(with: ["api"])
+        @permission(requires: "cn_batches.read")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\CnBatchResolver@dispatchReview"
+        )
+    cnBatchByCode(batch_code: String!): CnBatch
+        @guard(with: ["api"])
+        @permission(requires: "vn_warehouse.read")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\VietnamWarehouseResolver@cnBatchByCode"
+        )
 
-  # =========================
-  # Vietnam Warehouse
-  # =========================
+    # =========================
+    # Vietnam Warehouse
+    # =========================
 
-  vietnamWarehouseReceipt(batch_code: String!): VietnamWarehouseReceiptPayload!
-    @guard(with: ["api"])
-    @permission(requires: "vn_warehouse.read")
-    @field(resolver: "App\\GraphQL\\Resolvers\\VietnamWarehouseResolver@vietnamWarehouseReceipt")
-  vietnamWarehousePackages(filter: VietnamWarehousePackageFilterInput): [VnPackage!]!
-    @guard(with: ["api"])
-    @permission(requires: "vn_warehouse.read")
-    @paginate(defaultCount: 20, builder: "App\\GraphQL\\Resolvers\\VietnamWarehouseResolver@packages")
-  vietnamWarehousePackage(id: ID!): VnPackage!
-    @guard(with: ["api"])
-    @permission(requires: "vn_warehouse.read")
-    @field(resolver: "App\\GraphQL\\Resolvers\\VietnamWarehouseResolver@package")
+    vietnamWarehouseBatches: [CnBatch!]!
+        @guard(with: ["api"])
+        @permission(requires: "vn_warehouse.read")
+        @paginate(
+            defaultCount: 20
+            maxCount: 200
+            builder: "App\\GraphQL\\Resolvers\\VietnamWarehouseResolver@batches"
+        )
+    vietnamWarehouseReceipt(
+        batch_code: String!
+    ): VietnamWarehouseReceiptPayload!
+        @guard(with: ["api"])
+        @permission(requires: "vn_warehouse.read")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\VietnamWarehouseResolver@vietnamWarehouseReceipt"
+        )
+    vietnamWarehousePackages(
+        filter: VietnamWarehousePackageFilterInput
+    ): [VnPackage!]!
+        @guard(with: ["api"])
+        @permission(requires: "vn_warehouse.read")
+        @paginate(
+            defaultCount: 20
+            builder: "App\\GraphQL\\Resolvers\\VietnamWarehouseResolver@packages"
+        )
+    vietnamWarehousePackage(id: ID!): VnPackage!
+        @guard(with: ["api"])
+        @permission(requires: "vn_warehouse.read")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\VietnamWarehouseResolver@package"
+        )
 
-  # =========================
-  # Payment Vouchers
-  # =========================
+    # =========================
+    # Payment Vouchers
+    # =========================
 
-  eligiblePaymentPackages(filter: EligiblePaymentPackageFilterInput): [VnPackage!]!
-    @guard(with: ["api"])
-    @permission(requires: "payment_vouchers.read")
-    @paginate(defaultCount: 20, builder: "App\\GraphQL\\Resolvers\\PaymentVoucherResolver@eligiblePackages")
-  previewPaymentVoucher(input: PreviewPaymentVoucherInput!): PaymentVoucherPreview!
-    @guard(with: ["api"])
-    @permission(requires: "payment_vouchers.read")
-    @field(resolver: "App\\GraphQL\\Resolvers\\PaymentVoucherResolver@preview")
-  defaultPaymentAccount: PaymentAccount
-    @guard(with: ["api"])
-    @permission(requires: "payment_vouchers.read")
-    @field(resolver: "App\\GraphQL\\Resolvers\\PaymentVoucherResolver@defaultPaymentAccount")
-  paymentVouchers(filter: PaymentVoucherFilterInput): [PaymentVoucher!]!
-    @guard(with: ["api"])
-    @permission(requires: "payment_vouchers.read")
-    @paginate(defaultCount: 20, builder: "App\\GraphQL\\Resolvers\\PaymentVoucherResolver@list")
-  paymentVoucher(id: ID!): PaymentVoucher
-    @guard(with: ["api"])
-    @permission(requires: "payment_vouchers.read")
-    @field(resolver: "App\\GraphQL\\Resolvers\\PaymentVoucherResolver@show")
-  paymentVoucherTransactions(payment_voucher_id: ID!): [PaymentTransaction!]!
-    @guard(with: ["api"])
-    @permission(requires: "payments.read")
-    @field(resolver: "App\\GraphQL\\Resolvers\\PaymentVoucherResolver@transactions")
-  paymentVoucherInvoice(payment_voucher_id: ID!): Invoice
-    @guard(with: ["api"])
-    @permission(requires: "invoices.read")
-    @field(resolver: "App\\GraphQL\\Resolvers\\PaymentVoucherResolver@invoice")
-  paymentVoucherAuditLogs(payment_voucher_id: ID!): [AuditLog!]!
-    @guard(with: ["api"])
-    @permission(requires: "payment_vouchers.read")
-    @field(resolver: "App\\GraphQL\\Resolvers\\PaymentVoucherResolver@auditLogs")
+    eligiblePaymentPackages(
+        filter: EligiblePaymentPackageFilterInput
+    ): [VnPackage!]!
+        @guard(with: ["api"])
+        @permission(requires: "payment_vouchers.read")
+        @paginate(
+            defaultCount: 20
+            builder: "App\\GraphQL\\Resolvers\\PaymentVoucherResolver@eligiblePackages"
+        )
+    previewPaymentVoucher(
+        input: PreviewPaymentVoucherInput!
+    ): PaymentVoucherPreview!
+        @guard(with: ["api"])
+        @permission(requires: "payment_vouchers.read")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\PaymentVoucherResolver@preview"
+        )
+    defaultPaymentAccount: PaymentAccount
+        @guard(with: ["api"])
+        @permission(requires: "payment_vouchers.read")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\PaymentVoucherResolver@defaultPaymentAccount"
+        )
+    paymentVouchers(filter: PaymentVoucherFilterInput): [PaymentVoucher!]!
+        @guard(with: ["api"])
+        @permission(requires: "payment_vouchers.read")
+        @paginate(
+            defaultCount: 20
+            builder: "App\\GraphQL\\Resolvers\\PaymentVoucherResolver@list"
+        )
+    paymentVoucher(id: ID!): PaymentVoucher
+        @guard(with: ["api"])
+        @permission(requires: "payment_vouchers.read")
+        @field(resolver: "App\\GraphQL\\Resolvers\\PaymentVoucherResolver@show")
+    paymentVoucherTransactions(payment_voucher_id: ID!): [PaymentTransaction!]!
+        @guard(with: ["api"])
+        @permission(requires: "payments.read")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\PaymentVoucherResolver@transactions"
+        )
+    paymentVoucherInvoice(payment_voucher_id: ID!): Invoice
+        @guard(with: ["api"])
+        @permission(requires: "invoices.read")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\PaymentVoucherResolver@invoice"
+        )
+    paymentVoucherAuditLogs(payment_voucher_id: ID!): [AuditLog!]!
+        @guard(with: ["api"])
+        @permission(requires: "payment_vouchers.read")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\PaymentVoucherResolver@auditLogs"
+        )
 
-  shippingRates(filter: ShippingRateFilterInput): [ShippingRate!]!
-    @guard(with: ["api"])
-    @permission(requires: "shipping_rates.read")
-    @paginate(defaultCount: 20, builder: "App\\GraphQL\\Resolvers\\ShippingRateResolver@list")
-  shippingRate(id: ID!): ShippingRate
-    @guard(with: ["api"])
-    @permission(requires: "shipping_rates.read")
-    @field(resolver: "App\\GraphQL\\Resolvers\\ShippingRateResolver@show")
-  activeShippingRate(input: ActiveShippingRateInput): ShippingRate
-    @guard(with: ["api"])
-    @permission(requires: "shipping_rates.read")
-    @field(resolver: "App\\GraphQL\\Resolvers\\ShippingRateResolver@active")
-  calculateShippingFee(input: CalculateShippingFeeInput!): ShippingFeeCalculation!
-    @guard(with: ["api"])
-    @permission(requires: "shipping_rates.read")
-    @field(resolver: "App\\GraphQL\\Resolvers\\ShippingRateResolver@calculate")
-  exchangeRates(filter: ExchangeRateFilterInput): [ExchangeRate!]!
-    @guard(with: ["api"])
-    @permission(requires: "exchange_rates.read")
-    @paginate(defaultCount: 20, builder: "App\\GraphQL\\Resolvers\\ExchangeRateResolver@list")
-  activeExchangeRate: ExchangeRate
-    @guard(with: ["api"])
-    @permission(requires: "exchange_rates.read")
-    @field(resolver: "App\\GraphQL\\Resolvers\\ExchangeRateResolver@active")
-  #========================
-  # InVoice
-  #========================
-  invoice(id: ID!): Invoice
-    @guard(with: ["api"])
-    @permission(requires: "invoices.read")
-    @field(resolver: "App\\GraphQL\\Resolvers\\InvoiceResolver@show")
-  invoices(filter: InvoiceFilterInput): [Invoice!]!
-    @guard(with: ["api"])
-    @permission(requires: "invoices.read")
-    @paginate(defaultCount: 20, builder: "App\\GraphQL\\Resolvers\\InvoiceResolver@list")
-  invoiceStatistics: InvoiceStatistics!
-    @guard(with: ["api"])
-    @permission(requires: "invoices.read")
-    @field(resolver: "App\\GraphQL\\Resolvers\\InvoiceResolver@statistics")
-  revenueReport(input: RevenueReportInput!): RevenueReport!
-    @guard(with: ["api"])
-    @permission(requires: "revenue_report.read")
-    @field(resolver: "App\\GraphQL\\Resolvers\\RevenueReportResolver@report")
-  revenueFinancialReport(input: RevenueReportInput!): FinancialReport!
-    @guard(with: ["api"])
-    @permission(requires: "revenue_report.read")
-    @field(resolver: "App\\GraphQL\\Resolvers\\RevenueReportResolver@financial")
-  revenueFinancialTrace(input: RevenueReportInput!, voucherId: ID!): FinancialTrace!
-    @guard(with: ["api"])
-    @permission(requires: "revenue_report.read")
-    @field(resolver: "App\\GraphQL\\Resolvers\\RevenueReportResolver@trace")
-  revenueFinancialOptions: [FinancialFilterOption!]!
-    @guard(with: ["api"])
-    @permission(requires: "revenue_report.read")
-    @field(resolver: "App\\GraphQL\\Resolvers\\RevenueReportResolver@options")
-  revenueReportDrilldown(input: RevenueReportInput!, periodKey: String!): [RevenueDrilldownItem!]!
-    @guard(with: ["api"])
-    @permission(requires: "revenue_report.read")
-    @field(resolver: "App\\GraphQL\\Resolvers\\RevenueReportResolver@drilldown")
-  vnWarehouses: [VnWarehouse!]!
-    @guard(with: ["api"])
-    @permission(requires: "revenue_report.read")
-    @field(resolver: "App\\GraphQL\\Resolvers\\RevenueReportResolver@warehouses")
-  vietnamReceiptWarehouseOptions: [VnWarehouse!]!
-    @guard(with: ["api"])
-    @permission(requires: "vn_warehouse.resolve_discrepancy")
-    @field(resolver: "App\\GraphQL\\Resolvers\\VietnamWarehouseResolver@receiptWarehouseOptions")
+    shippingRates(filter: ShippingRateFilterInput): [ShippingRate!]!
+        @guard(with: ["api"])
+        @permission(requires: "shipping_rates.read")
+        @paginate(
+            defaultCount: 20
+            builder: "App\\GraphQL\\Resolvers\\ShippingRateResolver@list"
+        )
+    shippingRate(id: ID!): ShippingRate
+        @guard(with: ["api"])
+        @permission(requires: "shipping_rates.read")
+        @field(resolver: "App\\GraphQL\\Resolvers\\ShippingRateResolver@show")
+    activeShippingRate(input: ActiveShippingRateInput): ShippingRate
+        @guard(with: ["api"])
+        @permission(requires: "shipping_rates.read")
+        @field(resolver: "App\\GraphQL\\Resolvers\\ShippingRateResolver@active")
+    calculateShippingFee(
+        input: CalculateShippingFeeInput!
+    ): ShippingFeeCalculation!
+        @guard(with: ["api"])
+        @permission(requires: "shipping_rates.read")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\ShippingRateResolver@calculate"
+        )
+    exchangeRates(filter: ExchangeRateFilterInput): [ExchangeRate!]!
+        @guard(with: ["api"])
+        @permission(requires: "exchange_rates.read")
+        @paginate(
+            defaultCount: 20
+            builder: "App\\GraphQL\\Resolvers\\ExchangeRateResolver@list"
+        )
+    activeExchangeRate: ExchangeRate
+        @guard(with: ["api"])
+        @permission(requires: "exchange_rates.read")
+        @field(resolver: "App\\GraphQL\\Resolvers\\ExchangeRateResolver@active")
+    #========================
+    # InVoice
+    #========================
+    invoice(id: ID!): Invoice
+        @guard(with: ["api"])
+        @permission(requires: "invoices.read")
+        @field(resolver: "App\\GraphQL\\Resolvers\\InvoiceResolver@show")
+    invoices(filter: InvoiceFilterInput): [Invoice!]!
+        @guard(with: ["api"])
+        @permission(requires: "invoices.read")
+        @paginate(
+            defaultCount: 20
+            builder: "App\\GraphQL\\Resolvers\\InvoiceResolver@list"
+        )
+    invoiceStatistics: InvoiceStatistics!
+        @guard(with: ["api"])
+        @permission(requires: "invoices.read")
+        @field(resolver: "App\\GraphQL\\Resolvers\\InvoiceResolver@statistics")
+    revenueReport(input: RevenueReportInput!): RevenueReport!
+        @guard(with: ["api"])
+        @permission(requires: "revenue_report.read")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\RevenueReportResolver@report"
+        )
+    revenueFinancialReport(input: RevenueReportInput!): FinancialReport!
+        @guard(with: ["api"])
+        @permission(requires: "revenue_report.read")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\RevenueReportResolver@financial"
+        )
+    revenueFinancialTrace(
+        input: RevenueReportInput!
+        voucherId: ID!
+    ): FinancialTrace!
+        @guard(with: ["api"])
+        @permission(requires: "revenue_report.read")
+        @field(resolver: "App\\GraphQL\\Resolvers\\RevenueReportResolver@trace")
+    revenueFinancialOptions: [FinancialFilterOption!]!
+        @guard(with: ["api"])
+        @permission(requires: "revenue_report.read")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\RevenueReportResolver@options"
+        )
+    revenueReportDrilldown(
+        input: RevenueReportInput!
+        periodKey: String!
+    ): [RevenueDrilldownItem!]!
+        @guard(with: ["api"])
+        @permission(requires: "revenue_report.read")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\RevenueReportResolver@drilldown"
+        )
+    vnWarehouses: [VnWarehouse!]!
+        @guard(with: ["api"])
+        @permission(requires: "revenue_report.read")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\RevenueReportResolver@warehouses"
+        )
+    vietnamReceiptWarehouseOptions: [VnWarehouse!]!
+        @guard(with: ["api"])
+        @permission(requires: "vn_warehouse.resolve_discrepancy")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\VietnamWarehouseResolver@receiptWarehouseOptions"
+        )
 
-  # =========================
-  # Shipping / Exports
-  # =========================
-  shippingQueueOrders(page: Int = 1, first: Int = 10, filter: ShippingQueueFilterInput): ShippingQueuePage!
-    @guard(with: ["api"])
-    @permission(requires: "shipping_queue.read")
-    @field(resolver: "App\\GraphQL\\Resolvers\\ShippingTaskResolver@queue")
-  shippingQueueOrderOptions(order_ids: [ID!]!): [ShippingQueueOrder!]!
-    @guard(with: ["api"])
-    @permission(requires: "shipping_queue.read")
-    @field(resolver: "App\\GraphQL\\Resolvers\\ShippingTaskResolver@queueOptions")
-  shippingTaskOptions: ShippingTaskOptions!
-    @guard(with: ["api"])
-    @permission(requires: "shipping_tasks.read")
-    @field(resolver: "App\\GraphQL\\Resolvers\\ShippingTaskResolver@options")
-  shippingTaskGhnPreview(input: ShippingTaskGhnPreviewInput!): ShippingTaskGhnPreview!
-    @guard(with: ["api"])
-    @permission(requires: "shipping_tasks.create")
-    @field(resolver: "App\\GraphQL\\Resolvers\\ShippingTaskResolver@ghnPreview")
-  shippingDispatchDraft(order_ids: [ID!]!): ShippingDispatchDraft
-    @guard(with: ["api"])
-    @permission(requires: "shipping_tasks.create")
-    @field(resolver: "App\\GraphQL\\Resolvers\\ShippingTaskResolver@dispatchDraft")
-  shippingTaskCreationResult(confirmation_key: String!): CreateShippingTaskPayload
-    @guard(with: ["api"])
-    @permission(requires: "shipping_tasks.create")
-    @field(resolver: "App\\GraphQL\\Resolvers\\ShippingTaskResolver@recoveredCreation")
-  shippingTaskContext(order_ids: [ID!]!): ShippingTaskContext!
-    @guard(with: ["api"])
-    @permission(requires: "shipping_tasks.create")
-    @field(resolver: "App\\GraphQL\\Resolvers\\ShippingTaskResolver@shippingContext")
-  shippingTasks(page: Int = 1, first: Int = 10, filter: ShippingTaskFilterInput): ShippingTaskPage!
-    @guard(with: ["api"])
-    @permission(requires: "shipping_tasks.read")
-    @field(resolver: "App\\GraphQL\\Resolvers\\ShippingTaskResolver@tasks")
-  shippingTask(id: ID!): ShippingTask!
-    @guard(with: ["api"])
-    @permission(requires: "shipping_tasks.read")
-    @field(resolver: "App\\GraphQL\\Resolvers\\ShippingTaskResolver@task")
-  exportSlips(page: Int = 1, first: Int = 10, filter: ExportSlipFilterInput): ExportSlipPage!
-    @guard(with: ["api"])
-    @permission(requires: "export_slips.read")
-    @field(resolver: "App\\GraphQL\\Resolvers\\ShippingTaskResolver@slips")
-  exportSlip(id: ID!): ExportSlip!
-    @guard(with: ["api"])
-    @permission(requires: "export_slips.read")
-    @field(resolver: "App\\GraphQL\\Resolvers\\ShippingTaskResolver@slip")
+    # =========================
+    # Shipping / Exports
+    # =========================
+    shippingQueueOrders(
+        page: Int = 1
+        first: Int = 10
+        filter: ShippingQueueFilterInput
+    ): ShippingQueuePage!
+        @guard(with: ["api"])
+        @permission(requires: "shipping_queue.read")
+        @field(resolver: "App\\GraphQL\\Resolvers\\ShippingTaskResolver@queue")
+    shippingQueueOrderOptions(order_ids: [ID!]!): [ShippingQueueOrder!]!
+        @guard(with: ["api"])
+        @permission(requires: "shipping_queue.read")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\ShippingTaskResolver@queueOptions"
+        )
+    shippingTaskOptions: ShippingTaskOptions!
+        @guard(with: ["api"])
+        @permission(requires: "shipping_tasks.read")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\ShippingTaskResolver@options"
+        )
+    shippingTaskGhnPreview(
+        input: ShippingTaskGhnPreviewInput!
+    ): ShippingTaskGhnPreview!
+        @guard(with: ["api"])
+        @permission(requires: "shipping_tasks.create")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\ShippingTaskResolver@ghnPreview"
+        )
+    shippingDispatchDraft(order_ids: [ID!]!): ShippingDispatchDraft
+        @guard(with: ["api"])
+        @permission(requires: "shipping_tasks.create")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\ShippingTaskResolver@dispatchDraft"
+        )
+    shippingTaskCreationResult(
+        confirmation_key: String!
+    ): CreateShippingTaskPayload
+        @guard(with: ["api"])
+        @permission(requires: "shipping_tasks.create")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\ShippingTaskResolver@recoveredCreation"
+        )
+    shippingTaskContext(order_ids: [ID!]!): ShippingTaskContext!
+        @guard(with: ["api"])
+        @permission(requires: "shipping_tasks.create")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\ShippingTaskResolver@shippingContext"
+        )
+    shippingTasks(
+        page: Int = 1
+        first: Int = 10
+        filter: ShippingTaskFilterInput
+    ): ShippingTaskPage!
+        @guard(with: ["api"])
+        @permission(requires: "shipping_tasks.read")
+        @field(resolver: "App\\GraphQL\\Resolvers\\ShippingTaskResolver@tasks")
+    shippingTask(id: ID!): ShippingTask!
+        @guard(with: ["api"])
+        @permission(requires: "shipping_tasks.read")
+        @field(resolver: "App\\GraphQL\\Resolvers\\ShippingTaskResolver@task")
+    exportSlips(
+        page: Int = 1
+        first: Int = 10
+        filter: ExportSlipFilterInput
+    ): ExportSlipPage!
+        @guard(with: ["api"])
+        @permission(requires: "export_slips.read")
+        @field(resolver: "App\\GraphQL\\Resolvers\\ShippingTaskResolver@slips")
+    exportSlip(id: ID!): ExportSlip!
+        @guard(with: ["api"])
+        @permission(requires: "export_slips.read")
+        @field(resolver: "App\\GraphQL\\Resolvers\\ShippingTaskResolver@slip")
 }
 
 # =========================
@@ -385,312 +563,492 @@ type Query {
 # =========================
 
 type Mutation {
-  # =========================
-  # Auth
-  # =========================
+    # =========================
+    # Auth
+    # =========================
 
-  login(
-    email: String!
-    password: String!
-  ): AuthPayload
-    @field(resolver: "App\\GraphQL\\Resolvers\\LoginResolver@login")
-  logout: Boolean!
-    @guard(with: ["api"])
-    @field(resolver: "App\\GraphQL\\Resolvers\\LogoutResolver@logout")
-  claimProductLookupRequest(id: ID!): ProductLookupRequest!
-    @guard(with: ["api"])
-    @permission(requires: "orders.update")
-    @field(resolver: "App\\GraphQL\\Resolvers\\ProductLookupRequestResolver@claim")
-  completeProductLookupRequest(id: ID!, product_data_json: String!, staff_note: String): ProductLookupRequest!
-    @guard(with: ["api"])
-    @permission(requires: "orders.update")
-    @field(resolver: "App\\GraphQL\\Resolvers\\ProductLookupRequestResolver@complete")
+    login(email: String!, password: String!): AuthPayload
+        @field(resolver: "App\\GraphQL\\Resolvers\\LoginResolver@login")
+    logout: Boolean!
+        @guard(with: ["api"])
+        @field(resolver: "App\\GraphQL\\Resolvers\\LogoutResolver@logout")
+    claimProductLookupRequest(id: ID!): ProductLookupRequest!
+        @guard(with: ["api"])
+        @permission(requires: "orders.update")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\ProductLookupRequestResolver@claim"
+        )
+    completeProductLookupRequest(
+        id: ID!
+        product_data_json: String!
+        staff_note: String
+    ): ProductLookupRequest!
+        @guard(with: ["api"])
+        @permission(requires: "orders.update")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\ProductLookupRequestResolver@complete"
+        )
 
-  # =========================
-  # Customers
-  # =========================
+    # =========================
+    # Customers
+    # =========================
 
-  createCustomer(input: CreateCustomerInput! @spread): Customer
-    @guard(with: ["api"])
-    @permission(requires: "customers.create")
-    @field(resolver: "App\\GraphQL\\Resolvers\\CustomerResolver@create")
-  updateCustomer(id: ID!, input: UpdateCustomerInput! @spread): Customer
-    @guard(with: ["api"])
-    @permission(requires: "customers.update")
-    @field(resolver: "App\\GraphQL\\Resolvers\\CustomerResolver@update")
-  adjustCustomerVip(customer_id: ID!, vip_tier_id: ID!, reason: String!): Customer!
-    @guard(with: ["api"])
-    @permission(requires: "customer_vip.manage")
-    @field(resolver: "App\\GraphQL\\Resolvers\\CustomerResolver@adjustVip")
-  updateVipTier(id: ID!, input: VipTierInput!): VipTier!
-    @guard(with: ["api"])
-    @permission(requires: "vip_policies.manage")
-    @field(resolver: "App\\GraphQL\\Resolvers\\VipPolicyResolver@updateTier")
-  updateRiskDepositPolicy(id: ID!, input: RiskDepositPolicyInput!): RiskDepositPolicy!
-    @guard(with: ["api"])
-    @permission(requires: "deposit_policies.manage")
-    @field(resolver: "App\\GraphQL\\Resolvers\\VipPolicyResolver@updateRisk")
-  deleteCustomer(id: ID!): Customer
-    @guard(with: ["api"])
-    @permission(requires: "customers.delete")
-    @field(resolver: "App\\GraphQL\\Resolvers\\CustomerResolver@delete")
-  createCustomerAddress(input: CustomerAddressInput!): CustomerAddress!
-    @guard(with: ["api"])
-    @permission(requires: "payment_vouchers.create")
-    @field(resolver: "App\\GraphQL\\Resolvers\\CustomerAddressResolver@create")
-  updateCustomerAddress(id: ID!, input: CustomerAddressInput!): CustomerAddress!
-    @guard(with: ["api"])
-    @permission(requires: "payment_vouchers.create")
-    @field(resolver: "App\\GraphQL\\Resolvers\\CustomerAddressResolver@update")
-  setDefaultCustomerAddress(customer_id: ID!, address_id: ID!): CustomerAddress!
-    @guard(with: ["api"])
-    @permission(requires: "payment_vouchers.create")
-    @field(resolver: "App\\GraphQL\\Resolvers\\CustomerAddressResolver@setDefault")
+    createCustomer(input: CreateCustomerInput! @spread): Customer
+        @guard(with: ["api"])
+        @permission(requires: "customers.create")
+        @field(resolver: "App\\GraphQL\\Resolvers\\CustomerResolver@create")
+    updateCustomer(id: ID!, input: UpdateCustomerInput! @spread): Customer
+        @guard(with: ["api"])
+        @permission(requires: "customers.update")
+        @field(resolver: "App\\GraphQL\\Resolvers\\CustomerResolver@update")
+    adjustCustomerVip(
+        customer_id: ID!
+        vip_tier_id: ID!
+        reason: String!
+    ): Customer!
+        @guard(with: ["api"])
+        @permission(requires: "customer_vip.manage")
+        @field(resolver: "App\\GraphQL\\Resolvers\\CustomerResolver@adjustVip")
+    updateVipTier(id: ID!, input: VipTierInput!): VipTier!
+        @guard(with: ["api"])
+        @permission(requires: "vip_policies.manage")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\VipPolicyResolver@updateTier"
+        )
+    updateRiskDepositPolicy(
+        id: ID!
+        input: RiskDepositPolicyInput!
+    ): RiskDepositPolicy!
+        @guard(with: ["api"])
+        @permission(requires: "deposit_policies.manage")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\VipPolicyResolver@updateRisk"
+        )
+    deleteCustomer(id: ID!): Customer
+        @guard(with: ["api"])
+        @permission(requires: "customers.delete")
+        @field(resolver: "App\\GraphQL\\Resolvers\\CustomerResolver@delete")
+    createCustomerAddress(input: CustomerAddressInput!): CustomerAddress!
+        @guard(with: ["api"])
+        @permission(requires: "payment_vouchers.create")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\CustomerAddressResolver@create"
+        )
+    updateCustomerAddress(
+        id: ID!
+        input: CustomerAddressInput!
+    ): CustomerAddress!
+        @guard(with: ["api"])
+        @permission(requires: "payment_vouchers.create")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\CustomerAddressResolver@update"
+        )
+    setDefaultCustomerAddress(
+        customer_id: ID!
+        address_id: ID!
+    ): CustomerAddress!
+        @guard(with: ["api"])
+        @permission(requires: "payment_vouchers.create")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\CustomerAddressResolver@setDefault"
+        )
 
-  # =========================
-  # Employees
-  # =========================
+    # =========================
+    # Employees
+    # =========================
 
-  createEmployee(input: CreateEmployeeInput! @spread): User
-    @guard(with: ["api"])
-    @permission(requires: "employees.create")
-    @field(resolver: "App\\GraphQL\\Resolvers\\EmployeeResolver@create")
-  updateEmployee(id: ID!, input: UpdateEmployeeInput! @spread): User
-    @guard(with: ["api"])
-    @permission(requires: "employees.update")
-    @field(resolver: "App\\GraphQL\\Resolvers\\EmployeeResolver@update")
-  deleteEmployee(id: ID!): User
-    @guard(with: ["api"])
-    @permission(requires: "employees.delete")
-    @field(resolver: "App\\GraphQL\\Resolvers\\EmployeeResolver@delete")
+    createEmployee(input: CreateEmployeeInput! @spread): User
+        @guard(with: ["api"])
+        @permission(requires: "employees.create")
+        @field(resolver: "App\\GraphQL\\Resolvers\\EmployeeResolver@create")
+    updateEmployee(id: ID!, input: UpdateEmployeeInput! @spread): User
+        @guard(with: ["api"])
+        @permission(requires: "employees.update")
+        @field(resolver: "App\\GraphQL\\Resolvers\\EmployeeResolver@update")
+    deleteEmployee(id: ID!): User
+        @guard(with: ["api"])
+        @permission(requires: "employees.delete")
+        @field(resolver: "App\\GraphQL\\Resolvers\\EmployeeResolver@delete")
 
-  # =========================
-  # Orders
-  # =========================
+    # =========================
+    # Orders
+    # =========================
 
-  createOrder(input: CreateOrderInput!): Order
-    @guard(with: ["api"])
-    @permission(requires: "orders.create")
-    @field(resolver: "App\\GraphQL\\Resolvers\\OrderResolver@create")
-  updateOrder(id: ID!, input: UpdateOrderInput!): Order
-    @guard(with: ["api"])
-    @permission(requires: "orders.update")
-    @field(resolver: "App\\GraphQL\\Resolvers\\OrderResolver@update")
-  saveTaobaoPurchaseProgress(order_id: ID!, input: TaobaoPurchaseProgressInput!): TaobaoPurchaseProgress!
-    @guard(with: ["api"])
-    @permission(requires: "orders.update")
-    @field(resolver: "App\\GraphQL\\Resolvers\\TaobaoPurchaseOrderResolver@save")
-  confirmTaobaoPurchases(order_id: ID!, input: TaobaoPurchaseProgressInput!): TaobaoPurchaseProgress!
-    @guard(with: ["api"])
-    @permission(requires: "orders.update")
-    @field(resolver: "App\\GraphQL\\Resolvers\\TaobaoPurchaseOrderResolver@confirm")
-  confirmOrderDepositPayment(order_id: ID!, input: ConfirmOrderDepositPaymentInput!): Order!
-    @guard(with: ["api"])
-    @permission(requires: "payments.confirm")
-    @field(resolver: "App\\GraphQL\\Resolvers\\OrderResolver@confirmDepositPayment")
-  deleteOrder(id: ID!): Order
-    @guard(with: ["api"])
-    @permission(requires: "orders.delete")
-    @field(resolver: "App\\GraphQL\\Resolvers\\OrderResolver@delete")
-  mockReceiveAtGuangzhouWarehouse(package_id: ID!): MockReceivePackagePayload!
-    @guard(with: ["api"])
-    @permission(requires: "cn_packages.update")
-    @field(resolver: "App\\GraphQL\\Resolvers\\OrderResolver@mockReceiveAtGuangzhouWarehouse")
-  createPackagesByShop(order_id: ID!): Order!
-    @guard(with: ["api"])
-    @permission(requires: "cn_packages.create")
-    @field(resolver: "App\\GraphQL\\Resolvers\\OrderResolver@createPackagesByShop")
+    createOrder(input: CreateOrderInput!): Order
+        @guard(with: ["api"])
+        @permission(requires: "orders.create")
+        @field(resolver: "App\\GraphQL\\Resolvers\\OrderResolver@create")
+    updateOrder(id: ID!, input: UpdateOrderInput!): Order
+        @guard(with: ["api"])
+        @permission(requires: "orders.update")
+        @field(resolver: "App\\GraphQL\\Resolvers\\OrderResolver@update")
+    saveTaobaoPurchaseProgress(
+        order_id: ID!
+        input: TaobaoPurchaseProgressInput!
+    ): TaobaoPurchaseProgress!
+        @guard(with: ["api"])
+        @permission(requires: "orders.update")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\TaobaoPurchaseOrderResolver@save"
+        )
+    confirmTaobaoPurchases(
+        order_id: ID!
+        input: TaobaoPurchaseProgressInput!
+    ): TaobaoPurchaseProgress!
+        @guard(with: ["api"])
+        @permission(requires: "orders.update")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\TaobaoPurchaseOrderResolver@confirm"
+        )
+    confirmOrderDepositPayment(
+        order_id: ID!
+        input: ConfirmOrderDepositPaymentInput!
+    ): Order!
+        @guard(with: ["api"])
+        @permission(requires: "payments.confirm")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\OrderResolver@confirmDepositPayment"
+        )
+    deleteOrder(id: ID!): Order
+        @guard(with: ["api"])
+        @permission(requires: "orders.delete")
+        @field(resolver: "App\\GraphQL\\Resolvers\\OrderResolver@delete")
+    mockReceiveAtGuangzhouWarehouse(
+        package_id: ID!
+    ): MockReceivePackagePayload!
+        @guard(with: ["api"])
+        @permission(requires: "cn_packages.update")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\OrderResolver@mockReceiveAtGuangzhouWarehouse"
+        )
+    createPackagesByShop(order_id: ID!): Order!
+        @guard(with: ["api"])
+        @permission(requires: "cn_packages.create")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\OrderResolver@createPackagesByShop"
+        )
 
-  # =========================
-  # China Warehouse
-  # =========================
+    # =========================
+    # China Warehouse
+    # =========================
 
-  createCnPackage(input: CreateCnPackageInput!): CnPackage
-    @guard(with: ["api"])
-    @permission(requires: "cn_packages.create")
-    @field(resolver: "App\\GraphQL\\Resolvers\\CnPackageResolver@create")
-  updateCnPackage(id: ID!, input: UpdateCnPackageInput!): CnPackage
-    @guard(with: ["api"])
-    @permission(requires: "cn_packages.update")
-    @field(resolver: "App\\GraphQL\\Resolvers\\CnPackageResolver@update")
-  verifyCnTrackingPurchases(input: CnTrackingPurchaseVerificationInput!): CnTrackingPurchaseVerificationResult!
-    @guard(with: ["api"])
-    @permission(requires: "orders.update")
-    @field(resolver: "App\\GraphQL\\Resolvers\\CnTrackingPurchaseLinkResolver@update")
-  confirmCnPackageItems(package_id: ID!, items: [OrderPackageItemInput!]!, inspection_note: String, expected_items: [OrderPackageItemInput!], preserve_unselected: Boolean = false): CnPackage
-    @guard(with: ["api"])
-    @permission(requires: "cn_packages.inspect")
-    @field(resolver: "App\\GraphQL\\Resolvers\\CnPackageResolver@confirmItems")
-  deleteCnPackage(id: ID!): CnPackage
-    @guard(with: ["api"])
-    @permission(requires: "cn_packages.update")
-    @field(resolver: "App\\GraphQL\\Resolvers\\CnPackageResolver@delete")
+    createCnPackage(input: CreateCnPackageInput!): CnPackage
+        @guard(with: ["api"])
+        @permission(requires: "cn_packages.create")
+        @field(resolver: "App\\GraphQL\\Resolvers\\CnPackageResolver@create")
+    updateCnPackage(id: ID!, input: UpdateCnPackageInput!): CnPackage
+        @guard(with: ["api"])
+        @permission(requires: "cn_packages.update")
+        @field(resolver: "App\\GraphQL\\Resolvers\\CnPackageResolver@update")
+    verifyCnTrackingPurchases(
+        input: CnTrackingPurchaseVerificationInput!
+    ): CnTrackingPurchaseVerificationResult!
+        @guard(with: ["api"])
+        @permission(requires: "orders.update")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\CnTrackingPurchaseLinkResolver@update"
+        )
+    confirmCnPackageItems(
+        package_id: ID!
+        items: [OrderPackageItemInput!]!
+        inspection_note: String
+        expected_items: [OrderPackageItemInput!]
+        preserve_unselected: Boolean = false
+    ): CnPackage
+        @guard(with: ["api"])
+        @permission(requires: "cn_packages.inspect")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\CnPackageResolver@confirmItems"
+        )
+    deleteCnPackage(id: ID!): CnPackage
+        @guard(with: ["api"])
+        @permission(requires: "cn_packages.update")
+        @field(resolver: "App\\GraphQL\\Resolvers\\CnPackageResolver@delete")
 
-  # =========================
-  # China Batches
-  # =========================
+    # =========================
+    # China Batches
+    # =========================
 
-  addPackagesToCnBatch(input: AddPackagesToCnBatchInput!): CnBatch!
-    @guard(with: ["api"])
-    @permission(requires: "cn_batches.create")
-    @field(resolver: "App\\GraphQL\\Resolvers\\CnBatchResolver@addPackages")
-  updateCnBatch(id: ID!, input: UpdateCnBatchInput!): CnBatch!
-    @guard(with: ["api"])
-    @permission(requires: "cn_batches.update")
-    @field(resolver: "App\\GraphQL\\Resolvers\\CnBatchResolver@update")
-  deleteCnBatch(id: ID!): CnBatch!
-    @guard(with: ["api"])
-    @permission(requires: "cn_batches.update")
-    @field(resolver: "App\\GraphQL\\Resolvers\\CnBatchResolver@delete")
-  dispatchCnBatch(id: ID!, input: DispatchCnBatchInput!): CnBatch!
-    @guard(with: ["api"])
-    @permission(requires: "cn_batches.dispatch")
-    @field(resolver: "App\\GraphQL\\Resolvers\\CnBatchResolver@dispatch")
-  saveCnBatchDispatchProgress(id: ID!, input: SaveCnBatchDispatchProgressInput!): CnBatchDispatchProgress!
-    @guard(with: ["api"])
-    @permission(requires: "cn_batches.read")
-    @field(resolver: "App\\GraphQL\\Resolvers\\CnBatchResolver@saveDispatchProgress")
-  createVietnamInboundTask(input: CreateVietnamInboundTaskInput!): VietnamInboundTaskPayload!
-    @guard(with: ["api"])
-    @permission(requires: "cn_batches.dispatch")
-    @field(resolver: "App\\GraphQL\\Resolvers\\CnBatchResolver@createVietnamInboundTask")
+    addPackagesToCnBatch(input: AddPackagesToCnBatchInput!): CnBatch!
+        @guard(with: ["api"])
+        @permission(requires: "cn_batches.create")
+        @field(resolver: "App\\GraphQL\\Resolvers\\CnBatchResolver@addPackages")
+    updateCnBatch(id: ID!, input: UpdateCnBatchInput!): CnBatch!
+        @guard(with: ["api"])
+        @permission(requires: "cn_batches.update")
+        @field(resolver: "App\\GraphQL\\Resolvers\\CnBatchResolver@update")
+    moveConsignmentBatchGroup(
+        from_batch_id: ID!
+        destination_code: String!
+        order_code: String!
+        reason: String!
+    ): CnBatch!
+        @guard(with: ["api"])
+        @permission(requires: "cn_batches.update")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\CnBatchResolver@moveConsignmentGroup"
+        )
+    deleteCnBatch(id: ID!): CnBatch!
+        @guard(with: ["api"])
+        @permission(requires: "cn_batches.update")
+        @field(resolver: "App\\GraphQL\\Resolvers\\CnBatchResolver@delete")
+    dispatchCnBatch(id: ID!, input: DispatchCnBatchInput!): CnBatch!
+        @guard(with: ["api"])
+        @permission(requires: "cn_batches.dispatch")
+        @field(resolver: "App\\GraphQL\\Resolvers\\CnBatchResolver@dispatch")
+    saveCnBatchDispatchProgress(
+        id: ID!
+        input: SaveCnBatchDispatchProgressInput!
+    ): CnBatchDispatchProgress!
+        @guard(with: ["api"])
+        @permission(requires: "cn_batches.read")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\CnBatchResolver@saveDispatchProgress"
+        )
+    createVietnamInboundTask(
+        input: CreateVietnamInboundTaskInput!
+    ): VietnamInboundTaskPayload!
+        @guard(with: ["api"])
+        @permission(requires: "cn_batches.dispatch")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\CnBatchResolver@createVietnamInboundTask"
+        )
 
-  # =========================
-  # Vietnam Warehouse
-  # =========================
+    # =========================
+    # Vietnam Warehouse
+    # =========================
 
-  startVietnamWarehouseReceipt(input: StartVietnamWarehouseReceiptInput!): VnBatchReceipt!
-    @guard(with: ["api"])
-    @permission(requires: "vn_warehouse.receive")
-    @field(resolver: "App\\GraphQL\\Resolvers\\VietnamWarehouseResolver@startVietnamWarehouseReceipt")
-  correctConfirmedReceiptWarehouse(receipt_id: ID!, warehouse_id: ID!, reason: String!): VnBatchReceipt!
-    @guard(with: ["api"])
-    @permission(requires: "vn_warehouse.resolve_discrepancy")
-    @field(resolver: "App\\GraphQL\\Resolvers\\VietnamWarehouseResolver@correctConfirmedReceiptWarehouse")
-  scanVietnamPackage(input: ScanVietnamPackageInput!): VietnamWarehouseReceiptPayload!
-    @guard(with: ["api"])
-    @permission(requires: "vn_warehouse.scan")
-    @field(resolver: "App\\GraphQL\\Resolvers\\VietnamWarehouseResolver@scanVietnamPackage")
-  inspectVietnamPackageItems(package_id: ID!, items: [VietnamPackageItemInspectionInput!]!): VietnamWarehouseReceiptPayload!
-    @guard(with: ["api"])
-    @permission(requires: "vn_warehouse.inspect")
-    @field(resolver: "App\\GraphQL\\Resolvers\\VietnamWarehouseResolver@inspectVietnamPackageItems")
-  resolveVietnamReceiptDiscrepancy(receipt_id: ID!, resolution_note: String!): VietnamWarehouseReceiptPayload!
-    @guard(with: ["api"])
-    @permission(requires: "vn_warehouse.resolve_discrepancy")
-    @field(resolver: "App\\GraphQL\\Resolvers\\VietnamWarehouseResolver@resolveVietnamReceiptDiscrepancy")
-  resolveVietnamPackageDiscrepancy(package_id: ID!, resolution_note: String!): VietnamWarehouseReceiptPayload!
-    @guard(with: ["api"])
-    @permission(requires: "vn_warehouse.resolve_discrepancy")
-    @field(resolver: "App\\GraphQL\\Resolvers\\VietnamWarehouseResolver@resolveVietnamPackageDiscrepancy")
-  updateVietnamPackageError(input: UpdateVietnamPackageErrorInput!): VnPackage!
-    @guard(with: ["api"])
-    @permission(requires: "vn_warehouse.resolve_discrepancy")
-    @field(resolver: "App\\GraphQL\\Resolvers\\VietnamWarehouseResolver@updateVietnamPackageError")
-  removeVietnamPackage(id: ID!): VietnamWarehouseReceiptPayload!
-    @guard(with: ["api"])
-    @permission(requires: "vn_warehouse.resolve_discrepancy")
-    @field(resolver: "App\\GraphQL\\Resolvers\\VietnamWarehouseResolver@removeVietnamPackage")
-  moveVietnamWarehouseReceiptToErrorQueue(receipt_id: ID!): VnBatchReceipt!
-    @guard(with: ["api"])
-    @permission(requires: "vn_warehouse.resolve_discrepancy")
-    @field(resolver: "App\\GraphQL\\Resolvers\\VietnamWarehouseResolver@moveVietnamWarehouseReceiptToErrorQueue")
-  confirmVietnamWarehouseReceipt(receipt_id: ID!): VnBatchReceipt!
-    @guard(with: ["api"])
-    @permission(requires: "vn_warehouse.receive")
-    @field(resolver: "App\\GraphQL\\Resolvers\\VietnamWarehouseResolver@confirmVietnamWarehouseReceipt")
+    startVietnamWarehouseReceipt(
+        input: StartVietnamWarehouseReceiptInput!
+    ): VnBatchReceipt!
+        @guard(with: ["api"])
+        @permission(requires: "vn_warehouse.receive")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\VietnamWarehouseResolver@startVietnamWarehouseReceipt"
+        )
+    correctConfirmedReceiptWarehouse(
+        receipt_id: ID!
+        warehouse_id: ID!
+        reason: String!
+    ): VnBatchReceipt!
+        @guard(with: ["api"])
+        @permission(requires: "vn_warehouse.resolve_discrepancy")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\VietnamWarehouseResolver@correctConfirmedReceiptWarehouse"
+        )
+    scanVietnamPackage(
+        input: ScanVietnamPackageInput!
+    ): VietnamWarehouseReceiptPayload!
+        @guard(with: ["api"])
+        @permission(requires: "vn_warehouse.scan")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\VietnamWarehouseResolver@scanVietnamPackage"
+        )
+    inspectVietnamPackageItems(
+        package_id: ID!
+        items: [VietnamPackageItemInspectionInput!]!
+    ): VietnamWarehouseReceiptPayload!
+        @guard(with: ["api"])
+        @permission(requires: "vn_warehouse.inspect")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\VietnamWarehouseResolver@inspectVietnamPackageItems"
+        )
+    resolveVietnamReceiptDiscrepancy(
+        receipt_id: ID!
+        resolution_note: String!
+    ): VietnamWarehouseReceiptPayload!
+        @guard(with: ["api"])
+        @permission(requires: "vn_warehouse.resolve_discrepancy")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\VietnamWarehouseResolver@resolveVietnamReceiptDiscrepancy"
+        )
+    resolveVietnamPackageDiscrepancy(
+        package_id: ID!
+        resolution_note: String!
+    ): VietnamWarehouseReceiptPayload!
+        @guard(with: ["api"])
+        @permission(requires: "vn_warehouse.resolve_discrepancy")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\VietnamWarehouseResolver@resolveVietnamPackageDiscrepancy"
+        )
+    updateVietnamPackageError(
+        input: UpdateVietnamPackageErrorInput!
+    ): VnPackage!
+        @guard(with: ["api"])
+        @permission(requires: "vn_warehouse.resolve_discrepancy")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\VietnamWarehouseResolver@updateVietnamPackageError"
+        )
+    removeVietnamPackage(id: ID!): VietnamWarehouseReceiptPayload!
+        @guard(with: ["api"])
+        @permission(requires: "vn_warehouse.resolve_discrepancy")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\VietnamWarehouseResolver@removeVietnamPackage"
+        )
+    moveVietnamWarehouseReceiptToErrorQueue(receipt_id: ID!): VnBatchReceipt!
+        @guard(with: ["api"])
+        @permission(requires: "vn_warehouse.resolve_discrepancy")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\VietnamWarehouseResolver@moveVietnamWarehouseReceiptToErrorQueue"
+        )
+    confirmVietnamWarehouseReceipt(receipt_id: ID!): VnBatchReceipt!
+        @guard(with: ["api"])
+        @permission(requires: "vn_warehouse.receive")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\VietnamWarehouseResolver@confirmVietnamWarehouseReceipt"
+        )
 
-  # =========================
-  # Payment Vouchers
-  # =========================
+    # =========================
+    # Payment Vouchers
+    # =========================
 
-  createPaymentVoucher(input: CreatePaymentVoucherInput!): PaymentVoucher!
-    @guard(with: ["api"])
-    @permission(requires: "payment_vouchers.create")
-    @field(resolver: "App\\GraphQL\\Resolvers\\PaymentVoucherResolver@create")
-  notifyPickupWarehouseChange(package_ids: [ID!]!): Boolean!
-    @guard(with: ["api"])
-    @permission(requires: "payment_vouchers.create")
-    @field(resolver: "App\\GraphQL\\Resolvers\\PaymentVoucherResolver@notifyPickupWarehouseChange")
-  createDepositPaymentVoucher(order_id: ID!, deposit_percent: Float): PaymentVoucher!
-    @guard(with: ["api"])
-    @permission(requires: "payment_vouchers.create")
-    @field(resolver: "App\\GraphQL\\Resolvers\\PaymentVoucherResolver@createDeposit")
-  cancelPaymentVoucher(id: ID!, reason: String!): PaymentVoucher!
-    @guard(with: ["api"])
-    @permission(requires: "payment_vouchers.update")
-    @field(resolver: "App\\GraphQL\\Resolvers\\PaymentVoucherResolver@cancel")
-  confirmPaymentTransaction(payment_voucher_id: ID!, input: ConfirmPaymentTransactionInput!): PaymentVoucher!
-    @guard(with: ["api"])
-    @permission(requires: "payments.confirm")
-    @field(resolver: "App\\GraphQL\\Resolvers\\PaymentVoucherResolver@confirmTransaction")
-  sendDepositPaymentReminder(payment_voucher_id: ID!): CustomerNotification!
-    @guard(with: ["api"])
-    @permission(requires: "payments.confirm")
-    @field(resolver: "App\\GraphQL\\Resolvers\\PaymentVoucherResolver@sendReminder")
-  issuePaymentVoucherInvoice(payment_voucher_id: ID!): Invoice!
-    @guard(with: ["api"])
-    @permission(requires: "invoices.create")
-    @field(resolver: "App\\GraphQL\\Resolvers\\PaymentVoucherResolver@issueInvoice")
-  createShippingRate(input: ShippingRateInput!): ShippingRate!
-    @guard(with: ["api"])
-    @permission(requires: "shipping_rates.update")
-    @field(resolver: "App\\GraphQL\\Resolvers\\ShippingRateResolver@create")
-  updateShippingRate(id: ID!, input: ShippingRateInput!): ShippingRate!
-    @guard(with: ["api"])
-    @permission(requires: "shipping_rates.update")
-    @field(resolver: "App\\GraphQL\\Resolvers\\ShippingRateResolver@update")
-  deactivateShippingRate(id: ID!): ShippingRate!
-    @guard(with: ["api"])
-    @permission(requires: "shipping_rates.update")
-    @field(resolver: "App\\GraphQL\\Resolvers\\ShippingRateResolver@deactivate")
-  createShippingRateDetail(shipping_rate_id: ID!, input: ShippingRateDetailInput!): ShippingRateDetail!
-    @guard(with: ["api"])
-    @permission(requires: "shipping_rates.update")
-    @field(resolver: "App\\GraphQL\\Resolvers\\ShippingRateResolver@createDetail")
-  updateShippingRateDetail(id: ID!, input: ShippingRateDetailInput!): ShippingRateDetail!
-    @guard(with: ["api"])
-    @permission(requires: "shipping_rates.update")
-    @field(resolver: "App\\GraphQL\\Resolvers\\ShippingRateResolver@updateDetail")
-  deleteShippingRateDetail(id: ID!): Boolean!
-    @guard(with: ["api"])
-    @permission(requires: "shipping_rates.update")
-    @field(resolver: "App\\GraphQL\\Resolvers\\ShippingRateResolver@deleteDetail")
-  createExchangeRate(input: ExchangeRateInput!): ExchangeRate!
-    @guard(with: ["api"])
-    @permission(requires: "exchange_rates.update")
-    @field(resolver: "App\\GraphQL\\Resolvers\\ExchangeRateResolver@create")
-  activateExchangeRate(id: ID!): ExchangeRate!
-    @guard(with: ["api"])
-    @permission(requires: "exchange_rates.update")
-    @field(resolver: "App\\GraphQL\\Resolvers\\ExchangeRateResolver@activate")
-  deactivateExchangeRate(id: ID!): ExchangeRate!
-    @guard(with: ["api"])
-    @permission(requires: "exchange_rates.update")
-    @field(resolver: "App\\GraphQL\\Resolvers\\ExchangeRateResolver@deactivate")
+    createPaymentVoucher(input: CreatePaymentVoucherInput!): PaymentVoucher!
+        @guard(with: ["api"])
+        @permission(requires: "payment_vouchers.create")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\PaymentVoucherResolver@create"
+        )
+    notifyPickupWarehouseChange(package_ids: [ID!]!): Boolean!
+        @guard(with: ["api"])
+        @permission(requires: "payment_vouchers.create")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\PaymentVoucherResolver@notifyPickupWarehouseChange"
+        )
+    createDepositPaymentVoucher(
+        order_id: ID!
+        deposit_percent: Float
+    ): PaymentVoucher!
+        @guard(with: ["api"])
+        @permission(requires: "payment_vouchers.create")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\PaymentVoucherResolver@createDeposit"
+        )
+    cancelPaymentVoucher(id: ID!, reason: String!): PaymentVoucher!
+        @guard(with: ["api"])
+        @permission(requires: "payment_vouchers.update")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\PaymentVoucherResolver@cancel"
+        )
+    confirmPaymentTransaction(
+        payment_voucher_id: ID!
+        input: ConfirmPaymentTransactionInput!
+    ): PaymentVoucher!
+        @guard(with: ["api"])
+        @permission(requires: "payments.confirm")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\PaymentVoucherResolver@confirmTransaction"
+        )
+    sendDepositPaymentReminder(payment_voucher_id: ID!): CustomerNotification!
+        @guard(with: ["api"])
+        @permission(requires: "payments.confirm")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\PaymentVoucherResolver@sendReminder"
+        )
+    issuePaymentVoucherInvoice(payment_voucher_id: ID!): Invoice!
+        @guard(with: ["api"])
+        @permission(requires: "invoices.create")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\PaymentVoucherResolver@issueInvoice"
+        )
+    createShippingRate(input: ShippingRateInput!): ShippingRate!
+        @guard(with: ["api"])
+        @permission(requires: "shipping_rates.update")
+        @field(resolver: "App\\GraphQL\\Resolvers\\ShippingRateResolver@create")
+    updateShippingRate(id: ID!, input: ShippingRateInput!): ShippingRate!
+        @guard(with: ["api"])
+        @permission(requires: "shipping_rates.update")
+        @field(resolver: "App\\GraphQL\\Resolvers\\ShippingRateResolver@update")
+    deactivateShippingRate(id: ID!): ShippingRate!
+        @guard(with: ["api"])
+        @permission(requires: "shipping_rates.update")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\ShippingRateResolver@deactivate"
+        )
+    createShippingRateDetail(
+        shipping_rate_id: ID!
+        input: ShippingRateDetailInput!
+    ): ShippingRateDetail!
+        @guard(with: ["api"])
+        @permission(requires: "shipping_rates.update")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\ShippingRateResolver@createDetail"
+        )
+    updateShippingRateDetail(
+        id: ID!
+        input: ShippingRateDetailInput!
+    ): ShippingRateDetail!
+        @guard(with: ["api"])
+        @permission(requires: "shipping_rates.update")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\ShippingRateResolver@updateDetail"
+        )
+    deleteShippingRateDetail(id: ID!): Boolean!
+        @guard(with: ["api"])
+        @permission(requires: "shipping_rates.update")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\ShippingRateResolver@deleteDetail"
+        )
+    createExchangeRate(input: ExchangeRateInput!): ExchangeRate!
+        @guard(with: ["api"])
+        @permission(requires: "exchange_rates.update")
+        @field(resolver: "App\\GraphQL\\Resolvers\\ExchangeRateResolver@create")
+    activateExchangeRate(id: ID!): ExchangeRate!
+        @guard(with: ["api"])
+        @permission(requires: "exchange_rates.update")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\ExchangeRateResolver@activate"
+        )
+    deactivateExchangeRate(id: ID!): ExchangeRate!
+        @guard(with: ["api"])
+        @permission(requires: "exchange_rates.update")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\ExchangeRateResolver@deactivate"
+        )
 
-  createShippingTask(input: CreateShippingTaskInput!): CreateShippingTaskPayload!
-    @guard(with: ["api"])
-    @permission(requires: "shipping_tasks.create")
-    @field(resolver: "App\\GraphQL\\Resolvers\\ShippingTaskResolver@create")
-  issueShippingDispatchDraft(input: CreateShippingTaskInput!): ShippingDispatchDraft!
-    @guard(with: ["api"])
-    @permission(requires: "shipping_tasks.create")
-    @field(resolver: "App\\GraphQL\\Resolvers\\ShippingTaskResolver@issueDispatchDraft")
-  finishShippingDispatchDraft(id: ID!, planned_date: String): CreateShippingTaskPayload!
-    @guard(with: ["api"])
-    @permission(requires: "shipping_tasks.create")
-    @field(resolver: "App\\GraphQL\\Resolvers\\ShippingTaskResolver@finishDispatchDraft")
-  cancelShippingDispatchDraft(id: ID!): ShippingDispatchDraft!
-    @guard(with: ["api"])
-    @permission(requires: "shipping_tasks.create")
-    @field(resolver: "App\\GraphQL\\Resolvers\\ShippingTaskResolver@cancelDispatchDraft")
-  recoverLegacyDispatchLabel(task_id: ID!, action: String!, confirmed: Boolean!, company_pays_difference: Boolean): GhnTaskStagingLabel!
-    @guard(with: ["api"])
-    @permission(requires: "shipping_tasks.update")
-    @field(resolver: "App\\GraphQL\\Resolvers\\ShippingTaskResolver@recoverLegacyDispatchLabel")
-  updateShippingTaskStatus(id: ID!, status: String!): ShippingTask!
-    @guard(with: ["api"])
-    @permission(requires: "shipping_tasks.update")
-    @field(resolver: "App\\GraphQL\\Resolvers\\ShippingTaskResolver@updateStatus")
+    createShippingTask(
+        input: CreateShippingTaskInput!
+    ): CreateShippingTaskPayload!
+        @guard(with: ["api"])
+        @permission(requires: "shipping_tasks.create")
+        @field(resolver: "App\\GraphQL\\Resolvers\\ShippingTaskResolver@create")
+    issueShippingDispatchDraft(
+        input: CreateShippingTaskInput!
+    ): ShippingDispatchDraft!
+        @guard(with: ["api"])
+        @permission(requires: "shipping_tasks.create")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\ShippingTaskResolver@issueDispatchDraft"
+        )
+    finishShippingDispatchDraft(
+        id: ID!
+        planned_date: String
+    ): CreateShippingTaskPayload!
+        @guard(with: ["api"])
+        @permission(requires: "shipping_tasks.create")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\ShippingTaskResolver@finishDispatchDraft"
+        )
+    cancelShippingDispatchDraft(id: ID!): ShippingDispatchDraft!
+        @guard(with: ["api"])
+        @permission(requires: "shipping_tasks.create")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\ShippingTaskResolver@cancelDispatchDraft"
+        )
+    recoverLegacyDispatchLabel(
+        task_id: ID!
+        action: String!
+        confirmed: Boolean!
+        company_pays_difference: Boolean
+    ): GhnTaskStagingLabel!
+        @guard(with: ["api"])
+        @permission(requires: "shipping_tasks.update")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\ShippingTaskResolver@recoverLegacyDispatchLabel"
+        )
+    updateShippingTaskStatus(id: ID!, status: String!): ShippingTask!
+        @guard(with: ["api"])
+        @permission(requires: "shipping_tasks.update")
+        @field(
+            resolver: "App\\GraphQL\\Resolvers\\ShippingTaskResolver@updateStatus"
+        )
 }

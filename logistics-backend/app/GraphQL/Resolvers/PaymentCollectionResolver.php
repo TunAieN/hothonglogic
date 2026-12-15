@@ -115,7 +115,7 @@ final class PaymentCollectionResolver
             ->when($args['method'] ?? null, fn ($query, $method) => $query->where('method', $method))
             ->when($args['status'] ?? null, fn ($query, $status) => $query->where('status', $status))
             ->when($args['overdue'] ?? false, fn ($query) => $query->where('due_at', '<', now())
-                ->whereHas('voucher', fn ($voucher) => $voucher->whereRaw(PaymentVoucher::REMAINING_VND_SQL.' > 0')))
+                ->whereHas('voucher', fn ($voucher) => $voucher->whereRaw(PaymentVoucher::remainingSql().' > 0')))
             ->latest('id')->paginate(20, ['*'], 'page', max(1, (int) ($args['page'] ?? 1)));
 
         return [

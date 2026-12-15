@@ -145,3 +145,5 @@
 .primaryAction:enabled:active,.passwordCard .primaryAction:enabled:active,.theme button[aria-controls="floating-support-panel"]:active{background:var(--portal-primary-active)}
 .topActions>a:first-child:hover{color:var(--color-primary);border-color:var(--portal-primary-border);background:var(--color-primary-soft)}
 .avatar:hover{background:var(--color-primary-hover)}
+.notificationDialog { width: min(680px, calc(100vw - 32px)); max-height: calc(100dvh - 64px); overflow: auto; border: 1px solid #d8e1eb; border-radius: 18px; padding: 28px; color: #173954; box-shadow: 0 20px 80px #123e6633; scrollbar-width: thin; }
+.notificationDialog::backdrop { background: #102d4d66; }

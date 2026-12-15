@@ -18,7 +18,8 @@ class CustomerNotificationService
     {
         $voucher->loadMissing('order');
         $percent = $voucher->deposit_percent === null ? null : rtrim(rtrim(number_format((float) $voucher->deposit_percent, 2, '.', ''), '0'), '.');
-        $body = 'Yêu cầu đặt cọc cho đơn '.$this->orderCode($voucher)
+        $shipping = $voucher->voucher_type === 'shipping_deposit';
+        $body = ($shipping ? 'Yêu cầu đặt cọc vận chuyển cho đơn ' : 'Yêu cầu đặt cọc cho đơn ').$this->orderCode($voucher)
             .($percent !== null ? ' với tỷ lệ '.$percent.'%' : '')
             .', số tiền '.number_format((int) round((float) $voucher->total_amount), 0, ',', '.').' VND.';
 
@@ -27,7 +28,7 @@ class CustomerNotificationService
             'order_id' => $voucher->order_id,
             'payment_voucher_id' => $voucher->id,
             'type' => 'deposit_requested',
-            'title' => 'Yêu cầu đặt cọc '.$this->orderCode($voucher),
+            'title' => ($shipping ? 'Yêu cầu đặt cọc vận chuyển ' : 'Yêu cầu đặt cọc ').$this->orderCode($voucher),
             'body' => $body,
             'action_url' => '/tai-khoan/thanh-toan-don?voucher='.$voucher->id,
             'idempotency_key' => 'deposit-requested:'.$voucher->id,
@@ -44,9 +45,9 @@ class CustomerNotificationService
             'order_id' => $voucher->order_id,
             'payment_voucher_id' => $voucher->id,
             'type' => 'deposit_paid',
-            'title' => 'Đặt cọc đã được xác nhận',
+            'title' => $voucher->voucher_type === 'shipping_deposit' ? 'Cọc vận chuyển đã được xác nhận' : 'Đặt cọc đã được xác nhận',
             'body' => 'Khoản đặt cọc '.number_format((int) round((float) $transaction->amount), 0, ',', '.').' VND cho đơn '.$this->orderCode($voucher).' đã được xác nhận.',
-            'action_url' => '/tai-khoan/don-mua-ho/'.$voucher->order_id,
+            'action_url' => $voucher->voucher_type === 'shipping_deposit' ? '/tai-khoan/ky-gui' : '/tai-khoan/don-mua-ho/'.$voucher->order_id,
             'idempotency_key' => 'deposit-paid:'.$voucher->id,
             'metadata' => ['transaction_id' => $transaction->id, 'confirmation_source' => $transaction->confirmation_source],
         ]);
@@ -130,11 +131,11 @@ class CustomerNotificationService
     {
         $event->loadMissing('intent.voucher.order');
         $voucher = $event->intent?->voucher;
-        if (! $voucher || ($depositOnly && $voucher->voucher_type !== 'deposit')) {
+        if (! $voucher || ($depositOnly && ! $voucher->isDeposit())) {
             return null;
         }
 
-        $isDeposit = $voucher->voucher_type === 'deposit';
+        $isDeposit = $voucher->isDeposit();
 
         return $this->create([
             'customer_id' => $voucher->customer_id,
@@ -153,7 +154,7 @@ class CustomerNotificationService
     {
         return DB::transaction(function () use ($voucher) {
             $locked = PaymentVoucher::query()->with('order')->lockForUpdate()->findOrFail($voucher->id);
-            if ($locked->voucher_type !== 'deposit' || ! in_array($locked->status, [PaymentVoucher::STATUS_WAITING_PAYMENT, PaymentVoucher::STATUS_PARTIAL_PAID], true)) {
+            if (! $locked->isDeposit() || ! in_array($locked->status, [PaymentVoucher::STATUS_WAITING_PAYMENT, PaymentVoucher::STATUS_PARTIAL_PAID], true)) {
                 throw new HttpException(422, 'Phiếu không còn ở trạng thái có thể gửi nhắc thanh toán.');
             }
             $cooldown = max(5, (int) config('sepay.deposit_reminder_cooldown_minutes', 60));
@@ -186,7 +187,7 @@ class CustomerNotificationService
         });
     }
 
-    private function create(array $attributes): CustomerNotification
+    public function create(array $attributes): CustomerNotification
     {
         return CustomerNotification::query()->firstOrCreate(
             ['idempotency_key' => $attributes['idempotency_key']],
@@ -201,7 +202,7 @@ class CustomerNotificationService
 
     private function remainingVnd(PaymentVoucher $voucher): int
     {
-        return max(0, (int) round((float) $voucher->total_amount) - (int) round((float) $voucher->paid_amount));
+        return (int) $voucher->remaining_amount;
     }
 
     private function audit(string $action, PaymentVoucher $voucher, array $after): void

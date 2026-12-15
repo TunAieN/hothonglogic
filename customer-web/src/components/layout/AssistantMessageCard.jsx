@@ -31,6 +31,7 @@ export function ChatbotAnswerRenderer({ text, allowed = new Set() }) {
     } else { preview = blocks.slice(0, 3); rest = blocks.slice(3); }
   }
   const render = (block, index) => {
+    if (block.type === 'table') return <div key={index} className={styles.tableWrap}><table><thead><tr>{block.headers.map((cell, i) => <th key={i} scope="col"><InlineText text={cell} allowed={allowed} /></th>)}</tr></thead><tbody>{block.rows.map((row, i) => <tr key={i}>{block.headers.map((_, j) => <td key={j}><InlineText text={row[j] || ''} allowed={allowed} /></td>)}</tr>)}</tbody></table></div>;
     if (block.type === 'heading') return <h5 key={index} className={styles.sectionHeading}><InlineText text={block.text} allowed={allowed} /></h5>;
     if (block.items) {
       const List = block.type === 'ordered' ? 'ol' : 'ul';
@@ -52,11 +53,11 @@ const narrativeLabel = /^(hướng dẫn|instructions|lưu ý|ghi chú|cảnh b�
 function AnswerCard({ card, allowed, formatValue }) {
   if (!card || typeof card !== 'object') return null;
   const fields = card.fields && typeof card.fields === 'object' && !Array.isArray(card.fields) ? Object.entries(card.fields) : (card.fields == null ? [] : [['Thông tin', card.fields]]);
-  const narrative = fields.filter(([label, value]) => narrativeLabel.test(label) || displayText(value).length > 160);
+  const narrative = fields.filter(([label, value]) => narrativeLabel.test(label) || displayText(value).length > 72 || (!/^[\d\s.,%₫đVND/CNYkg–−:+()=-]+$/u.test(displayText(value)) && displayText(value).length > 40));
   const data = fields.filter(entry => !narrative.includes(entry));
   const title = displayText(card.title) || 'Thông tin từ hệ thống';
   const guidance = narrative.length && !data.length;
-  return <section className={styles.answerCard} aria-label={title}>
+  const content = <>
     <h4>{title}</h4>
     {!!data.length && <dl className={styles.dataFields}>{data.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{formatValue(label, value)}</dd></div>)}</dl>}
     {narrative.map(([label, value]) => <div className={styles.narrative} key={label}>
@@ -64,7 +65,8 @@ function AnswerCard({ card, allowed, formatValue }) {
       <ChatbotAnswerRenderer text={/^(lưu ý|ghi chú|cảnh báo|note|warning)$/iu.test(label) ? `${label}: ${value == null ? 'Chưa có thông tin' : displayText(value)}` : value == null ? 'Chưa có thông tin' : value} allowed={allowed} />
     </div>)}
     {safeAction(card.url) && <a className={styles.cardAction} href={card.url} {...externalAttributes(card.url)}>{card.type === 'login' ? 'Đăng nhập' : safeExternal(card.url) ? 'Liên hệ trực tiếp' : guidance ? routeLabel(card.url) || 'Xem hướng dẫn đầy đủ' : 'Xem chi tiết'}<ChevronRight size={17} aria-hidden="true" /></a>}
-  </section>;
+  </>;
+  return card.collapsed ? <details className={styles.answerCard}><summary>Xem thêm: {title}</summary>{content}</details> : <section className={styles.answerCard} aria-label={title}>{content}</section>;
 }
 
 export default function AssistantMessageCard({ message = {}, formatValue = (_, v) => displayText(v), onContact }) {

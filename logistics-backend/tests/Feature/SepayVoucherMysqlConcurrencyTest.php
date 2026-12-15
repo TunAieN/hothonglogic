@@ -67,7 +67,7 @@ class SepayVoucherMysqlConcurrencyTest extends TestCase
                     if ($argv[2] === 'cash') {
                         Illuminate\Support\Facades\Auth::loginUsingId((int)$argv[3]);
                         app(App\Services\Payments\PaymentVoucherService::class)->confirmTransaction($intent->payment_voucher_id,
-                            ['amount' => 518539, 'payment_method' => 'cash']);
+                            ['idempotency_key' => (string) \Illuminate\Support\Str::uuid(), 'amount' => 518539, 'payment_method' => 'cash']);
                         echo 'cash';
                     } else {
                         $payload = ['id' => 'race-'.$intent->id.($argv[2] === 'other_webhook' ? '-second' : ''),

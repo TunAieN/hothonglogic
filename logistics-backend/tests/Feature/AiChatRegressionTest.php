@@ -33,6 +33,34 @@ class AiChatRegressionTest extends TestCase
     private function providerCall(string $name,array $args=[]): array {return ['candidates'=>[['content'=>['role'=>'model','parts'=>[['functionCall'=>['name'=>$name,'args'=>$args?:new \stdClass()]]]]]]];}
     private function sendChat(string $text){return $this->postJson('/customer-portal/chat/messages',['message'=>$text,'request_id'=>(string)Str::uuid()]);}
 
+    public function test_runtime_chat_topics_public_private_and_multi_turn_keep_correlated_grounded_replies(): void
+    {
+        $tool = []; $seen = [];
+        Http::fake(function ($request) use (&$tool, &$seen) {
+            $seen[] = $request->data()['contents'];
+            return Http::response($this->providerCall($tool[0], $tool[1]));
+        });
+        $account = $this->account();
+        $cases = [
+            ['giới thiệu về bạn', 'get_public_guidance', ['topic'=>'services']],
+            ['Tư vấn dịch vụ mua hộ là gì?', 'get_public_guidance', ['topic'=>'purchase']],
+            ['Tư vấn vận chuyển thế nào?', 'get_public_guidance', ['topic'=>'delivery']],
+            ['Hỏi về phí dịch vụ', 'get_pricing_policy', []],
+            ['Hướng dẫn thanh toán là gì?', 'get_public_guidance', ['topic'=>'payments']],
+        ];
+        foreach ([false, true] as $private) {
+            if ($private) $this->actingAs($account, 'customer')->withSession(['customer_password_fingerprint'=>hash('sha256', $account->password)]);
+            foreach ($cases as [$question, $name, $args]) {
+                $tool = [$name, $args];
+                $response = $this->postJson('/customer-portal/'.($private?'chat':'public-chat').'/messages', ['message'=>$question, 'request_id'=>(string)Str::uuid()])->assertOk();
+                $this->assertNotEmpty($response->json('message.cards'));
+                $this->assertSame($response->json('message.correlation_id'), $response->headers->get('X-Request-ID'));
+            }
+        }
+        Http::assertSentCount(8); // General fee questions use the trusted pricing adapter directly.
+        $this->assertGreaterThan(1, count($seen[1])); // Previous turns actually reach the provider.
+    }
+
     public function test_daily_quota_opens_only_failed_model_and_respects_retry_info_across_requests(): void
     {
         $ok=['candidates'=>[['content'=>['parts'=>[['text'=>'ok']],'role'=>'model']]]];
@@ -101,7 +129,7 @@ class AiChatRegressionTest extends TestCase
     public function test_pricing_policy_survives_empty_routes_and_contains_source_values(): void
     {
         $mock=\Mockery::mock(app(\App\Http\Controllers\PublicPricingController::class));$mock->shouldReceive('index')->once()->andReturn(response()->json(['options'=>[],'weight_policy'=>['weight'=>'max(actual,volumetric)','bulky'=>'divide by 6000'],'exchange_rate'=>['rate'=>'3601.1234','updated_at'=>'2026-12-07T01:00:00Z','reference_stale'=>true],'purchase_fee'=>['message'=>'Xác nhận theo đơn'],'additional_services'=>[]]));$this->app->instance(\App\Http\Controllers\PublicPricingController::class,$mock);
-        $r=Request::create('/customer-portal/public-chat/messages');$r->setLaravelSession(app('session.store'));$cards=app(ChatToolRegistry::class)->execute('get_pricing_policy',[],$r,false)['cards'];$this->assertSame('3601.1234',$cards[0]['fields']['Tỷ giá đang áp dụng (VND/CNY)']);$this->assertSame('divide by 6000',$cards[0]['fields']['Hàng cồng kềnh']);
+        $r=Request::create('/customer-portal/public-chat/messages');$r->setLaravelSession(app('session.store'));$cards=app(ChatToolRegistry::class)->execute('get_pricing_policy',[],$r,false)['cards'];$this->assertSame('1 CNY = 3.601,1234 VNĐ',$cards[1]['fields']['Tỷ giá']);$this->assertStringNotContainsString('divide by 6000',json_encode($cards));
     }
 
     public function test_support_confirmation_retry_creates_one_case_with_same_idempotency_key(): void
@@ -162,7 +190,7 @@ class AiChatRegressionTest extends TestCase
         $this->assertCount(1,$cards);
         $text=mb_strtolower(json_encode($cards,JSON_UNESCAPED_UNICODE));foreach(['mua hộ','gom kiện','thanh toán','vận chuyển trung','số lượng tối thiểu'] as $fact)$this->assertStringContainsString($fact,$text);
         $purchase=$tools->execute('get_public_guidance',['topic'=>'purchase','route'=>'services'],$r,false)['cards'];$this->assertCount(1,$purchase);$this->assertSame('/dich-vu',$purchase[0]['url']);$this->assertStringContainsString('1688 là chợ bán buôn',$purchase[0]['fields']['Hướng dẫn']);
-        $topics=['navigation','services','account_access','cart','address','purchase','warehouse','delivery','payments','support','refunds','contacts','extension'];
+        $topics=['navigation','services','account_access','cart','address','purchase','warehouse','delivery','payments','support','refunds','contacts','extension','pricing','staff_purchase','staff_purchase_payments','staff_purchase_delivery','staff_purchase_tracking','product_selection','purchase_quote','purchase_consultation'];
         foreach(json_decode(file_get_contents(resource_path('ai/knowledge.json')),true) as $doc){$this->assertContains($doc['topic'],$topics);$this->assertTrue(app(\App\Services\Ai\KnowledgeRetriever::class)->approved($doc));}
     }
 

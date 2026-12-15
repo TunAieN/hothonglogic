@@ -48,13 +48,23 @@ export const EXTERNAL_ORDER_DRAFT_STORAGE_KEY = "external-order-draft";
 export const EXTERNAL_ORDER_DRAFTS_STORAGE_KEY = "external-order-drafts";
 
 export type ExternalOrderDraftItem = {
+  editor?: import('../orders/orderEditDraft').EditorMeta;
+  platform?: string;
+  product_id?: string;
+  selected_sku_id?: string | null;
+  selected_attributes?: Array<{name: string; value: string}>;
+  shop_id?: string | null;
+  shop_name?: string | null;
+  shop_source?: import('../../shared/types/order').ProductShopSource | null;
+  price_context?: unknown;
+  extracted_at?: string;
   source_item_id?: string | number;
   product_name: string;
   product_link: string;
   product_image?: string;
   variant?: string;
   quantity: number;
-  price_cny: number;
+  price_cny: number | null;
   note?: string;
   seller?: string;
   size?: string;
@@ -62,6 +72,14 @@ export type ExternalOrderDraftItem = {
 };
 
 export type ExternalOrderDraft = {
+  cart_id?: string;
+  creator_id?: string;
+  creator_name?: string;
+  checkout?: { delivery_method: string; collection_method: string; customer_address_id?: string; vn_warehouse_id?: string; warehouse_confirmed?: boolean; cross_border_service_id?: string; cross_border_route_id?: string; account_manager_id?: string; services?: import('./staffCheckoutApi').ValueAddedRequest[] };
+  used?: boolean;
+  order_id?: string;
+  order_code?: string;
+  cart_sync?: string;
   draft_id: string;
   source?: string;
   customer_id?: string | null;
@@ -73,7 +91,7 @@ export type ExternalOrderDraft = {
 const DRAFT_DUPLICATE_WINDOW_MS = 10_000;
 
 export const generateDraftId = () => {
-  return `DRAFT-${Date.now()}`;
+  return `DRAFT-${crypto.randomUUID()}`;
 };
 
 const normalizeOptionalString = (value?: string | null) => value?.trim() || "";
@@ -90,11 +108,13 @@ const getDraftSignature = (draft: Pick<ExternalOrderDraft, "source" | "customer_
       product_image: normalizeOptionalString(item.product_image),
       variant: normalizeOptionalString(item.variant),
       quantity: Number(item.quantity) || 0,
-      price_cny: Number(item.price_cny) || 0,
+      price_cny: item.price_cny == null ? null : Number(item.price_cny),
       note: normalizeOptionalString(item.note),
       seller: normalizeOptionalString(item.seller),
       size: normalizeOptionalString(item.size),
       color: normalizeOptionalString(item.color),
+      selected_sku_id: item.selected_sku_id ?? null,
+      shop_id: item.shop_id ?? null,
     })),
   });
 
@@ -199,6 +219,8 @@ export const addExternalOrderDraft = (draft: ExternalOrderDraft) => {
     items: draft.items || [],
   };
 
+  const sameId = drafts.find(row => row.draft_id === draftWithId.draft_id);
+  if (sameId) return sameId;
   const incomingSignature = getDraftSignature(draftWithId);
   const duplicatedDraft = drafts.find(
     (currentDraft) =>

@@ -145,6 +145,7 @@ export const ExportSlipDetailPage = () => {
       </Card>
       <Card title="Thông tin tài chính đã tất toán" className="shipping-panel shipping-financial-card">
         <DetailLine label="Tiền hàng">{formatDetailVnd(financials?.product_total)}</DetailLine>
+        <DetailLine label="Phí mua hộ">{formatDetailVnd(financials?.purchase_fee_total)}</DetailLine>
         <DetailLine label="Phí vận chuyển TQ → VN">{formatDetailVnd(financials?.weight_shipping_total)}</DetailLine>
         <DetailLine label="Phí giao nội địa GHN">{formatDetailVnd(financials?.domestic_shipping_total)}</DetailLine>
         <DetailLine label="Phụ phí">{formatDetailVnd(financials?.surcharge_total)}</DetailLine>

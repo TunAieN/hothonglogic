@@ -51,12 +51,21 @@ class InvoiceResolver
         return [
             'totalInvoices' => (clone $baseQuery)->count(),
             'paidInvoices' => (clone $baseQuery)
-                ->whereRaw('COALESCE(paid_amount, 0) >= COALESCE(total_amount, 0)')
+                ->where(fn($q)=>$this->paymentState($q,true))
                 ->count(),
             'unpaidInvoices' => (clone $baseQuery)
-                ->whereRaw('COALESCE(paid_amount, 0) < COALESCE(total_amount, 0)')
+                ->where(fn($q)=>$this->paymentState($q,false))
                 ->count(),
             'totalRevenue' => (float) (clone $baseQuery)->sum('total_amount'),
         ];
+    }
+
+    private function paymentState(Builder $query,bool $paid): void
+    {
+        $operator=$paid ? '>=' : '<';
+        $legacy='COALESCE(invoices.paid_amount,0) '.$operator.' COALESCE(invoices.total_amount,0)';
+        if(!\App\Services\Finance\FinancialSchema::installed()){$query->whereRaw($legacy);return;}
+        $query->where(fn($old)=>$old->whereDoesntHave('voucher',fn($v)=>$v->whereNotNull('financial_version'))->whereRaw($legacy))
+            ->orWhereHas('voucher',fn($v)=>$v->whereNotNull('financial_version')->whereRaw('('.\App\Models\PaymentVoucher::remainingSql().') '.($paid?'<= 0':'> 0')));
     }
 }

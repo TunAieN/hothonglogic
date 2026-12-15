@@ -57,7 +57,7 @@ class CrossBorderShipping
             : collect();
     }
 
-    public function requestSelection(Order $order, int $accountId, array $input): void
+    public function requestSelection(Order $order, ?int $accountId, array $input, ?int $staffId = null): void
     {
         if (! $this->enabled()) {
             abort_if(isset($input['cross_border_service_id']) || isset($input['cross_border_route_id']), 422, 'Lựa chọn dịch vụ Trung–Việt chưa được mở.');
@@ -72,9 +72,9 @@ class CrossBorderShipping
         $selection = new OrderCrossBorderService;
         $selection->forceFill([
             'order_id' => $order->id, 'service_id' => $offering->service_id,
-            'status' => 'confirmed', 'selected_at' => now(), 'confirmed_at' => now(), 'confirmed_by' => null, 'version' => 1,
+            'status' => 'confirmed', 'selected_at' => now(), 'confirmed_at' => now(), 'confirmed_by' => $staffId, 'version' => 1,
         ])->save();
-        $this->record($selection, 'cross_border_requested', null, $this->routeContext($offering), null, $accountId);
+        $this->record($selection, 'cross_border_requested', null, $this->routeContext($offering), $staffId, $accountId);
     }
 
     public function staffUpdate(Order $order, int $actor, array $input): void
@@ -169,6 +169,7 @@ class CrossBorderShipping
         abort_unless($this->enabled(), 404);
         DB::transaction(function () use ($order, $version, $change) {
             $order = Order::query()->lockForUpdate()->findOrFail($order->id);
+            ConsignmentScope::assertUnfunded((int) $order->id);
             abort_if(in_array($order->status, ['cancelled', 'shipped', 'delivered', 'completed', 'refunded', 'returned'], true), 409, 'Đơn không còn ở trạng thái có thể sửa dịch vụ.');
             $selection = $order->crossBorderSelection()->lockForUpdate()->firstOrFail();
             abort_unless($selection->version === $version, 409, 'Lựa chọn đã thay đổi. Vui lòng tải lại đơn.');

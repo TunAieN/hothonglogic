@@ -1,3 +1,4 @@
+import type { PaymentVoucher } from '../payment-vouchers/types';
 export type InvoiceStatus = "draft" | "pending" | "partially_paid" | "paid" | "overdue" | "cancelled";
 
 export type PaymentMethod = "cash" | "bank_transfer" | "e_wallet" | "other";
@@ -45,6 +46,8 @@ export type InvoiceActivity = {
 };
 
 export type Invoice = {
+  financial_position?: PaymentVoucher['financial_position'];
+  financial_adjustments?: PaymentVoucher['financial_adjustments'];
   id: string;
   invoice_code: string;
   payment_voucher_id?: string | null;

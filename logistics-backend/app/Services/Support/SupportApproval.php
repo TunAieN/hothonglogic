@@ -179,11 +179,32 @@ class SupportApproval
         abort_if($status==='rejected',422,'Nghĩa vụ đã duyệt không được xóa bằng trạng thái từ chối. Chờ bổ sung và trả sai lệch về CSKH.');
         $case=$work->supportCase;
         if($work->details['execution_role']==='source_cancellation')abort_unless($case->order?->status==='cancelled',422,'Order chưa hủy thành công trong module nguồn; không thể hoàn tất bằng ghi chú.');
-        if($work->details['execution_role']==='financial_settlement')abort_unless($this->settled($case),422,'Chưa có kết quả hoàn thực tế đã đối soát. Không thể dùng văn bản thay giao dịch ví.');
+        if($work->details['execution_role']==='financial_settlement')abort_unless($this->settled($case),422,'Chưa quyết toán tài chính: cần chứng từ giảm đã ghi sổ và khoản hoàn thực tế đã đối soát nếu có tiền thừa. Không dùng văn bản thay giao dịch.');
+    }
+
+    public function financialCaseSettled(SupportCase $case): ?bool
+    {
+        if(!\App\Services\Finance\FinancialSchema::installed() || !$case->order?->financial_policy_version)return null;
+        if(!\App\Models\FinancialAdjustment::where('support_case_id',$case->id)->where('status','posted')->exists())return false;
+        return $this->settled($case);
     }
 
     private function settled(SupportCase $case): bool
     {
+        if(\App\Services\Finance\FinancialSchema::installed() && $case->order?->financial_policy_version
+            && \App\Models\FinancialAdjustment::where('support_case_id',$case->id)->where('status','posted')->exists()){
+            if(\App\Models\FinancialAdjustment::where('support_case_id',$case->id)->whereIn('status',['draft','pending_approval','approved'])->exists())return false;
+            if(\App\Models\RefundAllocation::whereHas('refund',fn($q)=>$q->where('support_case_id',$case->id))->whereIn('status',['reserved','executed'])->exists())return false;
+            $position=app(\App\Services\Finance\FinancialReadService::class)->orderPosition($case->order);
+            if(!$position['trusted'] || $position['excess_vnd']>0)return false;
+            foreach($case->refunds()->where('status','!=','rejected')->get() as $refund){
+                if($refund->status!=='reconciled')return false;
+                if($refund->settlement_method==='wallet'){try{app(CaseRefundService::class)->verifyCredit($case,$refund);}catch(\Symfony\Component\HttpKernel\Exception\HttpException $e){return false;}}
+                elseif(!$refund->receipt_attachment_id || !$refund->payment_reference)return false;
+            }
+            if($case->type==='cancel' && $case->order->status!=='cancelled')return app(CancellationEligibility::class)->inspect($case->order)['can_cancel'];
+            return true; // A posted debt reduction needs no fabricated cash refund.
+        }
         $refunds=$case->refunds()->where('status','!=','rejected')->get();
         if($refunds->isEmpty()||!$refunds->every(fn($r)=>$r->status==='reconciled'))return false;
         foreach($refunds as$r){
@@ -202,7 +223,8 @@ class SupportApproval
             if($case->workItems()->where('details->parent_work_id',$w->id)->where('required',true)->whereNotIn('status',['completed','rejected'])->exists())continue;
             $role=$w->details['execution_role'];if(!(($role==='source_cancellation'&&$case->order?->status==='cancelled')||($role==='financial_settlement'&&$this->settled($case))))continue;
             $proof=$role==='source_cancellation'?CaseResolution::where('support_case_id',$case->id)->value('evidence_attachment_id'):$case->refunds()->where('status','reconciled')->value('basis_attachment_id');
-            $w->update(['status'=>'completed','result'=>$role==='source_cancellation'?'Order đã được hủy tại nghiệp vụ nguồn.':'Khoản hoàn đã có giao dịch thực và được đối soát.','evidence_attachment_id'=>$proof,'version'=>$w->version+1]);
+            $financialProof=\App\Services\Finance\FinancialSchema::installed() ? \App\Models\FinancialAdjustment::where('support_case_id',$case->id)->where('status','posted')->latest('id')->value('evidence_attachment_id') : null;
+            $w->update(['status'=>'completed','result'=>$role==='source_cancellation'?'Order đã được hủy tại nghiệp vụ nguồn.':($financialProof?'Điều chỉnh đã ghi sổ; tiền thừa đã được quyết toán nếu phát sinh. Khoản giảm công nợ không tạo giao dịch hoàn giả.':'Khoản hoàn đã có giao dịch thực và được đối soát.'),'evidence_attachment_id'=>$proof ?? $financialProof,'version'=>$w->version+1]);
             app(SupportCaseService::class)->record($case,'work_updated',['work_id'=>$w->id,'status'=>'completed','department'=>$w->department,'completed_by'=>$actor->id,'completed_at'=>now()->toISOString()],$actor->id,null,true);app(SupportWorkHandoff::class)->completed($case,$w,$actor);
         }
     }

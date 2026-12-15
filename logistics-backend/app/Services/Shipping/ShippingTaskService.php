@@ -136,7 +136,9 @@ class ShippingTaskService
     {
         BusinessWriteGuard::assertEnabled(__METHOD__);
 
-        $this->ensurePermission('shipping_tasks.create');
+        $actor = $this->creationActor();
+        // Legacy clients may still send an assignee. Creation always belongs to the authenticated actor.
+        $input['delivery_staff_id'] = $actor->id;
         $validated = Validator::make($input, [
             'order_ids' => ['required', 'array', 'min:1'],
             'order_ids.*' => ['required', 'integer', Rule::exists('orders', 'id')],
@@ -162,6 +164,7 @@ class ShippingTaskService
         sort($orderIds);
 
         return DB::transaction(function () use ($validated, $orderIds, $draft) {
+            $actor = $this->creationActor(true);
             $orders = Order::query()
                 ->with('customer')
                 ->whereIn('id', $orderIds)
@@ -270,7 +273,7 @@ class ShippingTaskService
                 'note' => $validated['note'] ?? null,
                 'transport_note' => $validated['transport_note'] ?? null,
                 ...($isCod ? ['staging_cargo_description' => $cargo] : []),
-                'created_by' => Auth::id(),
+                'created_by' => $actor->id,
             ]);
             $task->update(['task_code' => $this->datedCode('NVX', $task->id, $task->created_at)]);
             $voucherIds = $packages->pluck('payment_voucher_id')->filter()->unique()->map(fn ($id) => (int) $id)->values()->all();
@@ -309,7 +312,7 @@ class ShippingTaskService
                     ? $deliveryAddresses->first()
                     : ($customerIds->count() === 1 ? $orders->first()->customer?->address : null),
                 'delivery_staff_id' => $validated['delivery_staff_id'],
-                'created_by' => Auth::id(),
+                'created_by' => $actor->id,
                 'scheduled_delivery_date' => $validated['scheduled_delivery_date'],
                 'status' => 'pending',
                 'note' => $validated['note'] ?? null,
@@ -328,6 +331,8 @@ class ShippingTaskService
             ]);
 
             $this->audit('create_shipping_task', $task, [
+                'delivery_staff_id' => $actor->id,
+                'created_by' => $actor->id,
                 'order_ids' => $orderIds,
                 'vn_package_ids' => $packages->pluck('id')->all(),
                 'export_slip_id' => $slip->id,
@@ -478,6 +483,9 @@ class ShippingTaskService
                 VnPackage::query()
                     ->whereIn('id', $task->exportSlip->items->pluck('vn_package_id'))
                     ->update(['delivery_status' => $deliveryStatus]);
+                if ($status === ShippingTask::STATUS_COMPLETED) {
+                    app(\App\Services\Orders\ConsignmentDelivery::class)->synchronize($task->exportSlip->items->pluck('vn_package_id')->all());
+                }
             }
 
             $this->audit('update_shipping_task_status', $task, [
@@ -1074,6 +1082,17 @@ class ShippingTaskService
     private function ensurePermission(string $permission): void
     {
         app(PermissionService::class)->authorize(Auth::user(), $permission);
+    }
+
+    public function creationActor(bool $lock = false): User
+    {
+        abort_unless(Auth::id(), 401, 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
+        $query = User::query()->with('role')->whereKey(Auth::id());
+        $actor = ($lock ? $query->lockForUpdate() : $query)->first();
+        abort_unless($actor && $actor->status === 'active', 403, 'Tài khoản không còn hoạt động. Không thể tạo nhiệm vụ xuất hàng.');
+        app(PermissionService::class)->authorize($actor, 'shipping_tasks.create');
+
+        return $actor;
     }
 
     private function audit(string $action, object $entity, array $after): void

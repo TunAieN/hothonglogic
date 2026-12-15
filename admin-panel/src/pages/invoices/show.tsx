@@ -23,6 +23,7 @@ import { fetchInvoice } from "./api";
 import { formatDate, formatDateTime, getOverdueDays, invoiceTypeLabels, money, paymentMethodLabels, safeText } from "./invoiceUtils";
 import { InvoiceStatusTag } from "./InvoiceStatusTag";
 import { DetailMetric } from "../../components/admin-detail/DetailMetric";
+import { FinancialPositionCard } from '../payment-vouchers/FinancialPositionCard';
 import "./invoice-pages.css";
 
 const { Text, Title } = Typography;
@@ -133,6 +134,7 @@ export const InvoiceDetailPage = () => {
         <DetailMetric icon={<CalendarOutlined />} label="Ngày đến hạn" value={formatDate(invoice.due_at)} />
       </div>
 
+      {invoice.financial_position && <FinancialPositionCard voucher={{financial_position:invoice.financial_position,financial_adjustments:invoice.financial_adjustments,invoice:{invoice_code:invoice.invoice_code}}} />}
       <div className="invoice-detail-grid">
         <main className="invoice-detail-main">
           <div className="invoice-detail-info-grid">

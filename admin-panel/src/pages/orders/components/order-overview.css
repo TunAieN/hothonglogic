@@ -1,0 +1,85 @@
+/* Only the three overview cards. Header, journey and business tabs stay separate. */
+.order-workspace__overview {
+  grid-template-columns: minmax(0, 1.85fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: stretch;
+}
+.order-workspace__overview-left { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.order-workspace__overview .order-workspace__customer-strip,
+.order-workspace__overview .order-workspace__products { padding: 14px 16px; box-shadow: 0 2px 8px #102b5008; }
+.order-workspace__overview .order-workspace__section-heading { margin-bottom: 10px; gap: 8px; }
+.order-workspace__overview .order-workspace__section-heading > .anticon { padding: 5px; border-radius: 7px; font-size: 17px; }
+.order-workspace__overview .order-workspace__section-heading h4 { font-size: 16px; line-height: 1.4; }
+.order-workspace__customer-profile { display: flex; align-items: flex-start; gap: 16px; }
+.order-workspace__customer-avatar { display: grid; place-items: center; flex: 0 0 52px; height: 52px; margin-top: 4px; border-radius: 12px; color: var(--order-blue); background: var(--order-blue-soft); font-size: 20px; font-weight: 700; }
+.order-workspace__customer-facts { flex: 1; min-width: 0; margin: 0; font-size: 13px; }
+.order-workspace__customer-facts > div { display: grid; grid-template-columns: 145px minmax(0, 1fr); gap: 10px; padding: 5px 0; line-height: 1.5; }
+.order-workspace__customer-facts > div + div { border-top: 1px solid #edf1f7; }
+.order-workspace__customer-facts dt { display: flex; align-items: baseline; gap: 8px; color: #60718a; }
+.order-workspace__customer-facts dt .anticon { color: var(--order-navy); }
+.order-workspace__customer-facts dd { margin: 0; min-width: 0; color: var(--order-navy); font-weight: 600; overflow-wrap: anywhere; }
+.order-workspace__overview .order-workspace__products { container-type: normal; }
+.order-workspace__product-list { max-height: clamp(190px, 34dvh, 400px); overflow: auto; overscroll-behavior: contain; }
+.order-workspace__overview .order-workspace__products .ant-table-container { overflow: visible; }
+.order-workspace__overview .ant-table-thead > tr > th { position: sticky; top: 0; z-index: 1; background: #eef3fa; padding: 8px 6px; white-space: nowrap; }
+.order-workspace__overview .ant-table-tbody > tr { height: 64px; }
+.order-workspace__overview .ant-table-tbody > tr > td { padding: 7px 6px; border-bottom-color: #edf1f7; }
+.order-workspace__overview .ant-table-tbody > tr > td:nth-child(n+3) { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.order-workspace__overview .order-workspace__product-copy { flex: 1; }
+.order-workspace__overview .order-workspace__product-name { overflow-wrap: anywhere; }
+.order-workspace__overview .order-workspace__product-meta { gap: 6px; flex-wrap: wrap; }
+.order-workspace__overview .order-workspace__product-sku { flex: 1 1 100px; }
+.order-workspace__overview .order-workspace__product-meta .ant-btn { flex: 0 0 auto; }
+
+/* Size containment lets the left content determine the grid row, never the finances. */
+.order-workspace__overview .order-workspace__summary { contain: size; grid-column: auto; display: flex; flex-direction: column; min-height: 0; padding: 0; overflow: hidden; box-shadow: 0 2px 8px #102b5008; }
+.order-workspace__overview .order-workspace__summary > .order-workspace__section-heading { flex: 0 0 auto; padding: 12px 14px; margin: 0; background: linear-gradient(115deg, var(--order-navy), #194c94); color: white; }
+.order-workspace__overview .order-workspace__summary > .order-workspace__section-heading h4 { color: white; }
+.order-workspace__overview .order-workspace__summary > .order-workspace__section-heading > .anticon { padding: 0; color: white; background: transparent; }
+.order-workspace__overview .order-workspace__summary-content { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 8px 12px 12px; overscroll-behavior: contain; }
+.order-workspace__overview .order-workspace__summary-row { padding: 7px 0; gap: 8px; font-size: 13px; border-bottom: 1px solid #edf1f7; }
+.order-workspace__overview .order-workspace__summary-row > span { display: flex; align-items: center; gap: 7px; }
+.order-workspace__overview .order-workspace__summary-row strong { font-variant-numeric: tabular-nums; }
+.order-workspace__overview .order-workspace__summary-deposit { margin: 10px 0; padding: 10px; gap: 8px; font-size: 13px; align-items: flex-start; }
+.order-workspace__overview .order-workspace__summary-deposit strong { font-size: 15px; }
+.order-workspace__overview .order-workspace__deposit-value { min-width: 0; }
+.order-workspace__overview .order-workspace__deposit-value .ant-tag { white-space: normal; text-align: right; line-height: 1.5; }
+.order-workspace__overview .order-fee__compact { padding: 10px; }
+.order-workspace__overview .order-fee { margin-top: 10px; padding-top: 10px; }
+.order-workspace__overview .order-fee__heading { gap: 6px; font-size: 13px; }
+.order-workspace__overview .order-fee__heading .ant-tag { white-space: normal; }
+.order-workspace__overview .order-fee__amount { font-size: 22px; margin: 5px 0; }
+.order-workspace__overview .order-fee__chips { gap: 4px; }
+.order-workspace__overview .order-fee__chips > span { white-space: normal; overflow-wrap: anywhere; }
+.order-workspace__overview .order-fee__position { padding: 10px 0 0; margin-top: 10px; }
+.order-workspace__overview .order-fee__position dl { gap: 6px; }
+.order-workspace__overview .order-fee__position dl > div { gap: 8px; padding: 0; }
+.order-workspace__overview .order-fee__position dd { overflow-wrap: anywhere; }
+.order-workspace__overview .order-workspace__summary-footer { flex: 0 0 auto; padding: 10px 12px; border-top: 1px solid #e5ebf4; background: white; }
+.order-workspace__overview .order-workspace__summary-footer:empty { display: none; }
+.order-workspace__overview .order-workspace__summary-footer .order-fee__details-button { margin: 0; }
+.order-workspace__summary-content,
+.order-workspace__product-list { scrollbar-width: thin; scrollbar-color: #a9bdd5 #f4f7fc; transition: scrollbar-color .15s ease; }
+.order-workspace__summary-content::-webkit-scrollbar,
+.order-workspace__product-list::-webkit-scrollbar { width: 6px; height: 6px; }
+.order-workspace__summary-content::-webkit-scrollbar-track,
+.order-workspace__product-list::-webkit-scrollbar-track { background: #f4f7fc; border-radius: 6px; }
+.order-workspace__summary-content::-webkit-scrollbar-thumb,
+.order-workspace__product-list::-webkit-scrollbar-thumb { background: #a9bdd5; border-radius: 6px; transition: background-color .15s ease; }
+.order-workspace__summary-content:hover,
+.order-workspace__product-list:hover { scrollbar-color: #748fae #f4f7fc; }
+.order-workspace__summary-content::-webkit-scrollbar-thumb:hover,
+.order-workspace__product-list::-webkit-scrollbar-thumb:hover { background: #748fae; }
+@media (max-width: 1100px) {
+  .order-workspace__overview { grid-template-columns: minmax(0, 1fr); }
+  .order-workspace__overview .order-workspace__summary { contain: none; max-height: min(680px, 75dvh); }
+}
+@media (max-width: 600px) {
+  .order-workspace__customer-profile { gap: 10px; }
+  .order-workspace__customer-avatar { flex-basis: 38px; height: 38px; font-size: 16px; }
+  .order-workspace__customer-facts > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .order-workspace__customer-facts dd { padding-left: 22px; }
+  .order-workspace__product-list .ant-table { min-width: 510px; }
+  .order-workspace__overview .order-workspace__products .ant-table-thead > tr > th,
+  .order-workspace__overview .order-workspace__products .ant-table-tbody > tr > td { display: table-cell; }
+}

@@ -1,101 +1,125 @@
-import { initializeExtensionStorage } from "../storage/settings.js";
-import {
-    addCartItem,
-    clearCart,
-    getCart,
-    removeCartItem,
-} from "../storage/cart.js";
-import { MESSAGE_TYPES } from "../shared/constants.js";
-
-// Listen for extension installation
+import { initializeExtensionStorage, loadExtensionSettings } from '../storage/settings.js';
+import { addCartItem, clearCart, getCart, removeCartItem } from '../storage/cart.js';
+import { extractAdminProduct, supportedProductUrl, productIdentity } from './extraction.js';
+import { graphqlRequest } from '../api/graphqlClient.js';
+import { refreshAdminSku, refreshAdminSkuFromUrl } from './sku-refresh.js';
+import { authenticatedStaff, registerHandoff, syncHandoff, syncPendingHandoffs } from './staff-order-sync.js';
 chrome.runtime.onInstalled.addListener(() => {
-    // Enable Side Panel to open on action click
-    void chrome.sidePanel
-        .setPanelBehavior({ openPanelOnActionClick: true })
-        .catch((error) => console.warn("Unable to configure side panel behavior:", error));
-
-    // Initialize only missing values so updates do not erase user state.
+    void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => { });
     void initializeExtensionStorage();
 });
-
-// Listen for messages from content script or popup
+const ownPage = sender => sender.id === chrome.runtime.id && !sender.tab && sender.url?.startsWith(chrome.runtime.getURL(''));
+let cartWrites = Promise.resolve();
+const cartChange = fn => { const task = cartWrites.then(fn); cartWrites = task.catch(() => { }); return task; };
+chrome.runtime.onStartup.addListener(() => { void cartChange(syncPendingHandoffs).catch(() => {}); });
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+    if (!ownPage(sender))
+        return false;
     const handlers = {
-        [MESSAGE_TYPES.ADD_TO_CART]: () => addCartItem(request.data),
-        [MESSAGE_TYPES.GET_CART]: () => getCart(),
-        [MESSAGE_TYPES.CLEAR_CART]: () => clearCart(),
-        [MESSAGE_TYPES.REMOVE_FROM_CART]: () => removeCartItem(request.index),
-        [MESSAGE_TYPES.OPEN_LOGIN]: async () => {
-            await chrome.windows.create({
-                url: chrome.runtime.getURL("login/login.html"),
-                type: "popup",
-                width: 400,
-                height: 600,
-            });
+        STAFF_REGISTER_HANDOFF: () => cartChange(() => registerHandoff(request.payload)),
+        STAFF_SYNC_PENDING: () => cartChange(syncPendingHandoffs),
+        STAFF_CART_SAVE: () => cartChange(async () => {
+            const current = await getCart();
+            if (!Array.isArray(request.cart) || JSON.stringify(current) !== JSON.stringify(request.expected)) throw new Error('CART_CHANGED');
+            await chrome.storage.local.set({ cart: request.cart }); return request.cart;
+        }),
+        ADMIN_REFRESH_SKU: () => {
+            if (!Number.isInteger(request.tab_id) || typeof request.sku_id !== 'string' || typeof request.request_id !== 'string' || request.request_id.length > 80)
+                throw new Error('INVALID_REQUEST');
+            return refreshAdminSku(request.tab_id, request.sku_id, request.request_id);
+        },
+        addToCart: () => cartChange(() => addCartItem(request.data)), getCart, clearCart: () => cartChange(clearCart), removeFromCart: () => cartChange(() => removeCartItem(request.index)),
+        ADMIN_EXTRACT_PRODUCT: () => {
+            if (!Number.isInteger(request.tab_id) || typeof request.request_id !== 'string' || request.request_id.length > 80)
+                throw new Error('INVALID_REQUEST');
+            return extractAdminProduct(request.tab_id, request.request_id);
         },
     };
-
-    const handler = handlers[request.action];
-    if (!handler) return false;
-
-    handler()
-        .then((data) => sendResponse({ success: true, data }))
-        .catch((error) => sendResponse({ success: false, error: error.message }));
+    if (!handlers[request.action])
+        return false;
+    Promise.resolve().then(handlers[request.action]).then(data => sendResponse({ success: true, data })).catch(error => sendResponse({ success: false, error: /^[A-Z_]+$/.test(error.message) ? error.message : 'ADMIN_OPERATION_FAILED' }));
     return true;
 });
-
-// Badge update to show cart count
-chrome.storage.onChanged.addListener((changes, namespace) => {
-    if (changes.cart) {
-        const cartCount = changes.cart.newValue?.length || 0;
-        chrome.action.setBadgeText({
-            text: cartCount > 0 ? cartCount.toString() : ''
-        });
-        chrome.action.setBadgeBackgroundColor({ color: '#FF5722' });
-    }
-});
-
-const staffOriginAllowed = (origin) => (chrome.runtime.getManifest().externally_connectable?.matches || []).some((pattern) => {
-    try {
-        const allowed = new URL(pattern.replace(/\*$/, ""));
-        const candidate = new URL(origin);
-        return allowed.protocol === candidate.protocol && allowed.hostname === candidate.hostname;
-    } catch { return false; }
-});
-const supportedProductUrl = (value) => {
-    try {
-        const url = new URL(value);
-        return ["http:", "https:"].includes(url.protocol) && ["taobao.com", "tmall.com", "1688.com"].some((root) => url.hostname === root || url.hostname.endsWith(`.${root}`));
-    } catch { return false; }
-};
-const waitForProductTab = (tabId) => new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => finish(() => reject(new Error("PAGE_LOAD_TIMEOUT"))), 45000);
-    const listener = (changedId, info) => { if (changedId === tabId && info.status === "complete") finish(resolve); };
-    const finish = (callback) => { clearTimeout(timeout); chrome.tabs.onUpdated.removeListener(listener); callback(); };
+chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local' && changes.cart) {
+    void chrome.action.setBadgeText({ text: changes.cart.newValue?.length ? String(changes.cart.newValue.length) : '' });
+    void chrome.action.setBadgeBackgroundColor({ color: '#0064f5' });
+} });
+export const staffOriginAllowed = origin => ['http://localhost:5174', 'http://127.0.0.1:5174'].includes(origin);
+const waitForProductTab = tabId => new Promise((resolve, reject) => {
+    let finished = false;
+    const finish = error => { if (finished)
+        return; finished = true; clearTimeout(timer); chrome.tabs.onUpdated.removeListener(listener); error ? reject(error) : resolve(); };
+    const listener = (id, info) => { if (id === tabId && info.status === 'complete')
+        finish(); };
+    const timer = setTimeout(() => finish(new Error('PAGE_LOAD_TIMEOUT')), 30000);
     chrome.tabs.onUpdated.addListener(listener);
-    chrome.tabs.get(tabId).then((tab) => { if (tab.status === "complete") finish(resolve); }).catch(() => finish(() => reject(new Error("TAB_CLOSED"))));
+    chrome.tabs.get(tabId).then(tab => { if (tab.status === 'complete')
+        finish(); }).catch(() => finish(new Error('TAB_CLOSED')));
 });
-
+let externalBusy = false;
 chrome.runtime.onMessageExternal.addListener((request, sender, sendResponse) => {
-    let origin = "";
-    try { origin = new URL(sender.url || sender.origin).origin; } catch {}
-    if (!staffOriginAllowed(origin) || request?.type !== "STAFF_PRODUCT_EXTRACT" || request.protocol_version !== "1.0" || !supportedProductUrl(request.product_url)) {
-        sendResponse({ ok: false, error: { code: "INVALID_EXTERNAL_REQUEST" } });
+    let origin = '';
+    try {
+        origin = new URL(sender.url || sender.origin).origin;
+    }
+    catch { }
+    if (staffOriginAllowed(origin) && request?.protocol_version === '1.0' && ['STAFF_CART_SYNC','STAFF_OPEN_CART'].includes(request.type)) {
+        (async () => {
+            const { actor } = await authenticatedStaff();
+            if (String(request.actor_id || '') !== String(actor.id)) throw new Error('STAFF_IDENTITY_MISMATCH');
+            if (request.type === 'STAFF_CART_SYNC') {
+                if (typeof request.draft_id !== 'string' || !/^[a-zA-Z0-9-]{10,100}$/.test(request.draft_id)) throw new Error('INVALID_REQUEST');
+                return cartChange(() => syncHandoff(request.draft_id));
+            }
+            const tab = await chrome.tabs.create({ url: chrome.runtime.getURL('popup/popup.html?view=cart') });
+            return { status: 'opened', actor_id: String(actor.id), tab_id: tab.id };
+        })().then(data => sendResponse({ok:true,data})).catch(error => sendResponse({ok:false,error:{code:/^[A-Z_]+$/.test(error.message)?error.message:'CART_SYNC_FAILED'}}));
+        return true;
+    }
+    const skuRefresh = request?.type === 'STAFF_SKU_REFRESH';
+    if (!staffOriginAllowed(origin) || !['STAFF_PRODUCT_EXTRACT', 'STAFF_SKU_REFRESH'].includes(request?.type) || request.protocol_version !== '1.0' || !supportedProductUrl(request.product_url)
+        || (skuRefresh && (typeof request.sku_id !== 'string' || !/^[0-9]{1,40}$/.test(request.sku_id)))) {
+        sendResponse({ ok: false, error: { code: 'INVALID_EXTERNAL_REQUEST' } });
         return false;
     }
+    if (externalBusy) {
+        sendResponse({ ok: false, error: { code: 'ADMIN_EXTRACTION_BUSY' } });
+        return false;
+    }
+    externalBusy = true;
     (async () => {
-        const tab = await chrome.tabs.create({ url: request.product_url, active: false });
+        let tab;
+        let createdTab = false;
         try {
-            await waitForProductTab(tab.id);
-            let response;
-            try { response = await chrome.tabs.sendMessage(tab.id, { action: MESSAGE_TYPES.EXTRACT_PRODUCT }); }
-            catch {
-                await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["shared/1688-rendered-price.js", "shared/sku-extractor.js", "shared/product-contract.js", "content/scraper.js", "content/content.js"] });
-                response = await chrome.tabs.sendMessage(tab.id, { action: MESSAGE_TYPES.EXTRACT_PRODUCT });
+            const settings = await loadExtensionSettings();
+            if (!settings.token)
+                throw new Error('STAFF_LOGIN_REQUIRED');
+            const auth = await graphqlRequest({ endpoint: settings.apiEndpoint, token: settings.token, query: 'query { me { id } }' });
+            if (!auth.me)
+                throw new Error('STAFF_LOGIN_REQUIRED');
+            if (skuRefresh) {
+                const product = await refreshAdminSkuFromUrl(request.product_url, request.sku_id, crypto.randomUUID());
+                sendResponse({ ok: true, product });
+                return;
             }
-            sendResponse(response?.success ? { ok: true, product: response.data } : { ok: false, error: { code: "EXTRACTION_FAILED" }, tab_id: tab.id });
-            if (response?.success && response.data?.extraction_status !== "unavailable") await chrome.tabs.remove(tab.id).catch(() => {});
-        } catch (error) { sendResponse({ ok: false, error: { code: error.message }, tab_id: tab.id }); }
+            const candidates = await chrome.tabs.query({});
+            tab = candidates.find(candidate => supportedProductUrl(candidate.url) && productIdentity(candidate.url) === productIdentity(request.product_url));
+            if (!tab) {
+                tab = await chrome.tabs.create({ url: request.product_url, active: false });
+                createdTab = true;
+            }
+            await waitForProductTab(tab.id);
+            const product = await extractAdminProduct(tab.id, crypto.randomUUID());
+            sendResponse({ ok: true, product, tab_id: product.extraction_status === 'success' ? null : tab.id });
+            if (createdTab && product.extraction_status === 'success')
+                await chrome.tabs.remove(tab.id).catch(() => { });
+        }
+        catch (error) {
+            sendResponse({ ok: false, error: { code: /^[A-Z_]+$/.test(error.message) ? error.message : 'EXTRACTION_FAILED' }, tab_id: tab?.id });
+        }
+        finally {
+            externalBusy = false;
+        }
     })();
     return true;
 });

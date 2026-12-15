@@ -8,15 +8,15 @@ export const ExternalOrderLayout = ({ children }: { children: ReactNode }) => {
     <Layout
       style={{
         minHeight: "100vh",
-        background: `linear-gradient(180deg, ${token.colorBgLayout} 0%, #fff7ed 100%)`,
+        background: `linear-gradient(180deg, ${token.colorBgLayout} 0%, #eef4fc 100%)`,
       }}
     >
       <Layout.Content
         style={{
           width: "100%",
-          maxWidth: 1440,
+          maxWidth: 1920,
           margin: "0 auto",
-          padding: "32px 20px 48px",
+          padding: "24px 24px 40px",
         }}
       >
         {children}

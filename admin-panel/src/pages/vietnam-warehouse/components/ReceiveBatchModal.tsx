@@ -186,7 +186,7 @@ export const ReceiveBatchModal = ({ open, batch, expectedPackages, receivedPacka
           {summary.batchWeightMismatch || summary.containerMismatch ? <Alert type={summary.batchResolutionPending ? "warning" : "success"} showIcon message={summary.batchResolutionPending ? "Lô có chênh lệch ở bước tiếp nhận" : "Chênh lệch lô đã được xử lý"} description={<Space wrap><span>{summary.batchWeightMismatch ? "Khối lượng lô không khớp. " : ""}{summary.containerMismatch ? "Số bao/thùng không khớp. " : ""}</span>{summary.batchResolutionPending ? <Button size="small" type="primary" ghost onClick={() => setResolutionOpen(true)}>Ghi nhận kết quả xử lý</Button> : null}</Space>} /> : null}
 
           <Card size="small" className="vn-reconcile-scan" title={<Space><ScanOutlined /> Quét mã vận đơn</Space>}>
-            <Form<ReceivePackageFormValues> form={form} layout="vertical">
+            <Form<ReceivePackageFormValues> name="vnPackageScan" form={form} layout="vertical">
               <Row gutter={[14, 10]}>
                 <Col xs={24} sm={24} md={8} xl={8}><Form.Item label="Mã vận đơn" name="trackingCode" rules={[{ required: true, message: "Quét hoặc nhập mã vận đơn." }]}><Input autoFocus size="large" suffix={<BarcodeOutlined className="vn-reconcile-scan__barcode" aria-hidden />} placeholder="Quét barcode / nhập mã rồi Enter" onPressEnter={() => void handleScan()} /></Form.Item></Col>
                 <Col xs={24} sm={12} md={8} xl={4}><Form.Item label="Khối lượng VN" name="weight" rules={[{ required: true, message: "Nhập khối lượng." }]}><InputNumber min={0.01} precision={2} addonAfter="kg" rootClassName="vn-reconcile-number" style={{ width: "100%" }} /></Form.Item></Col>
@@ -240,7 +240,7 @@ export const ReceiveBatchModal = ({ open, batch, expectedPackages, receivedPacka
       >
         <Alert className="vn-item-inspection-guide" type="info" showIcon message="Đối chiếu từng item theo danh sách kho Trung Quốc"
           description="Nhân viên phải nhập số lượng thực nhận và tình trạng cho tất cả item. Hệ thống tự phát hiện thiếu/thừa hoặc hư hỏng." />
-        <Form form={itemForm} component={false}>
+        <Form name="vnPackageItemInspection" form={itemForm} component={false}>
           <Form.List name="items">{(fields) => <Table className="vn-item-inspection-table" pagination={false} rowKey="key"
             dataSource={fields} tableLayout="fixed" scroll={{ x: 1320 }} size="small" columns={[
             {

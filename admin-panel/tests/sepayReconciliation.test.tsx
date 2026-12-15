@@ -3,8 +3,8 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import type { SepayEvent } from '../src/pages/sepay-reconciliation/api';
-const mocks = vi.hoisted(() => ({ fetch: vi.fn(), retry: vi.fn(), confirm: true }));
-vi.mock('../src/pages/sepay-reconciliation/api', () => ({ fetchSepayEvents: mocks.fetch, retrySepayEvent: mocks.retry }));
+const mocks = vi.hoisted(() => ({ fetch: vi.fn(), lookup: vi.fn(), retry: vi.fn(), confirm: true }));
+vi.mock('../src/pages/sepay-reconciliation/api', () => ({ fetchSepayEvents: mocks.fetch, fetchLookupSepayEvent: mocks.lookup, retrySepayEvent: mocks.retry }));
 vi.mock('../src/shared/auth/Can', () => ({ Can: ({ permission, children }) => permission === 'payments.confirm' && !mocks.confirm ? null : children }));
 vi.mock('react-router', () => ({ MemoryRouter: ({ children }) => children, Link: ({ to, children, ...props }) => <a href={to} {...props}>{children}</a> }));
 import { SepayReconciliationPage } from '../src/pages/sepay-reconciliation';
@@ -19,11 +19,18 @@ beforeEach(() => {
   Object.defineProperty(window, 'matchMedia', { writable: true, value: vi.fn().mockImplementation(() => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} })) });
   globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
   window.history.replaceState({}, '', '/sepay-reconciliation');
-  mocks.fetch.mockReset().mockResolvedValue(response()); mocks.retry.mockReset(); mocks.confirm = true;
+  mocks.fetch.mockReset().mockResolvedValue(response()); mocks.lookup.mockReset(); mocks.retry.mockReset(); mocks.confirm = true;
 });
 afterEach(cleanup);
 function mount() { return render(<MemoryRouter><SepayReconciliationPage /></MemoryRouter>); }
 async function open() { await screen.findByText('Khách kiểm thử'); fireEvent.click(screen.getByRole('button', { name: /Chi tiết/ })); return screen.findByRole('dialog'); }
+
+test('lookup ID opens the exact event outside today filter without changing native financial filters', async () => {
+  window.history.replaceState({}, '', '/sepay-reconciliation?event=22');
+  mocks.lookup.mockResolvedValue({...row,id:'22'});mocks.fetch.mockResolvedValue(response([],0));
+  mount();const drawer=await screen.findByRole('dialog');expect(within(drawer).getByText('Khách kiểm thử')).toBeTruthy();
+  expect(mocks.lookup).toHaveBeenCalledWith('22');expect(mocks.fetch.mock.calls[0][0].event_id).toBeUndefined();expect(mocks.retry).not.toHaveBeenCalled();
+});
 
 test('uses full filtered summary and hides technical identifiers in main table', async () => {
   mount(); await screen.findByText('9.876.543 ₫');

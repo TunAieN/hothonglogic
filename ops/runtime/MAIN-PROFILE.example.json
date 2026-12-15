@@ -1,0 +1,32 @@
+{
+  "scope": "main",
+  "bind": "127.0.0.1",
+  "backend": "C:/laragon/www/extention/logistics-backend",
+  "php": "C:/laragon/bin/php/php-8.3.26-Win32-vs16-x64/php.exe",
+  "apache": "C:/laragon/bin/apache/httpd-2.4.62-240904-win64-VS17/bin/httpd.exe",
+  "runtime": "C:/laragon/www/extention/ops/runtime/private/main-state",
+  "cache_relative": "../ops/runtime/private/main-state",
+  "db_port": 3310,
+  "db_name": "logistics_system",
+  "db_user": "PENDING_UNCHANGED_ORIGINAL_ENV_PRINCIPAL",
+  "ports": {
+    "backend": 8000,
+    "admin": 5174,
+    "customer": 5173
+  },
+  "source_env_path": "C:/laragon/www/extention/logistics-backend/.env",
+  "source_env_sha256": "PENDING_FINAL_MANIFEST",
+  "business_storage_path": "C:/laragon/www/extention/logistics-backend/storage/app",
+  "ai_database_path": "C:/laragon/www/extention/logistics-backend/storage/app/ai-chat.sqlite",
+  "redis_settings_path": "C:/laragon/www/extention/ops/runtime/private/main-redis.json",
+  "redis_pid": 0,
+  "redis_data": "C:/laragon/www/extention/ops/runtime/private/redis-main-data",
+  "queue": "sync",
+  "scheduler_owner": "external-preserved",
+  "session_cookie": "vto_main_v2_20261210",
+  "release_root": "C:/laragon/www/extention/ops/runtime/releases",
+  "admin_source": "C:/laragon/www/extention/admin-panel",
+  "customer_source": "C:/laragon/www/extention/customer-web",
+  "approval_file": "C:/laragon/www/extention/ops/runtime/private/owner-approval.json",
+  "example_only_not_activated": true
+}

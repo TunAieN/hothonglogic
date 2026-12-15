@@ -28,13 +28,36 @@ class PurchaseOrderIntakeTest extends TestCase
         $tag = Str::random(12);
         foreach (['buyer' => ['sales', ['orders.read','orders.update','support_cases.read','support_cases.update','support_cases.support.read','support_cases.cancel.read']], 'other' => ['sales', ['orders.read','orders.update']], 'admin' => ['operations', ['all']], 'csr' => ['customer_service', ['orders.read','orders.create','orders.update']]] as $key => [$department,$permissions]) {
             $role=Role::create(['key'=>'qa_intake_'.$key.'_'.$tag,'name'=>'QA intake '.$key.' '.$tag,'permissions'=>$permissions]);
-            $this->$key=User::factory()->create(['role_id'=>$role->id,'department'=>$department,'status'=>'active']);
+            $this->$key = User::factory()->create([
+                'email' => 'qa-intake-'.$key.'-'.Str::uuid().'@example.test',
+                'role_id' => $role->id,
+                'department' => $department,
+                'status' => 'active',
+            ]);
         }
         $this->customer=Customer::create(['code'=>'QI-'.$tag,'name'=>'QA intake customer','phone'=>'0900000000','status'=>'active']);
         $this->account=CustomerAccount::create(['customer_id'=>$this->customer->id,'email'=>$tag.'@example.test','phone_e164'=>'+849'.random_int(10000000,99999999),'password'=>'QA-only','status'=>'active','email_verified_at'=>now()]);
         ExchangeRate::create(['from_currency'=>'CNY','to_currency'=>'VND','rate'=>3600,'effective_from'=>now()->subSecond(),'is_active'=>true]);
         PaymentAccount::create(['bank_name'=>'QA','bank_code'=>'MB','account_number'=>'QI-'.$tag,'account_holder'=>'QA ONLY','is_active'=>true,'is_default'=>true]);
         RiskDepositPolicy::where('code','low')->update(['is_active'=>true,'requires_manager_approval'=>false]);
+    }
+
+
+    public function test_purchase_fee_locks_in_actual_confirmation_and_stays_out_of_deposit(): void
+    {
+        config(['purchase_fees.enabled'=>true]);
+        \App\Models\FeeRateCard::where('status','published')->update(['status'=>'retired']);
+        $card=\App\Models\FeeRateCard::first()->replicate();$card->version=\App\Models\FeeRateCard::max('version')+1;$card->status='draft';$card->effective_from=now()->subDay();$card->save();
+        $card->details()->create(['amount_from_vnd'=>0,'amount_to_vnd'=>null,'percentage'=>'3.0000','sort_order'=>0]);$card->update(['status'=>'published']);
+        $order=$this->order();app(\App\Services\Fees\PurchaseFeeService::class)->enrollPurchase($order);
+        $input=$this->input();$confirmed=$this->confirm($order,input:$input);
+        $charge=\App\Models\OrderServiceCharge::where('order_id',$order->id)->sole();
+        $this->assertSame(360000,$charge->base_amount_vnd);$this->assertSame(10800,$charge->final_amount_vnd);
+        $this->assertSame(360000,$confirmed->product_total_vnd);$this->assertSame('100.00',$confirmed->product_total_cny);
+        $voucher=PaymentVoucher::where('order_id',$order->id)->sole();
+        $this->assertSame('deposit',$voucher->voucher_type);$this->assertSame(252000,(int)$voucher->total_amount);
+        $this->assertSame(0,$voucher->items()->where('item_type','purchase_fee')->count());
+        $this->confirm($order,input:$input);$this->assertSame(1,\App\Models\OrderServiceCharge::where('order_id',$order->id)->count());
     }
 
     private function order(): Order

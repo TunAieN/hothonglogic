@@ -18,6 +18,7 @@ async function request(path, signal, data) {
   }
   return body;
 }
+export const quotePurchaseFee = (data, signal) => request('/purchase-fee',signal,data);
 export const getPublicPricing = (signal) => request("", signal);
 export const estimatePublicPricing = (data, signal) => request('/estimate', signal, data);
 export const getDomesticLocations = (kind, parent, signal) => request(`/domestic/locations/${kind}${parent ? `?parent_id=${parent}` : ""}`,signal);

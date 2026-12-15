@@ -284,6 +284,14 @@ class CaseHandlingService
             app(SupportRequestContext::class)->assertApplied($case->fresh(), $execution->details['source_fingerprint'] ?? '');
         }
         abort_if($case->refunds()->whereNotNull('reversal_requested_by')->whereNull('reversal_ledger_id')->exists(), 422, 'Còn điều chỉnh tài chính chưa hoàn tất.');
+        if(\App\Services\Finance\FinancialSchema::installed()){
+            abort_if(\App\Models\FinancialAdjustment::where('support_case_id',$case->id)->whereIn('status',['draft','pending_approval','approved'])->exists(),422,'Còn chứng từ điều chỉnh tài chính chưa xử lý xong.');
+            abort_if(\App\Models\RefundAllocation::whereHas('refund',fn($q)=>$q->where('support_case_id',$case->id))->whereIn('status',['reserved','executed'])->exists(),422,'Còn khoản hoàn chờ thực hiện hoặc đối soát.');
+            if($case->order?->financial_policy_version && \App\Models\FinancialAdjustment::where('support_case_id',$case->id)->where('status','posted')->exists()){
+                $position=app(\App\Services\Finance\FinancialReadService::class)->orderPosition($case->order);
+                abort_unless($position['trusted'] && $position['excess_vnd']===0,422,'Còn tiền thừa hoặc nguồn chưa đối soát; chưa thể kết thúc hồ sơ tài chính.');
+            }
+        }
         abort_if($resolution && $resolution->plan === 'investigate', 422, 'Phương án còn tra soát, chưa thể kết thúc.');
         // Reconciled loss/return/compensation can end an incident without pretending
         // a missing parcel was received. Physical corrections remain in warehouse services.

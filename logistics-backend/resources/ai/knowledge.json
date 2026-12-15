@@ -11,7 +11,7 @@
     "publication_status": "published",
     "effective_from": "2026-12-08T00:00:00+07:00",
     "effective_to": null,
-    "last_verified_at": "2026-12-08",
+    "last_verified_at": "2026-12-12",
     "content_hash": "25f2b777557ecfe32acf248a2ab9a25e5ce50615abc1bbea4fc0e87f4804a70c",
     "topic": "services",
     "passages": [
@@ -45,7 +45,7 @@
     "publication_status": "published",
     "effective_from": "2026-12-08T00:00:00+07:00",
     "effective_to": null,
-    "last_verified_at": "2026-12-08",
+    "last_verified_at": "2026-12-12",
     "content_hash": "248a30d772819e7013faed794ee401d0caf9891f5c0c12c8b25012e0dad14c43",
     "topic": "purchase",
     "passages": [
@@ -79,7 +79,7 @@
     "publication_status": "published",
     "effective_from": "2026-12-08T00:00:00+07:00",
     "effective_to": null,
-    "last_verified_at": "2026-12-08",
+    "last_verified_at": "2026-12-12",
     "content_hash": "5d62d77bedb0de41639463291d389c7d8010f559b808a03687a7815192f75782",
     "topic": "warehouse",
     "passages": [
@@ -113,7 +113,7 @@
     "publication_status": "published",
     "effective_from": "2026-12-08T00:00:00+07:00",
     "effective_to": null,
-    "last_verified_at": "2026-12-08",
+    "last_verified_at": "2026-12-12",
     "content_hash": "8c84724de1a48e3733c9ffad9e0478226d968012b57639c5741819000d8d198f",
     "topic": "payments",
     "passages": [
@@ -147,7 +147,7 @@
     "publication_status": "published",
     "effective_from": "2026-12-08T00:00:00+07:00",
     "effective_to": null,
-    "last_verified_at": "2026-12-08",
+    "last_verified_at": "2026-12-12",
     "content_hash": "4827e400af408e77978f6a532445f9cdc7471214896a11031cc1c577ce3b19ba",
     "topic": "delivery",
     "passages": [
@@ -181,7 +181,7 @@
     "publication_status": "published",
     "effective_from": "2026-12-08T00:00:00+07:00",
     "effective_to": null,
-    "last_verified_at": "2026-12-08",
+    "last_verified_at": "2026-12-12",
     "content_hash": "585e2bd8f1a8b4c3166213dfabe60d0fcd0f9cf862e2120b80fa5eed1093d816",
     "topic": "purchase",
     "passages": [
@@ -219,7 +219,7 @@
     "publication_status": "published",
     "effective_from": "2026-12-08T00:00:00+07:00",
     "effective_to": null,
-    "last_verified_at": "2026-12-08",
+    "last_verified_at": "2026-12-12",
     "content_hash": "3b5c6579867ead9eda62b979097759c375cfceb778f7c24c51489cc49387c1d5",
     "topic": "purchase",
     "passages": [
@@ -245,7 +245,7 @@
     "publication_status": "published",
     "effective_from": "2026-12-08T00:00:00+07:00",
     "effective_to": null,
-    "last_verified_at": "2026-12-08",
+    "last_verified_at": "2026-12-12",
     "content_hash": "0cb40a83049f16a0fb13a023475d9645db5e3afb0591f6e06b42ac033134b6af",
     "topic": "purchase",
     "passages": [
@@ -279,7 +279,7 @@
     "publication_status": "published",
     "effective_from": "2026-12-08T00:00:00+07:00",
     "effective_to": null,
-    "last_verified_at": "2026-12-08",
+    "last_verified_at": "2026-12-12",
     "content_hash": "abce0c87c7cfdd3195d0f10ff920d1987c6a29e0172f5f643e3ebbe5bbce909b",
     "topic": "navigation",
     "passages": [
@@ -333,7 +333,7 @@
     "publication_status": "published",
     "effective_from": "2026-12-08T00:00:00+07:00",
     "effective_to": null,
-    "last_verified_at": "2026-12-08",
+    "last_verified_at": "2026-12-12",
     "content_hash": "7400e6b06b67505f026f281f6b15dc3829dd54cb1f22e75fe95cd9e84390371c",
     "topic": "services",
     "passages": [
@@ -383,7 +383,7 @@
     "publication_status": "published",
     "effective_from": "2026-12-08T00:00:00+07:00",
     "effective_to": null,
-    "last_verified_at": "2026-12-08",
+    "last_verified_at": "2026-12-12",
     "content_hash": "a23a09bd79252061fea84be6d6fff5228069ff46cd37b79441e5862ad5555dd5",
     "topic": "account_access",
     "passages": [
@@ -437,9 +437,11 @@
     "publication_status": "published",
     "effective_from": "2026-12-08T00:00:00+07:00",
     "effective_to": null,
-    "last_verified_at": "2026-12-08",
+    "last_verified_at": "2026-12-12",
     "content_hash": "03f55706c38f0f78e5370b5bbc618477c16776120e4f264e149d7eb01dab2c7d",
     "topic": "cart",
+    "summary": "Bạn vào Giỏ hàng & bản nháp để kiểm tra link, phân loại/SKU, số lượng và giá từng sản phẩm, sau đó kiểm tra địa chỉ trước khi gửi yêu cầu mua hộ. Lưu giỏ hoặc bản nháp chưa tạo đơn; sau khi gửi, theo dõi ở Đơn hàng của tôi.",
+    "summary_hash": "7b188d3f1eb8d36601f5699f5b7e02674980cf0148ab5fb6836f698b557ecc3d",
     "passages": [
       {
         "id": 0,
@@ -475,7 +477,7 @@
     "publication_status": "published",
     "effective_from": "2026-12-08T00:00:00+07:00",
     "effective_to": null,
-    "last_verified_at": "2026-12-08",
+    "last_verified_at": "2026-12-12",
     "content_hash": "548cd971c21e2690436a4172c339ac9ab322952602b4df72323408595cc5478e",
     "topic": "address",
     "passages": [
@@ -505,17 +507,19 @@
     "document_id": "guide-purchase",
     "title": "Chuẩn bị và gửi yêu cầu mua hộ",
     "category": "purchase hướng dẫn thao tác khách hàng",
-    "content": "Chọn Tạo yêu cầu mua hộ trong tài khoản; dán link Taobao, Tmall hoặc 1688 trên Customer Web. Theo mô tả công khai của Alibaba, Taobao phục vụ mua sắm bán lẻ với nguồn hàng đa dạng; Tmall tập trung vào gian hàng thương hiệu/nhà bán lẻ; 1688 là chợ bán buôn nội địa Trung Quốc kết nối nhà sản xuất, nhà bán buôn và người mua. Định hướng sàn không tự bảo đảm chất lượng từng shop, giá tận xưởng hoặc số lượng tối thiểu của từng sản phẩm. Chọn/ghi đúng thuộc tính, màu sắc, kích thước và số lượng theo nguồn. Với tên thuộc tính tiếng Trung, giữ tên lựa chọn chính xác từ shop và đối chiếu ảnh/thuộc tính; đừng tự đoán nghĩa dẫn tới mua nhầm. Gửi yêu cầu, kiểm tra báo giá rồi xác nhận theo luồng. Không cần cung cấp tài khoản/mật khẩu Taobao cho chatbot. Có thể gửi yêu cầu mua thử; điều kiện số lượng/giá cần xác nhận theo sản phẩm. Chưa có căn cứ bảo đảm mọi shop uy tín, Tmall luôn chất lượng cao hoặc 1688 luôn giá tận xưởng. Sai số lượng, hết hàng, đổi giá cần nhân viên kiểm tra theo đơn; không tự cam kết xử lý.",
+    "content": "VietTrung hỗ trợ hai cách: khách tự tạo yêu cầu mua hộ trên Customer Web hoặc nhờ nhân viên kiểm tra sản phẩm và tạo đơn hộ. Nếu muốn nhân viên đặt hộ, khách không cần tự tạo đơn/dùng Extension; liên hệ kênh nhân viên chính thức với link hoặc ảnh/thông tin cần mua. Đơn vẫn áp dụng chính sách đặt cọc, thanh toán và vận chuyển hiện hành. Nếu muốn tự thao tác: Chọn Tạo yêu cầu mua hộ trong tài khoản; dán link Taobao, Tmall hoặc 1688 trên Customer Web. Theo mô tả công khai của Alibaba, Taobao phục vụ mua sắm bán lẻ với nguồn hàng đa dạng; Tmall tập trung vào gian hàng thương hiệu/nhà bán lẻ; 1688 là chợ bán buôn nội địa Trung Quốc kết nối nhà sản xuất, nhà bán buôn và người mua. Định hướng sàn không tự bảo đảm chất lượng từng shop, giá tận xưởng hoặc số lượng tối thiểu của từng sản phẩm. Chọn/ghi đúng thuộc tính, màu sắc, kích thước và số lượng theo nguồn. Với tên thuộc tính tiếng Trung, giữ tên lựa chọn chính xác từ shop và đối chiếu ảnh/thuộc tính; đừng tự đoán nghĩa dẫn tới mua nhầm. Gửi yêu cầu, kiểm tra báo giá rồi xác nhận theo luồng. Không cần cung cấp tài khoản/mật khẩu Taobao cho chatbot. Có thể gửi yêu cầu mua thử; điều kiện số lượng/giá cần xác nhận theo sản phẩm. Chưa có căn cứ bảo đảm mọi shop uy tín, Tmall luôn chất lượng cao hoặc 1688 luôn giá tận xưởng. Sai số lượng, hết hàng, đổi giá cần nhân viên kiểm tra theo đơn; không tự cam kết xử lý.",
     "source": "/tai-khoan/tao-don",
-    "source_version": "c2942da9dca8b2ec64b7c7e5751b8d53ea103c540ab396912857ac446e823a1b",
+    "source_version": "fa21fd8365e47b598623862c7217d05b5673cb538b84a94d1d6ef8f57d072d82",
     "source_file": "customer-web/src/pages/customer/RealPurchasePages.jsx; logistics-backend/app/Http/Controllers/CustomerPurchaseController.php",
     "visibility": "public",
     "publication_status": "published",
     "effective_from": "2026-12-08T00:00:00+07:00",
     "effective_to": null,
-    "last_verified_at": "2026-12-08",
-    "content_hash": "c2942da9dca8b2ec64b7c7e5751b8d53ea103c540ab396912857ac446e823a1b",
+    "last_verified_at": "2026-12-13",
+    "content_hash": "fa21fd8365e47b598623862c7217d05b5673cb538b84a94d1d6ef8f57d072d82",
     "topic": "purchase",
+    "summary": "VietTrung hỗ trợ bạn tự tạo yêu cầu mua hộ hoặc nhờ nhân viên kiểm tra và tạo đơn hộ qua kênh liên hệ chính thức. Nếu muốn tự đặt, bạn có thể dùng link Taobao, Tmall hoặc 1688.\n\n1. Mở Tạo yêu cầu mua hộ hoặc Giỏ hàng & bản nháp.\n2. Chọn đúng màu, kích thước/SKU, số lượng và kiểm tra giá từng dòng; giá lấy từ sản phẩm cần được xác nhận lại.\n3. Kiểm tra địa chỉ, gửi yêu cầu và xem báo giá/xác nhận theo hướng dẫn trên đơn.\n\nLưu giỏ hoặc bản nháp chưa tạo đơn. Với 1688, cần kiểm tra số lượng tối thiểu và giá theo số lượng của shop. Bạn đã có link sản phẩm chưa?",
+    "summary_hash": "0a082c8df0710539c6545a9c3aa10f56511540ea3a14af0173b7a78a8e79fa20",
     "verified_external_sources": [
       "https://data.alibabagroup.com/ir_filings/SEC/BABA/000119312526231755/baba-20260331.htm",
       "https://home.alibabagroup.com/en-US/about-alibaba-businesses-1744514231081893888",
@@ -524,42 +528,54 @@
     "passages": [
       {
         "id": 0,
-        "text": "Chọn Tạo yêu cầu mua hộ trong tài khoản; dán link Taobao, Tmall hoặc 1688 trên Customer Web."
+        "text": "VietTrung hỗ trợ hai cách: khách tự tạo yêu cầu mua hộ trên Customer Web hoặc nhờ nhân viên kiểm tra sản phẩm và tạo đơn hộ."
       },
       {
         "id": 1,
-        "text": "Theo mô tả công khai của Alibaba, Taobao phục vụ mua sắm bán lẻ với nguồn hàng đa dạng; Tmall tập trung vào gian hàng thương hiệu/nhà bán lẻ; 1688 là chợ bán buôn nội địa Trung Quốc kết nối nhà sản xuất, nhà bán buôn và người mua."
+        "text": "Nếu muốn nhân viên đặt hộ, khách không cần tự tạo đơn/dùng Extension; liên hệ kênh nhân viên chính thức với link hoặc ảnh/thông tin cần mua."
       },
       {
         "id": 2,
-        "text": "Định hướng sàn không tự bảo đảm chất lượng từng shop, giá tận xưởng hoặc số lượng tối thiểu của từng sản phẩm."
+        "text": "Đơn vẫn áp dụng chính sách đặt cọc, thanh toán và vận chuyển hiện hành."
       },
       {
         "id": 3,
-        "text": "Chọn/ghi đúng thuộc tính, màu sắc, kích thước và số lượng theo nguồn."
+        "text": "Nếu muốn tự thao tác: Chọn Tạo yêu cầu mua hộ trong tài khoản; dán link Taobao, Tmall hoặc 1688 trên Customer Web."
       },
       {
         "id": 4,
-        "text": "Với tên thuộc tính tiếng Trung, giữ tên lựa chọn chính xác từ shop và đối chiếu ảnh/thuộc tính; đừng tự đoán nghĩa dẫn tới mua nhầm."
+        "text": "Theo mô tả công khai của Alibaba, Taobao phục vụ mua sắm bán lẻ với nguồn hàng đa dạng; Tmall tập trung vào gian hàng thương hiệu/nhà bán lẻ; 1688 là chợ bán buôn nội địa Trung Quốc kết nối nhà sản xuất, nhà bán buôn và người mua."
       },
       {
         "id": 5,
-        "text": "Gửi yêu cầu, kiểm tra báo giá rồi xác nhận theo luồng."
+        "text": "Định hướng sàn không tự bảo đảm chất lượng từng shop, giá tận xưởng hoặc số lượng tối thiểu của từng sản phẩm."
       },
       {
         "id": 6,
-        "text": "Không cần cung cấp tài khoản/mật khẩu Taobao cho chatbot."
+        "text": "Chọn/ghi đúng thuộc tính, màu sắc, kích thước và số lượng theo nguồn."
       },
       {
         "id": 7,
-        "text": "Có thể gửi yêu cầu mua thử; điều kiện số lượng/giá cần xác nhận theo sản phẩm."
+        "text": "Với tên thuộc tính tiếng Trung, giữ tên lựa chọn chính xác từ shop và đối chiếu ảnh/thuộc tính; đừng tự đoán nghĩa dẫn tới mua nhầm."
       },
       {
         "id": 8,
-        "text": "Chưa có căn cứ bảo đảm mọi shop uy tín, Tmall luôn chất lượng cao hoặc 1688 luôn giá tận xưởng."
+        "text": "Gửi yêu cầu, kiểm tra báo giá rồi xác nhận theo luồng."
       },
       {
         "id": 9,
+        "text": "Không cần cung cấp tài khoản/mật khẩu Taobao cho chatbot."
+      },
+      {
+        "id": 10,
+        "text": "Có thể gửi yêu cầu mua thử; điều kiện số lượng/giá cần xác nhận theo sản phẩm."
+      },
+      {
+        "id": 11,
+        "text": "Chưa có căn cứ bảo đảm mọi shop uy tín, Tmall luôn chất lượng cao hoặc 1688 luôn giá tận xưởng."
+      },
+      {
+        "id": 12,
         "text": "Sai số lượng, hết hàng, đổi giá cần nhân viên kiểm tra theo đơn; không tự cam kết xử lý."
       }
     ]
@@ -576,9 +592,11 @@
     "publication_status": "published",
     "effective_from": "2026-12-08T00:00:00+07:00",
     "effective_to": null,
-    "last_verified_at": "2026-12-08",
+    "last_verified_at": "2026-12-12",
     "content_hash": "a633ca79967881062127972ac1d45c23e989a0c00492a113775e81f5c9d47918",
     "topic": "warehouse",
+    "summary": "Ký gửi phù hợp khi bạn tự mua hàng và cần VietTrung tiếp nhận, vận chuyển về Việt Nam. Hãy lấy địa chỉ kho Trung Quốc và cách ghi mã nhận diện đã được nhân viên xác nhận trước khi gửi.\n\nMột đơn có thể có nhiều kiện. Bạn theo dõi bằng mã đơn hoặc vận đơn tại Tra cứu; chatbot không đoán địa chỉ kho hay thời gian hàng về. Bạn đã có mã vận đơn chưa?",
+    "summary_hash": "65ea85e905a6be75f7123d357f534e620b047c193f08ec7c71b7db65dd914dec",
     "passages": [
       {
         "id": 0,
@@ -622,7 +640,7 @@
     "publication_status": "published",
     "effective_from": "2026-12-08T00:00:00+07:00",
     "effective_to": null,
-    "last_verified_at": "2026-12-08",
+    "last_verified_at": "2026-12-12",
     "content_hash": "e37df182271ccf993ae851122a79d374b9864e86fc9039e9c9e2cf94191a422e",
     "topic": "delivery",
     "passages": [
@@ -664,9 +682,11 @@
     "publication_status": "published",
     "effective_from": "2026-12-08T00:00:00+07:00",
     "effective_to": null,
-    "last_verified_at": "2026-12-08",
+    "last_verified_at": "2026-12-12",
     "content_hash": "586035246bdeea4abdca5811e4f5704c1c3b5ca09eab1aca4bcd80a2b7b36c13",
     "topic": "payments",
+    "summary": "Bạn xem từng khoản phải trả và số còn lại trên Phiếu thanh toán; Ví hiển thị số dư và lịch sử giao dịch đã ghi nhận. Đặt cọc là khoản trả trước được đối trừ, không phải phí cộng thêm.\n\nChỉ dùng VietQR/SePay hoặc ví khi trang thanh toán cho phép. Thanh toán từng phần, nhận tại kho, COD hay trả sau phải kiểm tra điều kiện của từng phiếu; không mặc định mọi khách đều được dùng.\n\nNếu đã chuyển tiền mà chưa cập nhật: kiểm tra mã tham chiếu, nội dung chuyển khoản, số tiền và lịch sử giao dịch. Giữ chứng từ để gửi hỗ trợ; đừng chuyển lại chỉ vì giao diện báo lỗi. Bạn đang cần hướng dẫn hay kiểm tra một phiếu cụ thể?",
+    "summary_hash": "777625dd5889f8769bf3bdfe94a58e65318a59ece6723df0248d0a7510df5956",
     "passages": [
       {
         "id": 0,
@@ -722,9 +742,11 @@
     "publication_status": "published",
     "effective_from": "2026-12-08T00:00:00+07:00",
     "effective_to": null,
-    "last_verified_at": "2026-12-08",
+    "last_verified_at": "2026-12-12",
     "content_hash": "31ed775310d3cb9a427a5c84642068470a55f0214ff81f5bd1055aa9e1f8fade",
     "topic": "support",
+    "summary": "Nếu hàng thiếu, hỏng, sai mã hoặc thất lạc, bạn mở Trung tâm hỗ trợ, chọn đơn liên quan, mô tả sự việc và đính kèm ảnh hàng/kiện, tem vận đơn, số lượng thực nhận. Giữ video để hỏi nhân viên kênh tiếp nhận.\n\nNếu đã có hồ sơ, mở hồ sơ đó để trao đổi và bổ sung bằng chứng. Việc bồi hoàn cần được xác minh và phê duyệt theo trường hợp, chưa thể cam kết số tiền hoặc thời hạn. Bạn đã có mã đơn hoặc hồ sơ hỗ trợ chưa?",
+    "summary_hash": "5330bb8d3003680a87fcba19d537a9df5b61997c94a8e528aa06290beea40b85",
     "passages": [
       {
         "id": 0,
@@ -780,9 +802,11 @@
     "publication_status": "published",
     "effective_from": "2026-12-08T00:00:00+07:00",
     "effective_to": null,
-    "last_verified_at": "2026-12-08",
+    "last_verified_at": "2026-12-12",
     "content_hash": "cba7f17a06fbbbd15817d047c3eb0aa4d000eb418d5923109c5e831560bbd910",
     "topic": "refunds",
+    "summary": "Bạn gửi yêu cầu hủy/hoàn tiền trong Trung tâm hỗ trợ. Điều kiện phụ thuộc trạng thái đơn, mua hàng, vận chuyển và thanh toán; gửi yêu cầu chưa có nghĩa đã hủy hay đã hoàn.\n\nSau khi có phương án, xem tiến độ hoàn tiền và lịch sử giao dịch để biết khoản hoàn thực sự đã được ghi nhận. Nếu cần xem xét lại, trao đổi trong hồ sơ hiện có. Bạn muốn kiểm tra đơn nào?",
+    "summary_hash": "5024bf230f6d5539ed957b6742b3b063514eef38635a2735c3a540a8582d77e2",
     "passages": [
       {
         "id": 0,
@@ -822,9 +846,11 @@
     "publication_status": "published",
     "effective_from": "2026-12-08T00:00:00+07:00",
     "effective_to": null,
-    "last_verified_at": "2026-12-08",
+    "last_verified_at": "2026-12-12",
     "content_hash": "6a620ac6c9caa1c3159497614a0a4066c34611b790f068e3d1b4ce16035aae55",
     "topic": "extension",
+    "summary": "Tiện ích đặt hàng hỗ trợ lấy thông tin sản phẩm khi phiên bản đang cài và trang nguồn tương thích. Bạn cần chọn đúng phân loại/SKU rồi kiểm tra lại ảnh, giá, thuộc tính và số lượng trong giỏ trước khi gửi.\n\nCustomer Web nhận link Taobao, Tmall và 1688; khả năng của website và từng phiên bản Extension có thể khác nhau. Nếu tiện ích chưa lấy đủ dữ liệu, gửi link và ghi rõ lựa chọn trên Customer Web để nhân viên xác nhận.",
+    "summary_hash": "b8c082b5596cea626d544a7c741cc7ac304deb4d66457c8ccc5993edba419c20",
     "passages": [
       {
         "id": 0,
@@ -849,6 +875,302 @@
     ]
   },
   {
+    "document_id": "guide-staff_purchase",
+    "title": "Nhờ nhân viên tạo đơn hàng hộ",
+    "category": "staff_purchase hướng dẫn thao tác khách hàng",
+    "content": "VietTrung hỗ trợ cả khách tự tạo yêu cầu mua hộ trên Customer Web và nhân viên lựa chọn sản phẩm, tạo đơn hộ cho khách. Nếu nhờ nhân viên, bạn không cần tự tạo đơn hoặc dùng Extension. Nhân viên kiểm tra link/thông tin sản phẩm, phân loại/SKU, giá và số lượng, tư vấn chi phí; chọn đúng khách hàng, thông tin giao nhận, dịch vụ vận chuyển và phương thức thanh toán theo chính sách rồi xác nhận tạo đơn. Sau khi tạo thành công, bạn theo dõi đơn trong tài khoản của mình. Xác nhận đơn, đặt cọc, mua hàng và vận chuyển tiếp tục theo nghiệp vụ hiện hành. Chatbot chỉ hướng dẫn và mở kênh liên hệ, chưa chuyển yêu cầu cho nhân viên, không tự tạo đơn, phát hành phiếu hoặc thực hiện giao dịch.",
+    "source": "/#ho-tro",
+    "source_version": "d7b5673c726f8fd9230138d5a9966afb52cbaef4c3ad5d79de90edaa3c428f8c",
+    "source_file": "extension-src/popup/cart.js; extension-src/background/staff-order-sync.js; admin-panel/src/pages/external-orders/ExternalOrderCreate.tsx; logistics-backend/app/GraphQL/Resolvers/StaffOrderResolver.php; logistics-backend/app/Services/Orders/PurchaseCheckout.php; logistics-backend/app/Services/Orders/CrossBorderShipping.php",
+    "visibility": "public",
+    "publication_status": "published",
+    "effective_from": "2026-12-08T00:00:00+07:00",
+    "effective_to": null,
+    "last_verified_at": "2026-12-13",
+    "content_hash": "d7b5673c726f8fd9230138d5a9966afb52cbaef4c3ad5d79de90edaa3c428f8c",
+    "topic": "staff_purchase",
+    "passages": [
+      {
+        "id": 0,
+        "text": "VietTrung hỗ trợ cả khách tự tạo yêu cầu mua hộ trên Customer Web và nhân viên lựa chọn sản phẩm, tạo đơn hộ cho khách."
+      },
+      {
+        "id": 1,
+        "text": "Nếu nhờ nhân viên, bạn không cần tự tạo đơn hoặc dùng Extension."
+      },
+      {
+        "id": 2,
+        "text": "Nhân viên kiểm tra link/thông tin sản phẩm, phân loại/SKU, giá và số lượng, tư vấn chi phí; chọn đúng khách hàng, thông tin giao nhận, dịch vụ vận chuyển và phương thức thanh toán theo chính sách rồi xác nhận tạo đơn."
+      },
+      {
+        "id": 3,
+        "text": "Sau khi tạo thành công, bạn theo dõi đơn trong tài khoản của mình."
+      },
+      {
+        "id": 4,
+        "text": "Xác nhận đơn, đặt cọc, mua hàng và vận chuyển tiếp tục theo nghiệp vụ hiện hành."
+      },
+      {
+        "id": 5,
+        "text": "Chatbot chỉ hướng dẫn và mở kênh liên hệ, chưa chuyển yêu cầu cho nhân viên, không tự tạo đơn, phát hành phiếu hoặc thực hiện giao dịch."
+      }
+    ]
+  },
+  {
+    "document_id": "guide-staff_purchase_payments",
+    "title": "Thanh toán đơn nhân viên tạo hộ",
+    "category": "staff_purchase_payments hướng dẫn thao tác khách hàng",
+    "content": "Đơn nhân viên tạo hộ áp dụng chính sách hiện tại của khách hàng. Đặt cọc trước khi mua là khoản trả trước được đối trừ, không phải phí cộng thêm; nhờ nhân viên không có nghĩa được miễn cọc. Thanh toán phần chi phí còn lại trước khi giao khác với đặt cọc trước khi mua. Thanh toán khi nhận hàng (COD), thanh toán tại kho và trả sau là các lựa chọn có điều kiện, phải xác minh chính sách khách hàng và phiếu cụ thể; chọn phương thức trong checkout chưa phải phê duyệt COD/trả sau hoặc lệnh giao hàng. Nhận tại kho không tự cấp quyền trả sau. Chatbot không thể cam kết bạn đủ điều kiện chỉ từ yêu cầu trong chat.",
+    "source": "/tai-khoan/thanh-toan-don/",
+    "source_version": "a2c6b8360f0dd41eef7c66bd6d52b4be9b2947b5a2bcc653baae7cbdc3c07bd9",
+    "source_file": "extension-src/popup/cart.js; extension-src/background/staff-order-sync.js; admin-panel/src/pages/external-orders/ExternalOrderCreate.tsx; logistics-backend/app/GraphQL/Resolvers/StaffOrderResolver.php; logistics-backend/app/Services/Orders/PurchaseCheckout.php; logistics-backend/app/Services/Orders/CrossBorderShipping.php; logistics-backend/app/Services/Payments/PaymentCollectionService.php; logistics-backend/app/Services/Payments/VipCodPolicy.php",
+    "visibility": "public",
+    "publication_status": "published",
+    "effective_from": "2026-12-08T00:00:00+07:00",
+    "effective_to": null,
+    "last_verified_at": "2026-12-13",
+    "content_hash": "a2c6b8360f0dd41eef7c66bd6d52b4be9b2947b5a2bcc653baae7cbdc3c07bd9",
+    "topic": "staff_purchase_payments",
+    "passages": [
+      {
+        "id": 0,
+        "text": "Đơn nhân viên tạo hộ áp dụng chính sách hiện tại của khách hàng."
+      },
+      {
+        "id": 1,
+        "text": "Đặt cọc trước khi mua là khoản trả trước được đối trừ, không phải phí cộng thêm; nhờ nhân viên không có nghĩa được miễn cọc."
+      },
+      {
+        "id": 2,
+        "text": "Thanh toán phần chi phí còn lại trước khi giao khác với đặt cọc trước khi mua."
+      },
+      {
+        "id": 3,
+        "text": "Thanh toán khi nhận hàng (COD), thanh toán tại kho và trả sau là các lựa chọn có điều kiện, phải xác minh chính sách khách hàng và phiếu cụ thể; chọn phương thức trong checkout chưa phải phê duyệt COD/trả sau hoặc lệnh giao hàng."
+      },
+      {
+        "id": 4,
+        "text": "Nhận tại kho không tự cấp quyền trả sau."
+      },
+      {
+        "id": 5,
+        "text": "Chatbot không thể cam kết bạn đủ điều kiện chỉ từ yêu cầu trong chat."
+      }
+    ]
+  },
+  {
+    "document_id": "guide-staff_purchase_delivery",
+    "title": "Giao nhận và vận chuyển đơn nhân viên tạo hộ",
+    "category": "staff_purchase_delivery hướng dẫn thao tác khách hàng",
+    "content": "Bạn có thể đề nghị nhân viên chọn vận chuyển nhanh hoặc thường theo nhu cầu; lựa chọn thực tế phụ thuộc dịch vụ, tuyến, kho và biểu phí đang khả dụng. Chặng Trung Quốc – Việt Nam khác chặng giao nội địa Việt Nam. Nhân viên hoàn thiện lựa chọn giao tận nơi theo địa chỉ hợp lệ của khách hoặc nhận tại kho đang hoạt động và xác nhận kho nhận. Phương thức nhận hàng khác phương thức thanh toán. Cước và thời gian cần xác minh theo tuyến/đơn, chưa thể tự báo giá, cam kết ngày giao hoặc quyền COD/trả sau.",
+    "source": "/#ho-tro",
+    "source_version": "da3aeb05b4043895cab5e07c1d61475a62014c19a558402504465e68da1d1e51",
+    "source_file": "extension-src/popup/cart.js; extension-src/background/staff-order-sync.js; admin-panel/src/pages/external-orders/ExternalOrderCreate.tsx; logistics-backend/app/GraphQL/Resolvers/StaffOrderResolver.php; logistics-backend/app/Services/Orders/PurchaseCheckout.php; logistics-backend/app/Services/Orders/CrossBorderShipping.php",
+    "visibility": "public",
+    "publication_status": "published",
+    "effective_from": "2026-12-08T00:00:00+07:00",
+    "effective_to": null,
+    "last_verified_at": "2026-12-13",
+    "content_hash": "da3aeb05b4043895cab5e07c1d61475a62014c19a558402504465e68da1d1e51",
+    "topic": "staff_purchase_delivery",
+    "passages": [
+      {
+        "id": 0,
+        "text": "Bạn có thể đề nghị nhân viên chọn vận chuyển nhanh hoặc thường theo nhu cầu; lựa chọn thực tế phụ thuộc dịch vụ, tuyến, kho và biểu phí đang khả dụng."
+      },
+      {
+        "id": 1,
+        "text": "Chặng Trung Quốc – Việt Nam khác chặng giao nội địa Việt Nam."
+      },
+      {
+        "id": 2,
+        "text": "Nhân viên hoàn thiện lựa chọn giao tận nơi theo địa chỉ hợp lệ của khách hoặc nhận tại kho đang hoạt động và xác nhận kho nhận."
+      },
+      {
+        "id": 3,
+        "text": "Phương thức nhận hàng khác phương thức thanh toán."
+      },
+      {
+        "id": 4,
+        "text": "Cước và thời gian cần xác minh theo tuyến/đơn, chưa thể tự báo giá, cam kết ngày giao hoặc quyền COD/trả sau."
+      }
+    ]
+  },
+  {
+    "document_id": "guide-staff_purchase_tracking",
+    "title": "Theo dõi đơn được nhân viên tạo hộ",
+    "category": "staff_purchase_tracking hướng dẫn thao tác khách hàng",
+    "content": "Sau khi nhân viên tạo đơn thành công cho đúng khách hàng, bạn đăng nhập tài khoản của mình và xem Đơn hàng của tôi; dùng mã đơn để theo dõi chi tiết. Giỏ hàng nhân viên hoặc đơn tạm chưa phải đơn chính thức. Tra cứu kiện/vận đơn tại Tra cứu khi có mã. Trạng thái, thanh toán và hành trình cụ thể phải đọc công cụ dữ liệu của tài khoản; chatbot không suy đoán đã tạo thành công hay hàng đã được mua chỉ từ lời nhắn.",
+    "source": "/tai-khoan/don-mua-ho/",
+    "source_version": "8323621b3bee86f27c7ec2e53208a029d8c30f527a5c26dd514e0937fd60c8f8",
+    "source_file": "extension-src/popup/cart.js; extension-src/background/staff-order-sync.js; admin-panel/src/pages/external-orders/ExternalOrderCreate.tsx; logistics-backend/app/GraphQL/Resolvers/StaffOrderResolver.php; logistics-backend/app/Services/Orders/PurchaseCheckout.php; logistics-backend/app/Services/Orders/CrossBorderShipping.php; logistics-backend/app/Http/Controllers/CustomerPurchaseController.php",
+    "visibility": "public",
+    "publication_status": "published",
+    "effective_from": "2026-12-08T00:00:00+07:00",
+    "effective_to": null,
+    "last_verified_at": "2026-12-13",
+    "content_hash": "8323621b3bee86f27c7ec2e53208a029d8c30f527a5c26dd514e0937fd60c8f8",
+    "topic": "staff_purchase_tracking",
+    "passages": [
+      {
+        "id": 0,
+        "text": "Sau khi nhân viên tạo đơn thành công cho đúng khách hàng, bạn đăng nhập tài khoản của mình và xem Đơn hàng của tôi; dùng mã đơn để theo dõi chi tiết."
+      },
+      {
+        "id": 1,
+        "text": "Giỏ hàng nhân viên hoặc đơn tạm chưa phải đơn chính thức."
+      },
+      {
+        "id": 2,
+        "text": "Tra cứu kiện/vận đơn tại Tra cứu khi có mã."
+      },
+      {
+        "id": 3,
+        "text": "Trạng thái, thanh toán và hành trình cụ thể phải đọc công cụ dữ liệu của tài khoản; chatbot không suy đoán đã tạo thành công hay hàng đã được mua chỉ từ lời nhắn."
+      }
+    ]
+  },
+  {
+    "document_id": "guide-product_selection",
+    "title": "Nhân viên hỗ trợ lựa chọn sản phẩm",
+    "category": "product_selection hướng dẫn thao tác khách hàng",
+    "content": "Bạn có thể nhờ nhân viên hỗ trợ lựa chọn sản phẩm trước khi quyết định đặt. Gửi link hoặc ảnh/mô tả nhu cầu qua kênh liên hệ nhân viên; bắt đầu từ sản phẩm cần tìm, rồi bổ sung phân loại và số lượng khi cần. Nhân viên cần kiểm tra nguồn, SKU, giá và số lượng trước khi xác nhận; chatbot không bảo đảm tìm được sản phẩm chỉ từ ảnh và chưa gửi ảnh/yêu cầu sang nhân viên. Bạn muốn được hỗ trợ chọn loại sản phẩm nào?",
+    "source": "/#ho-tro",
+    "source_version": "a2dc1796fc8bbbd00c85e6613f77d41287f6d496fcae6a5b74e5ed57c072221a",
+    "source_file": "extension-src/popup/cart.js; extension-src/background/staff-order-sync.js; admin-panel/src/pages/external-orders/ExternalOrderCreate.tsx; logistics-backend/app/GraphQL/Resolvers/StaffOrderResolver.php; logistics-backend/app/Services/Orders/PurchaseCheckout.php; logistics-backend/app/Services/Orders/CrossBorderShipping.php",
+    "visibility": "public",
+    "publication_status": "published",
+    "effective_from": "2026-12-08T00:00:00+07:00",
+    "effective_to": null,
+    "last_verified_at": "2026-12-13",
+    "content_hash": "a2dc1796fc8bbbd00c85e6613f77d41287f6d496fcae6a5b74e5ed57c072221a",
+    "topic": "product_selection",
+    "passages": [
+      {
+        "id": 0,
+        "text": "Bạn có thể nhờ nhân viên hỗ trợ lựa chọn sản phẩm trước khi quyết định đặt."
+      },
+      {
+        "id": 1,
+        "text": "Gửi link hoặc ảnh/mô tả nhu cầu qua kênh liên hệ nhân viên; bắt đầu từ sản phẩm cần tìm, rồi bổ sung phân loại và số lượng khi cần."
+      },
+      {
+        "id": 2,
+        "text": "Nhân viên cần kiểm tra nguồn, SKU, giá và số lượng trước khi xác nhận; chatbot không bảo đảm tìm được sản phẩm chỉ từ ảnh và chưa gửi ảnh/yêu cầu sang nhân viên."
+      },
+      {
+        "id": 3,
+        "text": "Bạn muốn được hỗ trợ chọn loại sản phẩm nào?"
+      }
+    ]
+  },
+  {
+    "document_id": "guide-purchase_consultation",
+    "title": "Tư vấn trước khi đặt hàng",
+    "category": "purchase_consultation hướng dẫn thao tác khách hàng",
+    "content": "Bạn có thể trao đổi với nhân viên trước khi quyết định đặt mua. VietTrung hỗ trợ khách tự tạo yêu cầu trên Customer Web hoặc nhờ nhân viên tạo đơn hộ. Trước tiên, bạn cần tư vấn về sản phẩm, chi phí hay cách mua? Chưa cần cung cấp toàn bộ thông tin giao nhận khi chỉ đang tìm hiểu.",
+    "source": "/#ho-tro",
+    "source_version": "e74fe2b4e38ee639f7e41375f876c033bb77f49870eca95bf9478f26fbd1fd5e",
+    "source_file": "extension-src/popup/cart.js; extension-src/background/staff-order-sync.js; admin-panel/src/pages/external-orders/ExternalOrderCreate.tsx; logistics-backend/app/GraphQL/Resolvers/StaffOrderResolver.php; logistics-backend/app/Services/Orders/PurchaseCheckout.php; logistics-backend/app/Services/Orders/CrossBorderShipping.php",
+    "visibility": "public",
+    "publication_status": "published",
+    "effective_from": "2026-12-08T00:00:00+07:00",
+    "effective_to": null,
+    "last_verified_at": "2026-12-13",
+    "content_hash": "e74fe2b4e38ee639f7e41375f876c033bb77f49870eca95bf9478f26fbd1fd5e",
+    "topic": "purchase_consultation",
+    "passages": [
+      {
+        "id": 0,
+        "text": "Bạn có thể trao đổi với nhân viên trước khi quyết định đặt mua."
+      },
+      {
+        "id": 1,
+        "text": "VietTrung hỗ trợ khách tự tạo yêu cầu trên Customer Web hoặc nhờ nhân viên tạo đơn hộ."
+      },
+      {
+        "id": 2,
+        "text": "Trước tiên, bạn cần tư vấn về sản phẩm, chi phí hay cách mua?"
+      },
+      {
+        "id": 3,
+        "text": "Chưa cần cung cấp toàn bộ thông tin giao nhận khi chỉ đang tìm hiểu."
+      }
+    ]
+  },
+  {
+    "document_id": "guide-purchase_quote",
+    "title": "Nhờ nhân viên kiểm tra và báo giá",
+    "category": "purchase_quote hướng dẫn thao tác khách hàng",
+    "content": "Bạn có thể nhờ nhân viên kiểm tra sản phẩm và báo giá trước khi đặt, chưa cần tự tạo đơn. Báo giá cần đối chiếu sản phẩm, phân loại, số lượng và yêu cầu vận chuyển. Chatbot chưa chuyển yêu cầu báo giá cho nhân viên. Tỷ giá, phí mua hộ và cước chỉ được báo từ dữ liệu hợp lệ hiện hành hoặc công cụ tính giá; chưa đủ dữ liệu thì cần nhân viên xác nhận. Nhờ nhân viên không thay đổi chính sách đặt cọc, COD hoặc trả sau.",
+    "source": "/#ho-tro",
+    "source_version": "8fcdff31b91f6343c4835409de9d18e1d52c26e13446b35c534277b6056f4e2f",
+    "source_file": "extension-src/popup/cart.js; extension-src/background/staff-order-sync.js; admin-panel/src/pages/external-orders/ExternalOrderCreate.tsx; logistics-backend/app/GraphQL/Resolvers/StaffOrderResolver.php; logistics-backend/app/Services/Orders/PurchaseCheckout.php; logistics-backend/app/Services/Orders/CrossBorderShipping.php; logistics-backend/app/Services/Shipping/CustomerPricingQuote.php",
+    "visibility": "public",
+    "publication_status": "published",
+    "effective_from": "2026-12-08T00:00:00+07:00",
+    "effective_to": null,
+    "last_verified_at": "2026-12-13",
+    "content_hash": "8fcdff31b91f6343c4835409de9d18e1d52c26e13446b35c534277b6056f4e2f",
+    "topic": "purchase_quote",
+    "passages": [
+      {
+        "id": 0,
+        "text": "Bạn có thể nhờ nhân viên kiểm tra sản phẩm và báo giá trước khi đặt, chưa cần tự tạo đơn."
+      },
+      {
+        "id": 1,
+        "text": "Báo giá cần đối chiếu sản phẩm, phân loại, số lượng và yêu cầu vận chuyển."
+      },
+      {
+        "id": 2,
+        "text": "Chatbot chưa chuyển yêu cầu báo giá cho nhân viên."
+      },
+      {
+        "id": 3,
+        "text": "Tỷ giá, phí mua hộ và cước chỉ được báo từ dữ liệu hợp lệ hiện hành hoặc công cụ tính giá; chưa đủ dữ liệu thì cần nhân viên xác nhận."
+      },
+      {
+        "id": 4,
+        "text": "Nhờ nhân viên không thay đổi chính sách đặt cọc, COD hoặc trả sau."
+      }
+    ]
+  },
+  {
+    "document_id": "cost-components",
+    "title": "Các khoản chi phí mua hộ và ký gửi",
+    "category": "chi phí phí bên mình tính phí mua hộ ký gửi đặt cọc",
+    "content": "Chi phí mua hộ gồm tiền hàng, phí mua hộ, vận chuyển nội địa Trung Quốc, vận chuyển Trung Quốc – Việt Nam, giao hàng tại Việt Nam và dịch vụ bổ sung nếu có. Ký gửi là khách tự mua, VietTrung tiếp nhận và vận chuyển. Đặt cọc là khoản thanh toán trước được đối trừ, không cộng thêm vào tổng chi phí. Tỷ giá, biểu phí mua hộ, cước và điều kiện thanh toán phải lấy từ công cụ hiện hành, không dùng số liệu tài chính trong tài liệu tĩnh.",
+    "source": "/bang-gia",
+    "source_version": "479cd57c13a622f76973ebbb39cac9e68ecd9fea273082033b29566bfa3807a4",
+    "source_file": "logistics-backend/app/Services/Shipping/CustomerPricingQuote.php; logistics-backend/app/Services/Fees/PurchaseFeeService.php; logistics-backend/app/Services/Orders/OrderPricingService.php",
+    "visibility": "public",
+    "publication_status": "published",
+    "effective_from": "2026-12-08T00:00:00+07:00",
+    "effective_to": null,
+    "last_verified_at": "2026-12-12",
+    "content_hash": "479cd57c13a622f76973ebbb39cac9e68ecd9fea273082033b29566bfa3807a4",
+    "topic": "pricing",
+    "passages": [
+      {
+        "id": 0,
+        "text": "Chi phí mua hộ gồm tiền hàng, phí mua hộ, vận chuyển nội địa Trung Quốc, vận chuyển Trung Quốc – Việt Nam, giao hàng tại Việt Nam và dịch vụ bổ sung nếu có."
+      },
+      {
+        "id": 1,
+        "text": "Ký gửi là khách tự mua, VietTrung tiếp nhận và vận chuyển."
+      },
+      {
+        "id": 2,
+        "text": "Đặt cọc là khoản thanh toán trước được đối trừ, không cộng thêm vào tổng chi phí."
+      },
+      {
+        "id": 3,
+        "text": "Tỷ giá, biểu phí mua hộ, cước và điều kiện thanh toán phải lấy từ công cụ hiện hành, không dùng số liệu tài chính trong tài liệu tĩnh."
+      }
+    ]
+  },
+  {
     "document_id": "official-contacts",
     "title": "Liên hệ nhân viên qua Zalo và Telegram",
     "category": "liên hệ zalo telegram nhân viên hỗ trợ",
@@ -860,7 +1182,7 @@
     "publication_status": "published",
     "effective_from": "2026-12-08T00:00:00+07:00",
     "effective_to": null,
-    "last_verified_at": "2026-12-08",
+    "last_verified_at": "2026-12-12",
     "content_hash": "2ad177f8cd65417ce26840569587b21ae682af91530b2e9a4eb0174327343efb",
     "topic": "contacts",
     "passages": [

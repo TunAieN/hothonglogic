@@ -140,6 +140,7 @@ class OrderPricingService
         return DB::transaction(function () use ($order) {
             $lockedOrder = Order::query()->with('items')->lockForUpdate()->findOrFail($order->id);
             if ($lockedOrder->exchange_rate_locked_at) {
+                app(\App\Services\Fees\PurchaseFeeService::class)->confirm($lockedOrder);
                 return $lockedOrder->fresh('items');
             }
 
@@ -159,6 +160,7 @@ class OrderPricingService
             }
 
             $this->recalculateOrderTotals($lockedOrder, (string) $rate->rate, true, false);
+            app(\App\Services\Fees\PurchaseFeeService::class)->confirm($lockedOrder->fresh());
 
             return $lockedOrder->fresh('items');
         });

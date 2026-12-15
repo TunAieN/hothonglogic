@@ -3,7 +3,8 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Facades\Schema;
+use App\Collections\CustomerCollection;
+use App\Services\Customers\CustomerVipReadContext;
 
 class Customer extends Model
 {
@@ -42,10 +43,10 @@ class Customer extends Model
 
     public function getVipProgressPercentAttribute(): int
     {
-        if (! Schema::hasTable('vip_tiers')) {
+        if (! app(CustomerVipReadContext::class)->available()) {
             return 0;
         }
-        $current = $this->vipTier;
+        $current = app(CustomerVipReadContext::class)->currentTier($this);
         $next = $this->nextVipTier();
         if (! $current || ! $next) {
             return $next ? 0 : 100;
@@ -57,15 +58,12 @@ class Customer extends Model
 
     private function nextVipTier(): ?VipTier
     {
-        if (! Schema::hasTable('vip_tiers')) {
-            return null;
-        }
-        $current = $this->vipTier;
-        if (! $current) {
-            return null;
-        }
+        return app(CustomerVipReadContext::class)->nextTier($this);
+    }
 
-        return VipTier::query()->where('is_active', true)->where('priority', '>', $current->priority)->orderBy('priority')->first();
+    public function newCollection(array $models = []): CustomerCollection
+    {
+        return new CustomerCollection($models);
     }
 
     public function getOrdersCountAttribute(): int

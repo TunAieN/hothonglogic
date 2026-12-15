@@ -151,6 +151,7 @@ class PaymentVoucherService
             // money writers before taking either the order or voucher lock.
             Customer::query()->lockForUpdate()->findOrFail($customerId);
             $order = Order::query()->with(['items', 'customer'])->lockForUpdate()->findOrFail($orderId);
+            abort_if($order->service_order_kind === 'consignment', 422, 'Đơn ký gửi chỉ đặt cọc vận chuyển sau khi nhận đủ; không tạo cọc tiền hàng.');
             abort_unless($order->customer_id === $customerId, 409, 'Khách hàng của đơn đã thay đổi. Vui lòng tải lại.');
             if (! in_array((string) $order->status, ['pending', 'awaiting_deposit'], true)) {
                 throw new HttpException(422, 'Đơn hàng chưa ở trạng thái có thể tạo yêu cầu đặt cọc.');
@@ -263,6 +264,7 @@ class PaymentVoucherService
                 'remaining_amount' => $depositAmount,
             ]);
 
+            app(\App\Services\Finance\PaymentAllocationService::class)->initialize($voucher);
             $this->depositAutomation->prepare($voucher);
             $voucher->refresh();
             $this->syncOrderDepositSnapshot($lockedOrder, $voucher);
@@ -275,6 +277,39 @@ class PaymentVoucherService
     }
 
     public function confirmDepositPayment(int|string $orderId, array $input, bool $enforcePermission = true): Order
+    {
+        if (! $enforcePermission) {
+            return $this->writeDepositPayment($orderId, $input, false);
+        }
+        BusinessWriteGuard::assertFinancialEnabled(__METHOD__);
+        $this->ensurePermission('payments.confirm');
+
+        $customerId = Order::query()->whereKey($orderId)->value('customer_id');
+        return DB::transaction(function () use ($orderId, $input, $customerId) {
+            Customer::query()->lockForUpdate()->findOrFail($customerId);
+            $order = Order::query()->lockForUpdate()->findOrFail($orderId);
+            abort_unless((string) $order->customer_id === (string) $customerId, 409, 'Khách hàng của đơn đã thay đổi.');
+            $voucher = PaymentVoucher::query()->where('voucher_type', 'deposit')->where('order_id', $orderId)
+                ->whereNull('cancelled_at')->lockForUpdate()->latest('id')->first();
+            if (! $voucher) {
+                $voucher = $this->createDepositVoucher($orderId, $order->deposit_percent, false);
+            }
+            $this->confirmTransaction($voucher->id, [
+                'idempotency_key' => $input['idempotency_key'] ?? null,
+                'amount' => $input['amount_vnd'] ?? $input['amount'] ?? 0,
+                'payment_method' => $input['payment_method'] ?? ($voucher->payment_method_expected ?: 'bank_transfer'),
+                'bank_name' => $input['bank_name'] ?? null,
+                'bank_transaction_code' => $input['transaction_code'] ?? $input['bank_transaction_code'] ?? null,
+                'received_at' => $input['received_at'] ?? null,
+                'note' => $input['note'] ?? null,
+                'proof_image_path' => $input['proof_image_path'] ?? null,
+            ]);
+
+            return $order->fresh();
+        }, 3);
+    }
+
+    private function writeDepositPayment(int|string $orderId, array $input, bool $enforcePermission = true): Order
     {
         BusinessWriteGuard::assertFinancialEnabled(__METHOD__);
 
@@ -301,6 +336,9 @@ class PaymentVoucherService
             // Retried/double-clicked confirmations are idempotent. The row lock makes a
             // concurrent request wait until the first confirmation commits.
             if ((string) $order->status === 'deposited' && $voucher?->status === PaymentVoucher::STATUS_PAID) {
+                if ($enforcePermission) {
+                    throw new HttpException(422, 'Phiếu đặt cọc đã được thanh toán. Chỉ có thể thử lại bằng đúng mã yêu cầu ban đầu.');
+                }
                 $confirmedTransaction = $voucher->transactions()
                     ->where('status', PaymentTransaction::STATUS_CONFIRMED)
                     ->lockForUpdate()
@@ -337,6 +375,7 @@ class PaymentVoucherService
             $amount = $this->ledger->vnd($input['amount_vnd'] ?? $input['amount'] ?? 0);
             $remaining = $this->ledger->vnd($voucher->getRawOriginal('total_amount'))
                 - $this->ledger->vnd($voucher->getRawOriginal('paid_amount'));
+            if ($voucher->financial_version) $remaining = (int) $voucher->remaining_amount;
             if ($remaining < 0) {
                 throw new HttpException(422, 'Phiếu có số tiền đã trả vượt tổng tiền và cần đối soát.');
             }
@@ -350,11 +389,12 @@ class PaymentVoucherService
                 throw new HttpException(422, 'Số tiền thực nhận phải bằng toàn bộ số tiền đặt cọc còn phải thanh toán.');
             }
 
-            $bankTransactionCode = trim((string) ($input['transaction_code'] ?? $input['bank_transaction_code'] ?? ''));
-            if ($bankTransactionCode === '') {
+            $paymentMethod = (string) ($input['payment_method'] ?? ($voucher->payment_method_expected ?: 'bank_transfer'));
+            $bankTransactionCode = $paymentMethod === 'cash' ? null : trim((string) ($input['transaction_code'] ?? $input['bank_transaction_code'] ?? ''));
+            if ($paymentMethod !== 'cash' && $bankTransactionCode === '') {
                 throw new HttpException(422, 'Vui lòng nhập mã giao dịch ngân hàng.');
             }
-            if (PaymentTransaction::query()
+            if ($bankTransactionCode !== null && PaymentTransaction::query()
                 ->where('bank_transaction_code', $bankTransactionCode)
                 ->where('status', PaymentTransaction::STATUS_CONFIRMED)
                 ->lockForUpdate()
@@ -363,18 +403,25 @@ class PaymentVoucherService
             }
 
             $receivedAt = $this->parseReceivedAt($input['received_at'] ?? null);
-            $paymentMethod = (string) ($input['payment_method'] ?? ($voucher->payment_method_expected ?: 'bank_transfer'));
             $confirmationSource = (string) ($input['confirmation_source'] ?? 'manual');
             $manualReason = trim((string) ($input['note'] ?? ''));
             if ($confirmationSource === 'manual' && mb_strlen($manualReason) < 10) {
-                throw new HttpException(422, 'Xác nhận thủ công cần lý do và căn cứ ngân hàng tối thiểu 10 ký tự.');
+                throw new HttpException(422, $paymentMethod === 'cash'
+                    ? 'Xác nhận thủ công cần lý do và căn cứ thu tiền tối thiểu 10 ký tự.'
+                    : 'Xác nhận thủ công cần lý do và căn cứ ngân hàng tối thiểu 10 ký tự.');
             }
             $transaction = PaymentTransaction::query()->create([
+                // Manual idempotency belongs only to staff receipts (migration089).
+                // SePay/wallet retain their existing provider/bank-code idempotency.
+                ...($confirmationSource === 'manual' ? [
+                    'manual_idempotency_key' => $input['manual_idempotency_key'] ?? null,
+                    'manual_request_hash' => $input['manual_request_hash'] ?? null,
+                ] : []),
                 'transaction_code' => $this->nextCode('GD', 'payment_transactions', 'transaction_code'),
                 'payment_voucher_id' => $voucher->id,
                 'amount' => $this->money($amount),
                 'payment_method' => $paymentMethod,
-                'bank_name' => $input['bank_name'] ?? $voucher->bank_name_snapshot,
+                'bank_name' => $paymentMethod === 'cash' ? null : ($input['bank_name'] ?? $voucher->bank_name_snapshot),
                 'bank_transaction_code' => $bankTransactionCode,
                 'received_at' => $receivedAt,
                 'confirmed_by' => $this->staffId(),
@@ -388,8 +435,12 @@ class PaymentVoucherService
             ]);
 
             $before = $voucher->toArray();
+            app(\App\Services\Finance\PaymentAllocationService::class)->receipt($voucher, $transaction);
+            $actualPaid = $voucher->financial_version
+                ? $this->ledger->vnd($voucher->transactions()->where('status', PaymentTransaction::STATUS_CONFIRMED)->sum('amount'))
+                : (int) round((float) $voucher->total_amount);
             $voucher->update([
-                'paid_amount' => $this->money((float) $voucher->total_amount),
+                'paid_amount' => $actualPaid,
                 'status' => PaymentVoucher::STATUS_PAID,
             ]);
             $this->syncLegacyColumns($voucher, [
@@ -400,7 +451,7 @@ class PaymentVoucherService
 
             $order->forceFill([
                 'status' => 'deposited',
-                'deposit_paid_amount_vnd' => (int) round((float) $voucher->total_amount),
+                'deposit_paid_amount_vnd' => $actualPaid,
                 'deposit_remaining_amount_vnd' => 0,
                 'deposit_status' => PaymentVoucher::STATUS_PAID,
                 'deposit_paid_at' => $receivedAt,
@@ -526,6 +577,7 @@ class PaymentVoucherService
                     'to_ward_code' => $wardCode,
                     'insurance_value' => $insuranceValue,
                     'cod_amount' => 0,
+                    ...array_intersect_key($input, array_flip(['length_cm', 'width_cm', 'height_cm'])),
                 ], $packages);
                 $deliveryFee = (float) $quote['total'];
 
@@ -545,6 +597,8 @@ class PaymentVoucherService
                 ]));
             }
             $preview = $this->buildVoucherPreview($packages, $surcharges, $deliveryFee, lockChinaFees: true);
+            abort_unless(($input['storage_quote_hash'] ?? null) === $preview['storage_quote_hash'], 409,
+                'Phí lưu kho đã thay đổi. Tải lại dự toán trước khi lập phiếu.');
             $settledAtIssue = $checkout && $this->money($preview['total_amount']) === 0.0;
             $customer = $preview['customer'];
             $paymentMethodExpected = $input['payment_method_expected'] ?? 'bank_transfer';
@@ -653,6 +707,15 @@ class PaymentVoucherService
                 $this->audit('apply_customer_credit', $voucher, null, ['amount' => $voucher->customer_credit_applied]);
             }
 
+            if (app(\App\Services\Finance\PaymentAllocationService::class)->initialize($voucher)) {
+                $settledAtIssue = (int) $voucher->remaining_amount === 0;
+                $voucher->update(['status' => $settledAtIssue ? PaymentVoucher::STATUS_PAID : PaymentVoucher::STATUS_WAITING_PAYMENT]);
+                if ($settledAtIssue) {
+                    $this->deliveryRequestService->markVoucherPaid($voucher);
+                    $this->issueInvoice($voucher->id, enforcePermission: false);
+                }
+            }
+
             $this->audit('create_payment_voucher', $voucher, null, $voucher->toArray());
             $this->audit('package_status_changed', $voucher, null, ['package_ids' => $packageIds, 'delivery_status' => $settledAtIssue ? 'ready_for_delivery' : 'waiting_payment']);
 
@@ -674,12 +737,25 @@ class PaymentVoucherService
     public function confirmTransaction(int|string $voucherId, array $input): PaymentVoucher
     {
         BusinessWriteGuard::assertFinancialEnabled(__METHOD__);
+        $this->ensurePermission('payments.confirm');
+
+        return app(ManualPaymentReceiptService::class)->confirm($voucherId, $input,
+            fn (array $receiptInput) => $this->writeManualTransaction($voucherId, $receiptInput));
+    }
+
+    private function writeManualTransaction(int|string $voucherId, array $input): PaymentVoucher
+    {
+        BusinessWriteGuard::assertFinancialEnabled(__METHOD__);
 
         $this->ensurePermission('payments.confirm');
 
         $depositVoucher = PaymentVoucher::query()->find($voucherId);
         if ($depositVoucher?->voucher_type === 'deposit' && $depositVoucher->order_id) {
-            $order = $this->confirmDepositPayment($depositVoucher->order_id, [
+            $order = $this->writeDepositPayment($depositVoucher->order_id, [
+                'payment_method' => $input['payment_method'] ?? null,
+                'bank_name' => $input['bank_name'] ?? null,
+                'manual_idempotency_key' => $input['manual_idempotency_key'],
+                'manual_request_hash' => $input['manual_request_hash'],
                 'amount_vnd' => $input['amount'] ?? 0,
                 'transaction_code' => $input['bank_transaction_code'] ?? null,
                 'received_at' => $input['received_at'] ?? null,
@@ -728,12 +804,14 @@ class PaymentVoucherService
             }
 
             $transaction = PaymentTransaction::query()->create([
+                'manual_idempotency_key' => $input['manual_idempotency_key'] ?? null,
+                'manual_request_hash' => $input['manual_request_hash'] ?? null,
                 'transaction_code' => $this->nextCode('GD', 'payment_transactions', 'transaction_code'),
                 'payment_voucher_id' => $voucher->id,
                 'amount' => $this->money($amount),
                 'payment_method' => $method,
-                'bank_name' => $input['bank_name'] ?? null,
-                'bank_transaction_code' => $input['bank_transaction_code'] ?? null,
+                'bank_name' => $method === 'bank_transfer' ? ($input['bank_name'] ?? null) : null,
+                'bank_transaction_code' => $method === 'bank_transfer' ? ($input['bank_transaction_code'] ?? null) : null,
                 'received_at' => $this->parseReceivedAt($input['received_at'] ?? null),
                 'confirmed_by' => Auth::id(),
                 'status' => PaymentTransaction::STATUS_CONFIRMED,
@@ -744,8 +822,13 @@ class PaymentVoucherService
             $paid = (float) $voucher->transactions()->where('status', PaymentTransaction::STATUS_CONFIRMED)->sum('amount');
             $overpaid = max(0, $paid - (float) $voucher->total_amount);
             $remaining = max(0, (float) $voucher->total_amount - $paid);
-            $status = $remaining <= 0 ? PaymentVoucher::STATUS_PAID : PaymentVoucher::STATUS_PARTIAL_PAID;
             $before = $voucher->toArray();
+            $allocationExcess = app(\App\Services\Finance\PaymentAllocationService::class)->receipt($voucher, $transaction);
+            if ($allocationExcess !== null) {
+                $overpaid = $allocationExcess;
+                $remaining = (int) $voucher->remaining_amount;
+            }
+            $status = $remaining <= 0 ? PaymentVoucher::STATUS_PAID : PaymentVoucher::STATUS_PARTIAL_PAID;
 
             $voucher->update([
                 'paid_amount' => $this->money($paid),
@@ -770,7 +853,7 @@ class PaymentVoucherService
                 $this->syncOrderDepositSnapshot($freshVoucher->order()->lockForUpdate()->first(), $freshVoucher);
             }
 
-            if ($status === PaymentVoucher::STATUS_PAID && $freshVoucher?->voucher_type !== 'deposit') {
+            if ($status === PaymentVoucher::STATUS_PAID && $freshVoucher && ! $freshVoucher->isDeposit()) {
                 $this->deliveryRequestService->markVoucherPaid($freshVoucher);
                 $this->issueInvoice($voucher->id);
             }
@@ -826,6 +909,7 @@ class PaymentVoucherService
             $total = $this->ledger->vnd($voucher->getRawOriginal('total_amount'));
             $paid = $this->ledger->vnd($voucher->getRawOriginal('paid_amount'));
             $remaining = $total - $paid;
+            if ($voucher->financial_version) $remaining = (int) $voucher->remaining_amount;
             if ($remaining < 0) {
                 throw new HttpException(422, 'Phiếu có số tiền đã trả vượt tổng tiền và cần đối soát.');
             }
@@ -871,7 +955,8 @@ class PaymentVoucherService
                 'note' => 'Được xác nhận tự động từ Customer Portal.',
             ]);
 
-            $paidInFull = $amountVnd === $remaining;
+            app(\App\Services\Finance\PaymentAllocationService::class)->receipt($voucher, $transaction);
+            $paidInFull = $voucher->financial_version ? (int) $voucher->remaining_amount === 0 : $amountVnd === $remaining;
             $voucher->update(['paid_amount' => $paid + $amountVnd,
                 'status' => $paidInFull ? PaymentVoucher::STATUS_PAID : PaymentVoucher::STATUS_PARTIAL_PAID]);
             $this->syncLegacyColumns($voucher, [
@@ -884,8 +969,8 @@ class PaymentVoucherService
                 systemActor: $vipCodPrepayment);
             $fresh = $voucher->fresh();
             if ($paidInFull) {
-                $this->deliveryRequestService->markVoucherPaid($fresh);
-                $this->issueInvoice($voucher->id, enforcePermission: false);
+                if (! $fresh->isDeposit()) $this->deliveryRequestService->markVoucherPaid($fresh);
+                if ($fresh->voucher_type !== 'shipping_deposit') $this->issueInvoice($voucher->id, enforcePermission: false);
             }
 
             return ['voucher' => $voucher->fresh($this->voucherRelations()), 'transaction' => $transaction];
@@ -914,13 +999,10 @@ class PaymentVoucherService
         $this->ensurePermission('payment_vouchers.update');
 
         $managedChinaFee = PaymentVoucherItem::query()->where('payment_voucher_id', $voucherId)
-            ->where('item_type', ChinaPurchaseShipping::ITEM_TYPE)->exists();
-
-        return DB::transaction(function () use ($voucherId, $reason, $managedChinaFee) {
-            if ($managedChinaFee) {
-                $customerId = PaymentVoucher::query()->whereKey($voucherId)->value('customer_id');
-                Customer::query()->lockForUpdate()->findOrFail($customerId);
-            }
+            ->whereIn('item_type', [ChinaPurchaseShipping::ITEM_TYPE, 'purchase_fee'])->exists();
+        $customerId = PaymentVoucher::query()->whereKey($voucherId)->value('customer_id');
+        return DB::transaction(function () use ($voucherId, $reason, $managedChinaFee, $customerId) {
+            if ($customerId) Customer::query()->lockForUpdate()->findOrFail($customerId);
             $voucher = PaymentVoucher::query()->with($this->voucherRelations())->lockForUpdate()->find($voucherId);
             if (! $voucher) {
                 throw new HttpException(404, 'Không tìm thấy phiếu thanh toán.');
@@ -948,7 +1030,7 @@ class PaymentVoucherService
                 throw new HttpException(409, 'Phiếu đã có tiền, hóa đơn, tiền dư hoặc yêu cầu thanh toán. Cần đối soát trước khi hủy và lập lại.');
             }
 
-            if ($voucher->voucher_type !== 'deposit' && app(VipCodPolicy::class)->installed()) {
+            if (! $voucher->isDeposit() && app(VipCodPolicy::class)->installed()) {
                 $case = $voucher->collectionAuthorization()->lockForUpdate()->first();
                 if ($case?->vip_cod_snapshot && ! $case->vip_cod_released_at) {
                     GhnStagingDispatch::assertDirectPaymentAvailable($voucher->id);
@@ -959,12 +1041,21 @@ class PaymentVoucherService
                 }
             }
             $before = $voucher->toArray();
+            app(\App\Services\Finance\PaymentAllocationService::class)->releaseOnCancel($voucher);
             $voucher->update([
                 'status' => PaymentVoucher::STATUS_CANCELLED,
                 'cancelled_reason' => $reason,
                 'cancelled_by' => Auth::id(),
                 'cancelled_at' => now(),
             ]);
+            if ($voucher->voucher_type === 'shipping_deposit') {
+                foreach ($voucher->paymentIntents()->where('status', 'pending')->lockForUpdate()->get() as $intent) {
+                    $intent->update(['status' => 'cancelled', 'metadata' => [...($intent->metadata ?? []),
+                        'cancelled_with_voucher' => $voucher->id, 'cancellation_reason' => $reason]]);
+                }
+            }
+            app(\App\Services\Fees\PurchaseFeeService::class)->release($voucher);
+            app(\App\Services\Fees\ServiceChargeBilling::class)->release($voucher);
             $this->deliveryRequestService->cancelForVoucher($voucher);
             if ($managedChinaFee) {
                 app(ChinaPurchaseShipping::class)->releaseCancelledVoucher($voucher);
@@ -1001,11 +1092,12 @@ class PaymentVoucherService
         if ($voucher->status !== PaymentVoucher::STATUS_PAID) {
             throw new HttpException(422, 'Chỉ tạo hóa đơn khi phiếu đã thanh toán đủ.');
         }
+        abort_if($voucher->voucher_type === 'shipping_deposit', 422, 'Cọc vận chuyển là khoản ứng trước; hóa đơn được lập khi quyết toán chi phí thực tế.');
         if ($voucher->invoice) {
             return $voucher->invoice->load('items');
         }
 
-        $isDeposit = $voucher->voucher_type === 'deposit';
+        $isDeposit = $voucher->isDeposit();
         if ($isDeposit && ! $paymentTransaction) {
             $paymentTransaction = $voucher->transactions
                 ->where('status', PaymentTransaction::STATUS_CONFIRMED)
@@ -1104,9 +1196,9 @@ class PaymentVoucherService
         // Keep the ordinary cancel guard and all non-deposit workflows unchanged.
         DB::transaction(function () use ($voucher) {
             $voucher = PaymentVoucher::lockForUpdate()->findOrFail($voucher->id);
-            abort_if($voucher->voucher_type === 'deposit' && ($voucher->cancelled_at || $voucher->status === PaymentVoucher::STATUS_CANCELLED), 422, 'Phiếu cọc đã hủy, không thể mở lại nghĩa vụ thanh toán.');
+            abort_if($voucher->isDeposit() && ($voucher->cancelled_at || $voucher->status === PaymentVoucher::STATUS_CANCELLED), 422, 'Phiếu cọc đã hủy, không thể mở lại nghĩa vụ thanh toán.');
             $paid = (float) $voucher->transactions()->where('status', PaymentTransaction::STATUS_CONFIRMED)->sum('amount');
-            $remaining = max(0, (float) $voucher->total_amount - $paid);
+            $remaining = $voucher->financial_version ? app(\App\Services\Finance\PaymentAllocationService::class)->refresh($voucher)['remaining_vnd'] : max(0, (float) $voucher->total_amount - $paid);
             $voucher->update([
                 'paid_amount' => $this->money($paid),
                 'status' => $remaining <= 0 ? PaymentVoucher::STATUS_PAID : ($paid > 0 ? PaymentVoucher::STATUS_PARTIAL_PAID : PaymentVoucher::STATUS_WAITING_PAYMENT),
@@ -1283,6 +1375,7 @@ class PaymentVoucherService
 
     private function buildVoucherPreview($packages, array $surcharges, float $domesticShippingFee = 0, bool $lockChinaFees = false): array
     {
+        app(\App\Services\Orders\ConsignmentSettlement::class)->assertPackages($packages);
         $packageRows = $this->calculatePackageRows($packages, $surcharges, $domesticShippingFee);
         $customer = $packages->first()->cnPackage?->order?->customer;
 
@@ -1311,13 +1404,38 @@ class PaymentVoucherService
 
         $productTotal = (float) $orders->sum(fn (Order $order) => max(0, (float) $order->product_total_vnd));
         $productTotalCny = (float) $orders->sum(fn (Order $order) => max(0, (float) $order->product_total_cny));
+        $partial = app(\App\Services\Finance\PartialPurchaseSettlement::class)->quote($packages);
+        if ($partial !== null) {
+            $productTotal = (float) $partial['product_total_vnd'];
+            $productTotalCny = (float) $partial['product_total_cny'];
+        }
         $shippingTotal = array_sum(array_column($packageRows, 'shipping_fee'));
         $deliveryFeeTotal = $domesticShippingFee;
         $additionalChargeTotal = array_sum(array_column($packageRows, 'additional_charge_amount'))
             + $this->voucherLevelSurchargeTotal($surcharges);
-        $chinaShipping = app(ChinaPurchaseShipping::class)->forVoucher($orders->pluck('id')->all(), $lockChinaFees);
-        $grossTotal = $productTotal + $shippingTotal + $deliveryFeeTotal + $additionalChargeTotal + $chinaShipping['china_domestic_shipping_total'];
-        $paidDeposits = (float) $orders->sum(fn (Order $order) => max(0, (float) $order->deposit_paid_amount_vnd));
+        $partialItemIds = $partial === null ? [] : array_column($partial['components'], 'order_item_id');
+        $chinaShipping = app(ChinaPurchaseShipping::class)->forVoucher($orders->pluck('id')->all(), $lockChinaFees, $partial !== null, $partialItemIds);
+        $purchaseFees = app(\App\Services\Fees\PurchaseFeeService::class)->forVoucher($orders->pluck('id')->all(), $lockChinaFees, $partial !== null);
+        $vas = app(\App\Services\Fees\ServiceChargeBilling::class)->forPackages($packages->pluck('cn_package_id')->all(), $lockChinaFees);
+        $storage = app(\App\Services\Orders\ConsignmentStorage::class)->settlementLines($packages);
+        $storageTotal = array_sum(array_column($storage, 'amount_vnd'));
+        $grossTotal = $productTotal + $shippingTotal + $deliveryFeeTotal + $additionalChargeTotal + $chinaShipping['china_domestic_shipping_total'] + $purchaseFees['purchase_fee_total'] + $vas['vas_total'] + $storageTotal;
+        $consignmentIds = $orders->where('service_order_kind', 'consignment')->pluck('id')->all();
+        $shippingAdvanceCredit = 0;
+        $paidDeposits = (float) $orders->where('service_order_kind', '!=', 'consignment')->sum(fn (Order $order) => max(0, (float) $order->deposit_paid_amount_vnd));
+        if ($consignmentIds) {
+            $byId = $packages->keyBy('id');
+            $freight = [];
+            foreach ($packageRows as $row) {
+                if (! in_array($row['order_id'], $consignmentIds, true)) continue;
+                $key = \App\Services\Finance\ConsignmentFinancialSnapshot::freightKey($row['order_id'], $byId->get($row['id'])->cn_package_id);
+                $freight[$key] = app(CustomerLedgerService::class)->vnd($row['shipping_fee']);
+            }
+            $shippingAdvance = app(\App\Services\Orders\ConsignmentSettlement::class)->depositAllocationPreview($consignmentIds, $freight);
+            $paidDeposits += $shippingAdvance['applied_vnd'];
+            $shippingAdvanceCredit = $shippingAdvance['credit_vnd'];
+        }
+        if ($partial !== null) $paidDeposits = $partial['deposit_applied_vnd'];
         $depositApplied = min($paidDeposits, $grossTotal);
         $afterDeposit = max(0, $grossTotal - $depositApplied);
         $creditAvailable = $this->customerCreditBalance($customerId);
@@ -1326,6 +1444,15 @@ class PaymentVoucherService
 
         return [
             ...$chinaShipping,
+            ...$purchaseFees,
+            ...$vas,
+            'storage_total' => $storageTotal,
+            'storage_items' => $storage,
+            'storage_quote_hash' => $storage ? \App\Services\Finance\FinancialCommandService::hash($storage) : null,
+            'vas_items' => array_map(fn ($line) => ['id' => $line['id'], 'cn_package_id' => $line['cn_package_id'],
+                'service_name' => $line['calculation_snapshot']['price']['name'], 'amount_vnd' => $line['amount_vnd']], $vas['vas_lines']),
+            'contains_consignment' => $orders->contains(fn ($o) => $o->service_order_kind === 'consignment'),
+            'partial_goods_components' => $partial['components'] ?? null,
             'order_total' => $this->money($productTotal),
             'product_total' => $this->money($productTotal),
             'product_total_cny' => round($productTotalCny, 2),
@@ -1335,6 +1462,7 @@ class PaymentVoucherService
             'surcharges' => $surcharges,
             'gross_total' => $this->money($grossTotal),
             'deposit_applied' => $this->money($depositApplied),
+            'shipping_deposit_credit' => $shippingAdvanceCredit,
             'customer_credit_available' => $this->money($creditAvailable),
             'customer_credit_applied' => $this->money($creditApplied),
             'total_amount' => $this->money($totalAmount),
@@ -1374,6 +1502,38 @@ class PaymentVoucherService
 
     private function persistVoucherItems(PaymentVoucher $voucher, array $preview): void
     {
+        // Freight-only purchase previews do not carry a storage quote.
+        $storage = array_key_exists('storage_items', $preview) ? $preview['storage_items'] : [];
+        $storageTotal = $preview['storage_total'] ?? 0;
+        abort_unless(is_array($storage) && array_is_list($storage) && is_int($storageTotal) && $storageTotal >= 0
+            && (empty($preview['contains_consignment']) || array_key_exists('storage_items', $preview)),
+            422, 'Dữ liệu phí lưu kho không hợp lệ.');
+        $storageKeys = [];
+        $lineTotal = 0;
+        foreach ($storage as $line) {
+            abort_unless(is_array($line) && in_array($line['site'] ?? null, ['cn', 'vn'], true)
+                && is_int($line['cn_package_id'] ?? null) && $line['cn_package_id'] > 0
+                && is_int($line['vn_package_id'] ?? null) && $line['vn_package_id'] > 0
+                && is_int($line['billable_days'] ?? null) && $line['billable_days'] > 0
+                && is_int($line['policy']['daily_vnd'] ?? null) && $line['policy']['daily_vnd'] > 0
+                && is_int($line['amount_vnd'] ?? null)
+                && $line['amount_vnd'] === $line['billable_days'] * $line['policy']['daily_vnd'],
+                422, 'Dòng phí lưu kho không hợp lệ.');
+            $key = $line['site'].':'.$line['vn_package_id'];
+            abort_if(isset($storageKeys[$key]), 422, 'Dòng phí lưu kho bị trùng.');
+            $storageKeys[$key] = true;
+            $lineTotal += $line['amount_vnd'];
+        }
+        abort_unless($lineTotal === $storageTotal, 422, 'Tổng phí lưu kho không khớp.');
+
+        foreach ($storage as $line) {
+            PaymentVoucherItem::create(['payment_voucher_id' => $voucher->id, 'item_type' => 'storage_fee',
+                'description' => 'Phí lưu kho '.($line['site'] === 'cn' ? 'Trung Quốc' : 'Việt Nam').' · kiện #'.$line['cn_package_id'],
+                'quantity' => $line['billable_days'], 'unit_price' => $line['policy']['daily_vnd'], 'amount' => $line['amount_vnd'],
+                'reference_type' => 'VnPackage', 'reference_id' => $line['vn_package_id'], 'metadata' => $line]);
+        }
+        app(\App\Services\Fees\ServiceChargeBilling::class)->bill($voucher, $preview['vas_lines'] ?? []);
+        app(\App\Services\Fees\PurchaseFeeService::class)->bill($voucher, $preview['purchase_fee_items'] ?? []);
         foreach ($preview['china_domestic_shipping_items'] as $fee) {
             $reserved = TaobaoPurchaseOrder::query()->whereKey($fee['purchase_id'])
                 ->whereNull('china_shipping_voucher_id')->update(['china_shipping_voucher_id' => $voucher->id]);
@@ -1392,7 +1552,7 @@ class PaymentVoucherService
                 'metadata' => $fee,
             ]);
         }
-        PaymentVoucherItem::query()->create([
+        if ((float) $preview['product_total'] > 0 || ! ($preview['contains_consignment'] ?? false)) PaymentVoucherItem::query()->create([
             'payment_voucher_id' => $voucher->id,
             'item_type' => 'order_amount',
             'description' => 'Giá trị hàng hóa',
@@ -1404,6 +1564,7 @@ class PaymentVoucherService
             'metadata' => [
                 'amount_cny' => number_format((float) $preview['product_total_cny'], 2, '.', ''),
                 'base_amount_vnd' => (int) round((float) $preview['product_total']),
+                ...(($preview['partial_goods_components'] ?? null) !== null ? ['partial_goods_components' => $preview['partial_goods_components']] : []),
             ],
         ]);
 
@@ -1453,7 +1614,7 @@ class PaymentVoucherService
             ]);
         }
 
-        if ((float) $preview['deposit_applied'] > 0) {
+        if ((float) $preview['deposit_applied'] > 0 || ($preview['shipping_deposit_credit'] ?? 0) > 0) {
             PaymentVoucherItem::query()->create([
                 'payment_voucher_id' => $voucher->id,
                 'item_type' => PaymentVoucherItem::TYPE_DEPOSIT_APPLIED,
@@ -1463,6 +1624,7 @@ class PaymentVoucherService
                 'amount' => -$preview['deposit_applied'],
                 'reference_type' => 'PaymentVoucher',
                 'reference_id' => $voucher->id,
+                'metadata' => isset($preview['shipping_deposit_credit']) ? ['shipping_deposit_credit_vnd' => $preview['shipping_deposit_credit']] : null,
             ]);
         }
 

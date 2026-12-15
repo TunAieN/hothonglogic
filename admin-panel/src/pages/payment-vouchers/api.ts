@@ -16,7 +16,7 @@ const PACKAGE_FIELDS = `
   received_at
   receipt { warehouse { id name address } }
   cn_package { order {
-    id order_code total_amount product_total_vnd deposit_percent deposit_amount_vnd deposit_paid_amount_vnd deposit_remaining_amount_vnd
+    id order_code service_order_kind total_amount product_total_vnd deposit_percent deposit_amount_vnd deposit_paid_amount_vnd deposit_remaining_amount_vnd
     customer { id code name phone address province district ward }
     deliveryRequest {
       checkout_method checkout_version delivery_method delivery_note checkout_warehouse { id name address }
@@ -65,6 +65,8 @@ const VOUCHER_FIELDS = `
   customer_credit_applied
   paid_amount
   remaining_amount
+  financial_position { version original_gross_vnd original_payable_vnd net_obligation_vnd adjustments_vnd net_payable_vnd net_paid_vnd remaining_vnd excess_vnd settled_vnd prepaid_vnd refunded_vnd transferred_vnd }
+  financial_adjustments { id adjustment_code adjustment_type total_amount_vnd status posted_at original_voucher_id original_invoice_id reversal_of_id }
   note
   cancelled_reason
   created_at
@@ -104,9 +106,9 @@ const VOUCHER_FIELDS = `
   invoice { id invoice_code issued_at total_amount paid_amount status items { id item_type description quantity unit_price amount } }
 `;
 
-const requestGraphql = async <TResult, TVariables extends Record<string, unknown>>(query: string, variables: TVariables) => {
+const requestGraphql = async <TResult, TVariables extends Record<string, unknown>>(query: string, variables: TVariables, signal?: AbortSignal) => {
   syncGraphqlAuthToken();
-  return client.request<TResult>(query, variables as never);
+  return client.request<TResult>({ document: query, variables: variables as never, signal });
 };
 
 export const getPaymentErrorMessage = (error: unknown) => {
@@ -121,7 +123,7 @@ export const getPaymentErrorMessage = (error: unknown) => {
   return error instanceof Error ? error.message : "Có lỗi không xác định.";
 };
 
-export const fetchEligiblePaymentPackages = async () => {
+export const fetchEligiblePaymentPackages = async (signal?: AbortSignal) => {
   const query = `
     query EligiblePaymentPackages($page: Int!, $first: Int!) {
       eligiblePaymentPackages(page: $page, first: $first) {
@@ -130,7 +132,7 @@ export const fetchEligiblePaymentPackages = async () => {
       }
     }
   `;
-  const res = await requestGraphql<{ eligiblePaymentPackages: { data: EligiblePaymentPackage[] } }, { page: number; first: number }>(query, { page: 1, first: 200 });
+  const res = await requestGraphql<{ eligiblePaymentPackages: { data: EligiblePaymentPackage[] } }, { page: number; first: number }>(query, { page: 1, first: 200 }, signal);
   return res.eligiblePaymentPackages.data;
 };
 
@@ -205,6 +207,9 @@ export const fetchGhnShippingQuote = async (input: {
   to_ward_code: string;
   insurance_value?: number;
   cod_amount?: number;
+  length_cm?: number;
+  width_cm?: number;
+  height_cm?: number;
 }) => {
   const query = `query GhnShippingQuote($input: GhnShippingQuoteInput!) { ghnShippingQuote(input: $input) { total service_fee insurance_fee service_id service_type_id service_name } }`;
   const res = await requestGraphql<{ ghnShippingQuote: GhnShippingQuote }, { input: typeof input }>(query, { input });
@@ -221,6 +226,13 @@ export const previewPaymentVoucher = async (packageIds: string[], surcharges: Vo
         product_total
         weight_shipping_total
         delivery_fee_total
+        purchase_fee_total
+        vas_total
+        storage_total
+        shipping_deposit_credit
+        storage_quote_hash
+        storage_items { cn_package_id site billable_days amount_vnd calculated_through }
+        vas_items { id cn_package_id service_name amount_vnd }
         china_domestic_shipping_total
         china_domestic_shipping_pending
         china_domestic_shipping_items { purchase_id purchase_code amount_cny refund_cny exchange_rate amount_vnd }
@@ -245,6 +257,7 @@ export const previewPaymentVoucher = async (packageIds: string[], surcharges: Vo
 export const createPaymentVoucher = async (input: {
   package_ids: string[];
   checkout_revisions?: string[];
+  storage_quote_hash?: string;
   request_uuid: string;
   vn_warehouse_id?: string;
   delivery_method: "pickup_at_warehouse" | "delivery";
@@ -265,6 +278,9 @@ export const createPaymentVoucher = async (input: {
   ward_code?: string;
   delivery_note?: string;
   delivery_fee?: number;
+  length_cm?: number;
+  width_cm?: number;
+  height_cm?: number;
   insurance_value?: number;
   cod_amount?: number;
   payment_method_expected: string;
@@ -280,7 +296,7 @@ export const createPaymentVoucher = async (input: {
   return res.createPaymentVoucher;
 };
 
-export const fetchPaymentVouchers = async (status?: string, customerId?: string) => {
+export const fetchPaymentVouchers = async (status?: string, customerId?: string, signal?: AbortSignal) => {
   const query = `
     query PaymentVouchers($page: Int!, $first: Int!, $filter: PaymentVoucherFilterInput) {
       paymentVouchers(page: $page, first: $first, filter: $filter) {
@@ -297,7 +313,7 @@ export const fetchPaymentVouchers = async (status?: string, customerId?: string)
     page: 1,
     first: 100,
     ...((status || customerId) ? { filter: { status, customer_id: customerId } } : {}),
-  });
+  }, signal);
   return res.paymentVouchers.data;
 };
 
@@ -308,6 +324,7 @@ export const fetchPaymentVoucher = async (id: string) => {
 };
 
 export const confirmPaymentTransaction = async (payment_voucher_id: string, input: {
+  idempotency_key: string;
   amount: number;
   payment_method: string;
   bank_name?: string;

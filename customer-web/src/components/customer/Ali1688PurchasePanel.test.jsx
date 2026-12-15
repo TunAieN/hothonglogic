@@ -13,6 +13,24 @@ const sku = (id, color, size, stock) => ({ sku_id: id, label: `${color}/${size}`
   attributes: [{ group_id: 'color', value_id: color, name: '颜色', value: color }, { group_id: 'size', value_id: size, name: '尺码', value: size }, { group_id: 'material', value_id: '棉', name: '材质', value: '棉' }] });
 const product = { product_link: 'https://detail.1688.com/offer/123.html', product_name: 'Synthetic component test', images: ['https://img.test/gallery.jpg'], product_image: 'https://img.test/gallery.jpg', attribute_groups: groups,
   skus: [sku('real-red-s', '红', 'S', 5), sku('real-black-l', '黑', 'L', 10)], has_variants: true, sku_extraction_complete: true, metadataStatus: 'success', metadataSource: 'extension', note: '' };
+it('locks source title and SKU prices while allowing quantities and separate manual rows', () => {
+  render(<Ali1688PurchasePanel product={product} routes={{ cart: '/cart' }} cart={{ items: [], totals: {}, addManyItems: vi.fn() }} onFieldChange={vi.fn()} />);
+  expect(screen.getByRole('button', { name: 'Sửa tên sản phẩm' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Bổ sung giá thủ công real-red-s' })).toBeDisabled();
+  expect(screen.queryByLabelText('Giá nhập tay real-red-s')).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Số lượng real-red-s'), { target: { value: '2' } });
+  expect(screen.getAllByText('61,98 CNY')).toHaveLength(2);
+});
+
+it('logs image failures using source host and query presence without leaking URL values', () => {
+  const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
+  render(<Ali1688PurchasePanel product={{ ...product, product_image: 'https://cbu01.alicdn.com/img/ibank/a.jpg?token=PRIVATE_CANARY', images: [] }} routes={{ cart: '/cart' }} cart={{ items: [] }} onFieldChange={vi.fn()} />);
+  const hero = within(screen.getByLabelText('Xem ảnh sản phẩm lớn')).getByRole('img');
+  fireEvent.error(hero);
+  expect(debug).toHaveBeenCalledWith('[viettrung-1688-checkpoint]', expect.objectContaining({ stage: 'customer_image_load', outcome: 'failed', source_host: 'cbu01.alicdn.com', has_query: true }));
+  expect(JSON.stringify(debug.mock.calls)).not.toContain('PRIVATE_CANARY');
+  debug.mockRestore();
+});
 it('renders arbitrary attribute groups and real combinations, clamps stock and adds all selected lines once', async () => {
   const addManyItems = vi.fn();
   render(<Ali1688PurchasePanel product={product} routes={{ cart: '/cart' }} cart={{ items: [], totals: { totalQuantity: 0 }, addManyItems }} onFieldChange={vi.fn()} />);

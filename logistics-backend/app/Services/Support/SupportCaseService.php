@@ -270,6 +270,25 @@ class SupportCaseService
                 $resolution = CaseResolution::where('support_case_id', $case->id)->lockForUpdate()->firstOrFail();
                 app(TaobaoPurchaseOrderService::class)->cancelForSupport($order, $resolution, $user);
             }
+            if($order->financial_policy_version){
+                $finance=app(\App\Services\Finance\FinancialCancellationService::class);
+                $finance->withApprovedCancellation($order,$case,function()use($order,$case,$user,$result,$vouchers){
+                    $before=$order->only(['status','deposit_status','deposit_paid_amount_vnd','deposit_remaining_amount_vnd']);
+                    // Keep the settlement and its earned-fee receivable. A deposit
+                    // is archived only after its allocations moved or were refunded.
+                    foreach($vouchers->where('voucher_type','deposit') as $voucher){
+                        abort_unless(app(\App\Services\Finance\PaymentAllocationService::class)->availableRows($voucher)===[],409,'Cọc còn nguồn chưa quyết toán.');
+                        if(!$voucher->cancelled_at)$voucher->update(['status'=>'cancelled','cancelled_at'=>now(),'cancelled_by'=>$user->id,'cancelled_reason'=>'Quyết toán tại Support '.$case->code]);
+                    }
+                    $order->update(['status'=>'cancelled','deposit_status'=>'cancelled','deposit_remaining_amount_vnd'=>0]);
+                    $case->setRelation('order',$order);app(SupportApproval::class)->sync($case,$user);
+                    $case->update(['status'=>'resolved','result'=>$result,'version'=>$case->version+1,'resolved_at'=>now()]);
+                    $this->record($case,'financial_cancellation_settled',['order_id'=>$order->id,'before_order'=>$before,
+                        'after_order'=>$order->only(array_keys($before)),'position'=>app(\App\Services\Finance\FinancialReadService::class)->orderPosition($order)],$user->id,null,true);
+                    $this->record($case,'order_cancelled',['order_id'=>$order->id,'result'=>$result],$user->id);
+                });
+                return;
+            }
             $settled = [];
             foreach ($vouchers as $voucher) {
                 if ($voucher->cancelled_at) {

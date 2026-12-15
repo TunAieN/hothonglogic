@@ -5,7 +5,9 @@
   "description": "Operations admin panel for the Hothonglogic logistics platform",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "node ../ops/runtime-cli.mjs dev admin",
+    "dev:stop": "node ../ops/runtime-cli.mjs dev:stop admin",
+    "serve": "node ../ops/runtime-cli.mjs serve admin",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview"
@@ -19,6 +21,7 @@
     "@tanstack/react-query": "^5.96.1",
     "antd": "^6.3.4",
     "axios": "^1.13.6",
+    "graphql": "^16.13.2",
     "graphql-request": "^7.4.0",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",

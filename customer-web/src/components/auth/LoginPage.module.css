@@ -251,3 +251,75 @@
   .compactPage .socials :is(a, button) { flex-direction: row; gap: 6px; padding-inline: 4px; text-align: left; }
 }
 @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } .submit { transition: none; } }
+
+.modalForm form { display: grid; gap: 11px; }
+.modalForm .field label { margin-bottom: 4px; color: #15233c; font-size: 13px; line-height: 1.4; }
+.modalForm .inputGroup { min-height: 42px; gap: 9px; padding-inline: 11px; border-radius: 10px; background: #f5f7fb; }
+.modalForm .inputGroup input { min-height: 40px; font-size: 14px; }
+.modalForm .inputGroup > svg, .modalForm .inputGroup button svg { width: 17px; height: 17px; color: #4d5f79; }
+.modalForm .inputGroup button { width: 38px; height: 38px; margin-inline-end: -9px; }
+.modalForm .inputGroup:has(input:disabled) { background: #edf2f8; }
+.modalForm .fieldRow { gap: 5px 15px; }
+.modalForm .phoneHint, .modalForm .passwordHint { grid-column: 1 / -1; margin: 0; }
+.modalForm .phoneHint { text-align: right; }
+.modalForm .fieldHint, .modalForm .fieldError { font-size: 12px; }
+.modalForm .passwordHint { min-height: 32px; padding: 5px 10px; background: #e8f2ff; color: #104587; font-size: 12px; }
+.modalForm .checkbox { gap: 8px; font-size: 12px; }
+.modalForm .checkbox input { width: 17px; height: 17px; border-radius: 3px; }
+.modalForm .terms > small { margin-top: 3px; padding-inline-start: 25px; font-size: 12px; }
+.modalForm .recoveryLink { min-height: 28px; margin: 0; font-size: 13px; color: #0752c7; text-decoration: none; }
+.modalForm .recoveryLink:hover { text-decoration: underline; }
+.modalForm .submit {
+  min-height: 46px;
+  margin-top: 1px;
+  padding-block: 7px;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #0858d8, #06388f);
+  box-shadow: 0 3px 8px #06388f24;
+  font-size: 15px;
+}
+.modalForm .submit:disabled { background: #4e6580; box-shadow: none; }
+.modalForm .feedback, .modalForm .demoLoginNotice { margin: 0; font-size: 13px; }
+.modalForm .demoLoginNotice { margin-bottom: 11px; }
+.modalForm .socialLogin { margin-top: 18px; }
+.modalForm .divider { gap: 12px; margin-bottom: 11px; color: #46546c; font-size: 13px; }
+.modalForm .socials { gap: 10px; }
+.modalForm .socials :is(a, button) {
+  flex-direction: row;
+  gap: 7px;
+  min-height: 44px;
+  padding: 4px 5px;
+  border-radius: 10px;
+  background: #f5f7fb;
+  color: #24324a;
+  font-size: 12px;
+  line-height: 1.2;
+}
+.modalForm .socials a:hover { background: #edf5ff; }
+.modalForm .socials small { margin-top: 1px; font-size: 10px; }
+.modalForm .registerPrompt { margin-top: 13px; font-size: 13px; }
+.modalForm .registerPrompt button {
+  min-height: 32px;
+  padding: 0;
+  background: none;
+  color: #0748b4;
+  font-weight: 700;
+  text-underline-offset: 3px;
+}
+.modalForm .registerPrompt button:not(:disabled):hover { text-decoration: underline; }
+.modalForm .registerPrompt button:disabled { opacity: .55; cursor: wait; }
+
+@media (max-width: 460px) {
+  .modalForm form { gap: 8px; }
+  .modalForm .fieldRow { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .modalForm .phoneHint { margin-top: -4px; text-align: left; }
+  .modalForm .inputGroup input { font-size: 16px; }
+  .modalForm .socialLogin { margin-top: 13px; }
+  .modalForm .socials { gap: 5px; }
+  .modalForm .socials :is(a, button) { gap: 4px; }
+  .modalForm .socials svg { width: 17px; height: 17px; }
+}
+
+@media (max-width: 340px) {
+  .modalForm .socials :is(a, button) { flex-direction: column; text-align: center; }
+}

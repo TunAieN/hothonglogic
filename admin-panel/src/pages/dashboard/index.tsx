@@ -1,6 +1,9 @@
+import { useQuery } from "@tanstack/react-query";
+import { client } from "../../providers/graphqlClient";
+import { useAuthReadScope } from "../../shared/data/authSession";
 import { useMemo, useState } from "react";
 import { ManagementFilterPanel } from "../../shared/components/ManagementFilterPanel";
-import { useGetIdentity, useList } from "@refinedev/core";
+import { useGetIdentity } from "@refinedev/core";
 import { Alert, Avatar, Button, Card, DatePicker, Empty, Select, Skeleton, Tooltip, Typography } from "antd";
 import type { Dayjs } from "dayjs";
 import dayjs from "dayjs";
@@ -25,8 +28,8 @@ import {
   UserOutlined,
   WalletOutlined,
 } from "@ant-design/icons";
-import type { CnBatch, CnPackage, Customer, OrderSummary, User } from "../../shared/types";
-import { formatVnd, toNumber } from "../../shared/utils/currency";
+import type { User } from "../../shared/types";
+import { formatVnd } from "../../shared/utils/currency";
 import { hasPermission } from "../../shared/auth/permissions";
 import "./dashboard.css";
 
@@ -35,7 +38,21 @@ const { Title, Text } = Typography;
 
 const DATE_FORMAT = "DD/MM/YYYY";
 const API_DATE_TIME_FORMAT = "YYYY-MM-DD HH:mm:ss";
-const DASHBOARD_PAGE_SIZE = 1000;
+type DashboardSummary = {
+  orders: number; shipments: number; weight: number; revenue: number; receivable: number;
+  unpaid: number; cancelled: number; delayed: number;
+  days: RevenuePoint[]; statuses: { status: string; value: number }[];
+  warehouses: Omit<WarehouseRow, 'warning'>[]; customers: CustomerRow[];
+};
+const DASHBOARD_QUERY = `query DashboardSummary($from:DateTime!,$to:DateTime!,$today:String!) {
+  dashboardSummary(from:$from,to:$to,today:$today) {
+    orders shipments weight revenue receivable unpaid cancelled delayed
+    days { label value } statuses { status value }
+    warehouses { key warehouse inbound outbound inventory }
+    customers { key name totalOrders revenue }
+  }
+}`;
+const EMPTY_SUMMARY: DashboardSummary = { orders:0,shipments:0,weight:0,revenue:0,receivable:0,unpaid:0,cancelled:0,delayed:0,days:[],statuses:[],warehouses:[],customers:[] };
 
 type RangeKey = "7d" | "30d" | "thisMonth" | "lastMonth";
 type DateRange = [Dayjs, Dayjs];
@@ -155,12 +172,6 @@ const formatShortMoney = (value: number) => {
 
   return compactNumber(value);
 };
-
-const getOrderRevenue = (order: OrderSummary) => toNumber(order.product_total_vnd);
-
-const getReceivable = (order: OrderSummary) => toNumber(order.deposit_remaining_amount_vnd);
-
-const getShipmentCount = (packagesTotal?: number, packagesLength?: number) => packagesTotal ?? packagesLength ?? 0;
 
 const createPath = (points: RevenuePoint[], width: number, height: number) => {
   const maxValue = Math.max(...points.map((point) => point.value), 1);
@@ -661,59 +672,24 @@ export const DashboardPage = () => {
   const [rangeKey, setRangeKey] = useState<RangeKey>("7d");
   const [range, setRange] = useState<DateRange>(() => getRangeByKey("7d"));
 
-  const orderFilters = useMemo(
-    () => [
-      { field: "created_from", operator: "gte" as const, value: range[0].startOf("day").format(API_DATE_TIME_FORMAT) },
-      { field: "created_to", operator: "lte" as const, value: range[1].endOf("day").format(API_DATE_TIME_FORMAT) },
-    ],
-    [range],
-  );
-
-  const { result: ordersResult, query: ordersQuery } = useList<OrderSummary>({
-    resource: "orders",
-    pagination: { currentPage: 1, pageSize: DASHBOARD_PAGE_SIZE },
-    filters: orderFilters,
-    queryOptions: { enabled: canReadOrders },
+  const session = useAuthReadScope();
+  const variables = { from: range[0].startOf('day').format(API_DATE_TIME_FORMAT), to: range[1].endOf('day').format(API_DATE_TIME_FORMAT), today: dayjs().format('YYYY-MM-DD') };
+  const summaryQuery = useQuery({
+    queryKey: ['dashboard-summary', session, variables, canReadOrders, canReadPackages, canReadBatches, canReadCustomers],
+    enabled: Boolean(identity),
+    queryFn: ({ signal }) => client.request<{ dashboardSummary: DashboardSummary }>({ document: DASHBOARD_QUERY, variables, signal }),
   });
-
-  const { result: packagesResult, query: packagesQuery } = useList<CnPackage>({
-    resource: "cnPackages",
-    pagination: { currentPage: 1, pageSize: DASHBOARD_PAGE_SIZE },
-    queryOptions: { enabled: canReadPackages },
-  });
-
-  const { result: batchesResult, query: batchesQuery } = useList<CnBatch>({
-    resource: "cnBatches",
-    pagination: { currentPage: 1, pageSize: DASHBOARD_PAGE_SIZE },
-    queryOptions: { enabled: canReadBatches },
-  });
-
-  const { result: customersResult, query: customersQuery } = useList<Customer>({
-    resource: "customers",
-    pagination: { currentPage: 1, pageSize: DASHBOARD_PAGE_SIZE },
-    queryOptions: { enabled: canReadCustomers },
-  });
-
-  const orders = useMemo(() => ordersResult.data ?? [], [ordersResult.data]);
-  const packages = useMemo(() => packagesResult.data ?? [], [packagesResult.data]);
-  const batches = useMemo(() => batchesResult.data ?? [], [batchesResult.data]);
-  const customers = useMemo(() => customersResult.data ?? [], [customersResult.data]);
-  const isLoading = (canReadOrders && ordersQuery.isLoading) || (canReadPackages && packagesQuery.isLoading) || (canReadBatches && batchesQuery.isLoading) || (canReadCustomers && customersQuery.isLoading);
-  const isFetching = (canReadOrders && ordersQuery.isFetching) || (canReadPackages && packagesQuery.isFetching) || (canReadBatches && batchesQuery.isFetching) || (canReadCustomers && customersQuery.isFetching);
-  const hasError = (canReadOrders && ordersQuery.isError) || (canReadPackages && packagesQuery.isError) || (canReadBatches && batchesQuery.isError) || (canReadCustomers && customersQuery.isError);
-
-  const revenue = useMemo(() => orders.reduce((sum, order) => sum + getOrderRevenue(order), 0), [orders]);
-  const receivable = useMemo(() => orders.reduce((sum, order) => sum + getReceivable(order), 0), [orders]);
-  const totalWeight = useMemo(
-    () => packages.reduce((sum, item) => sum + toNumber(item.chargeable_weight ?? item.weight), 0),
-    [packages],
-  );
+  const summary = summaryQuery.data?.dashboardSummary ?? EMPTY_SUMMARY;
+  const isLoading = !identity || summaryQuery.isPending;
+  const isFetching = summaryQuery.isFetching;
+  const hasError = summaryQuery.isError;
+  const { revenue, receivable, weight: totalWeight } = summary;
 
   const kpis: KpiItem[] = [
     {
       key: "orders",
       label: "Tổng đơn hàng",
-      value: compactNumber(ordersResult.total ?? orders.length),
+      value: compactNumber(summary.orders),
       caption: "Theo bộ lọc thời gian",
       icon: <ProfileOutlined />,
       tone: "blue",
@@ -721,7 +697,7 @@ export const DashboardPage = () => {
     {
       key: "shipments",
       label: "Vận đơn vận chuyển",
-      value: compactNumber(getShipmentCount(packagesResult.total, packages.length)),
+      value: compactNumber(summary.shipments),
       caption: "Từ dữ liệu kiện hàng TQ",
       icon: <FileDoneOutlined />,
       tone: "green",
@@ -762,106 +738,39 @@ export const DashboardPage = () => {
       current = current.add(1, "day");
     }
 
-    orders.forEach((order) => {
-      const createdAt = dayjs(order.created_at);
-      if (!createdAt.isValid()) return;
-      const key = createdAt.format("DD/MM");
-      if (points.has(key)) {
-        points.set(key, (points.get(key) ?? 0) + getOrderRevenue(order));
-      }
+    summary.days.forEach((point) => {
+      if (points.has(point.label)) points.set(point.label, (points.get(point.label) ?? 0) + point.value);
     });
 
     return Array.from(points, ([label, value]) => ({ label, value })).filter((point) => point.value > 0 || points.size <= 14);
-  }, [orders, range]);
+  }, [summary.days, range]);
 
   const statusSlices = useMemo(() => {
     const grouped = new Map<string, StatusSlice>();
 
-    orders.forEach((order) => {
-      const status = normalizeStatus(order.status);
-      const label = statusLabels[status] ?? order.status ?? "Khác";
+    summary.statuses.forEach((entry) => {
+      const status = normalizeStatus(entry.status);
+      const label = statusLabels[status] ?? entry.status ?? "Khác";
       const color = statusColors[status] ?? "#8ea0b8";
       const current = grouped.get(label);
       grouped.set(label, {
         key: label,
         label,
         color: current?.color ?? color,
-        value: (current?.value ?? 0) + 1,
+        value: (current?.value ?? 0) + entry.value,
       });
     });
 
     return Array.from(grouped.values()).filter((slice) => slice.value > 0);
-  }, [orders]);
+  }, [summary.statuses]);
 
-  const warehouseRows = useMemo(() => {
-    const rows = new Map<string, WarehouseRow>();
-    const outboundStatuses = new Set(["in_batch", "exporting", "shipped", "arrived_vn", "completed"]);
-    const closedStatuses = new Set(["completed", "delivered", "cancelled"]);
-
-    packages.forEach((item) => {
-      const warehouseName = item.warehouse?.name ?? "Chưa xác định";
-      const key = item.warehouse?.id ?? warehouseName;
-      const status = normalizeStatus(item.status);
-      const current = rows.get(key) ?? {
-        key,
-        warehouse: warehouseName,
-        inbound: 0,
-        outbound: 0,
-        inventory: 0,
-        warning: "Ổn định",
-      };
-
-      current.inbound += 1;
-      current.outbound += outboundStatuses.has(status) || Boolean(item.current_batch_package) ? 1 : 0;
-      current.inventory += closedStatuses.has(status) ? 0 : 1;
-      current.warning = current.inventory > 0 ? `${compactNumber(current.inventory)} kiện` : "Ổn định";
-      rows.set(key, current);
-    });
-
-    return Array.from(rows.values()).slice(0, 5);
-  }, [packages]);
-
-  const topCustomers = useMemo(() => {
-    const customerMap = new Map<string, CustomerRow>();
-
-    customers.forEach((customer) => {
-      customerMap.set(customer.id, {
-        key: customer.id,
-        name: customer.name,
-        avatar: customer.avatar,
-        totalOrders: customer.orders_count ?? 0,
-        revenue: 0,
-      });
-    });
-
-    orders.forEach((order) => {
-      const customerId = order.customer?.id;
-      if (!customerId) return;
-      const current = customerMap.get(customerId) ?? {
-        key: customerId,
-        name: order.customer?.name ?? "Khách hàng chưa xác định",
-        avatar: order.customer?.avatar,
-        totalOrders: 0,
-        revenue: 0,
-      };
-      current.totalOrders += customerMap.has(customerId) ? 0 : 1;
-      current.revenue += getOrderRevenue(order);
-      customerMap.set(customerId, current);
-    });
-
-    return Array.from(customerMap.values())
-      .filter((customer) => customer.totalOrders > 0 || customer.revenue > 0)
-      .sort((first, second) => second.revenue - first.revenue || second.totalOrders - first.totalOrders)
-      .slice(0, 5);
-  }, [customers, orders]);
+  const warehouseRows = useMemo(() => summary.warehouses.map(row => ({ ...row, warning: row.inventory > 0 ? `${compactNumber(row.inventory)} kiện` : 'Ổn định' })), [summary.warehouses]);
+  const topCustomers = summary.customers;
 
   const alerts = useMemo<AlertItem[]>(() => {
-    const cancelledOrders = orders.filter((order) => ["cancelled", "rejected"].includes(normalizeStatus(order.status))).length;
-    const unpaidOrders = orders.filter((order) => getReceivable(order) > 0).length;
-    const delayedBatches = batches.filter((batch) => {
-      if (!batch.expected_arrival_at || ["completed", "cancelled"].includes(normalizeStatus(batch.status))) return false;
-      return dayjs(batch.expected_arrival_at).isBefore(dayjs(), "day");
-    }).length;
+    const cancelledOrders = summary.cancelled;
+    const unpaidOrders = summary.unpaid;
+    const delayedBatches = summary.delayed;
     const stockWarnings = warehouseRows.filter((row) => row.inventory > 0).length;
 
     const nextAlerts: AlertItem[] = [];
@@ -916,14 +825,9 @@ export const DashboardPage = () => {
     }
 
     return nextAlerts;
-  }, [batches, orders, receivable, warehouseRows]);
+  }, [summary.cancelled, summary.unpaid, summary.delayed, receivable, warehouseRows]);
 
-  const refetchAll = () => {
-    if (canReadOrders) void ordersQuery.refetch();
-    if (canReadPackages) void packagesQuery.refetch();
-    if (canReadBatches) void batchesQuery.refetch();
-    if (canReadCustomers) void customersQuery.refetch();
-  };
+  const refetchAll = () => { void summaryQuery.refetch(); };
 
   return (
     <div className="dashboard-page">
@@ -952,7 +856,7 @@ export const DashboardPage = () => {
 
       <div className="dashboard-page__analytics-grid">
         <RevenueChart data={revenueData} loading={isLoading} />
-        <ShipmentStatusChart data={statusSlices} total={orders.length} loading={isLoading} />
+        <ShipmentStatusChart data={statusSlices} total={summary.orders} loading={isLoading} />
       </div>
 
       <div className="dashboard-page__operations-grid">

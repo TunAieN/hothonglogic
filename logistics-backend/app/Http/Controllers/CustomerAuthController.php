@@ -102,34 +102,44 @@ class CustomerAuthController extends Controller
         $data = $request->validate(['email' => ['required', 'email'], 'password' => ['required', 'string']]);
         $email = Str::lower(trim($data['email']));
         $key = 'customer-login:'.hash('sha256', $email).'|'.$request->ip();
-        if (RateLimiter::tooManyAttempts($key, 5)) {
-            return response()->json(['code' => 'TOO_MANY_ATTEMPTS', 'message' => 'Không thể đăng nhập. Vui lòng thử lại sau.'], 429);
+        $atomic = config('rate_limiting.enabled') ? app(\App\Services\RateLimiting\Admission::class) : null;
+        $limits = [['key' => $key, 'limit' => 5, 'seconds' => 60]];
+        $reservation = $atomic?->admit($limits, true);
+        if ($atomic ? ! $reservation['allowed'] : RateLimiter::tooManyAttempts($key, 5)) {
+            return response()->json(['code' => 'TOO_MANY_ATTEMPTS', 'message' => 'Không thể đăng nhập. Vui lòng thử lại sau.'], 429, $atomic ? ['Retry-After' => $reservation['retry_after'], 'X-RateLimit-Limit' => 5, 'X-RateLimit-Remaining' => 0, 'X-RateLimit-Reset' => $reservation['reset']] : []);
         }
 
         $account = CustomerAccount::with('customer')->where('email', $email)->first();
         if (! $account || ! Hash::check($data['password'], $account->password)) {
-            RateLimiter::hit($key, 60);
+            if ($atomic) $atomic->finish($limits, $reservation['ticket']);
+            else RateLimiter::hit($key, 60);
 
             return response()->json(['code' => 'INVALID_CREDENTIALS', 'message' => 'Email hoặc mật khẩu không chính xác.'], 422);
         }
         if ($account->status === 'locked') {
+            if ($atomic) $atomic->finish($limits, $reservation['ticket'], true);
             return response()->json(['code' => 'ACCOUNT_UNAVAILABLE', 'message' => 'Tài khoản hiện không thể đăng nhập.'], 403);
         }
         $emailVerificationRequired = $this->emailVerificationRequired();
         if ($emailVerificationRequired && ! $account->email_verified_at) {
+            if ($atomic) $atomic->finish($limits, $reservation['ticket'], true);
             return response()->json(['code' => 'EMAIL_NOT_VERIFIED', 'message' => 'Vui lòng xác minh email trước khi đăng nhập.'], 403);
         }
         $pendingOnlyForEmailVerification = ! $emailVerificationRequired
             && $account->status === 'pending'
             && ! $account->email_verified_at;
         if (($account->status !== 'active' && ! $pendingOnlyForEmailVerification) || $account->customer?->status !== 'active') {
+            if ($atomic) $atomic->finish($limits, $reservation['ticket'], true);
             return response()->json(['code' => 'ACCOUNT_UNAVAILABLE', 'message' => 'Tài khoản hiện không thể đăng nhập.'], 403);
         }
 
-        RateLimiter::clear($key);
+        if ($atomic) $atomic->clear($limits);
+        else RateLimiter::clear($key);
         Auth::guard('customer')->login($account, false);
         $request->session()->regenerate();
         $request->session()->put('customer_password_fingerprint', hash('sha256', $account->password));
+        $handler = $request->session()->getHandler();
+        if ($handler instanceof \App\Services\Sessions\RevocationFileHandler) $handler->afterCredentials($request->session()->getId());
         $account->forceFill(['last_login_at' => now()])->save();
         $this->audit($account->id, $account->customer_id, 'login', $request);
 
@@ -147,6 +157,8 @@ class CustomerAuthController extends Controller
         Auth::guard('customer')->logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();
+        $handler = $request->session()->getHandler();
+        if ($handler instanceof \App\Services\Sessions\RevocationFileHandler) $handler->afterAnonymousReset($request->session()->getId(), $request->session()->all());
         $this->audit($account?->id, $account?->customer_id, 'logout', $request);
 
         return response()->json(['message' => 'Đã đăng xuất.'])->header('Cache-Control', 'no-store, private');
@@ -243,6 +255,8 @@ class CustomerAuthController extends Controller
         $account->update(['password' => $data['password']]);
         $request->session()->regenerate();
         $request->session()->put('customer_password_fingerprint', hash('sha256', $account->fresh()->password));
+        $handler = $request->session()->getHandler();
+        if ($handler instanceof \App\Services\Sessions\RevocationFileHandler) $handler->afterCredentials($request->session()->getId());
         $this->audit($account->id, $account->customer_id, 'password_changed', $request);
 
         return response()->json(['message' => 'Mật khẩu đã được thay đổi.']);

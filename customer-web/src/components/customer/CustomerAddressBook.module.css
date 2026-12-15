@@ -12,3 +12,9 @@
 .checkoutCards small{display:block;margin-top:3px}
 .checkoutConfirmation{margin-top:9px}
 .checkoutSection p,.checkoutSection li{overflow-wrap:anywhere}
+.checkoutModal.checkoutModal{display:flex;flex-direction:column;width:min(960px,calc(100vw - 28px));max-height:calc(100dvh - 36px);overflow:hidden}
+.checkoutModal>header{flex:0 0 auto}
+.checkoutModal .checkoutBody{min-height:0;max-height:none;flex:1 1 auto;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain}
+.checkoutModal>.selectionActions{flex:0 0 auto;background:#fff}
+.checkoutModal .selectionActions button{white-space:normal;line-height:1.4;padding-block:10px}
+@media(max-width:767px){.checkoutModal.checkoutModal{max-height:calc(100dvh - 16px)}.checkoutModal .checkoutBody{padding:12px}.checkoutModal>header{padding:15px}.checkoutModal>header h2{font-size:17px}.checkoutModal>.selectionActions{padding:12px}}

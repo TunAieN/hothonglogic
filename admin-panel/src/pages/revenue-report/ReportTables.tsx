@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { EyeOutlined, FileTextOutlined, InboxOutlined } from '@ant-design/icons';
 import { Button, Empty, Input, Space, Table, Tag, Tooltip } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
@@ -18,20 +18,21 @@ export function ServiceName({ value }: { value?: string | null }) {
 export function ReportTable({ section, initial, input, onOpen, searchable = false, missingOnly = false, selected }: ReportTableProps) {
   const [query, setQuery] = useState({ page: 1, size: 10, search: '', sort: 'date', direction: 'desc' as 'asc' | 'desc' });
   const [search, setSearch] = useState('');
-  const [data, setData] = useState<FinancialPage>(initial);
-  const [loading, setLoading] = useState(missingOnly);
-  const [error, setError] = useState('');
+  const initialView = query.page === 1 && query.size === 10 && !query.search && query.sort === 'date' && query.direction === 'desc' && !missingOnly;
+  const request = useMemo(() => ({ input, initial, missingOnly, query, section }), [input, initial, missingOnly, query, section]);
+  const [response, setResponse] = useState<{ request: typeof request; data?: FinancialPage; error?: string }>();
+  const data = initialView ? initial : response?.data ?? initial;
+  const loading = !initialView && response?.request !== request;
+  const error = !initialView && response?.request === request ? response.error : undefined;
   useEffect(() => {
-    if (query.page === 1 && query.size === 10 && !query.search && query.sort === 'date' && query.direction === 'desc' && !missingOnly) {
-      setData(initial); setLoading(false); return;
-    }
-    const controller = new AbortController(); setLoading(true); setError('');
+    if (initialView) return;
+    const { input, query, missingOnly, section } = request;
+    const controller = new AbortController();
     fetchFinancialSection({ ...input, detailPage: query.page, detailPageSize: query.size, detailSearch: query.search || undefined, detailSortField: query.sort, detailSortDirection: query.direction, freightMissingOnly: missingOnly || undefined }, section, controller.signal)
-      .then(r => { if (!controller.signal.aborted) setData(r); })
-      .catch(e => { if (!controller.signal.aborted) setError(e.message); })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+      .then(data => { if (!controller.signal.aborted) setResponse({ request, data }); })
+      .catch(e => { if (!controller.signal.aborted) setResponse(old => ({ request, data: old?.data, error: e.message })); });
     return () => controller.abort();
-  }, [input, initial, missingOnly, query, section]);
+  }, [initialView, request]);
   const voucherId = (r: FinancialRow) => r.voucherId ?? (section === 'sales' || section === 'receivables' ? r.id : null);
   const open = (r: FinancialRow) => { const id = voucherId(r); if (id) onOpen(id); };
   const code: ColumnsType<FinancialRow>[number] = { title: 'Mã phiếu', dataIndex: section === 'cash' ? 'voucherCode' : 'code', width: 130, sorter: section === 'sales',

@@ -1,27 +1,30 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import dayjs from "dayjs";
+import { useGetIdentity } from "@refinedev/core";
+import type { User } from "../../shared/types";
+import { hasPermission } from "../../shared/auth/permissions";
 import {
-  Alert, Button, Card, Col, DatePicker, Form, Input, Modal, Popover, Radio, Row,
+  Alert, Avatar, Button, Card, Col, DatePicker, Form, Input, Modal, Popover, Radio, Row,
   Select, Skeleton, Table, Tag, Typography, message,
 } from "antd";
 import type { TableColumnsType } from "antd";
 import {
   AppstoreOutlined, ArrowLeftOutlined, ArrowRightOutlined, CarOutlined, CheckOutlined,
   CalendarOutlined, ColumnHeightOutlined, DollarCircleOutlined, ExportOutlined, FileDoneOutlined, FileTextOutlined,
-  HomeOutlined, InboxOutlined, InfoCircleOutlined, RocketOutlined, UnorderedListOutlined, UserOutlined, WalletOutlined,
+  HomeOutlined, InboxOutlined, InfoCircleOutlined, LockOutlined, RocketOutlined, UnorderedListOutlined, UserOutlined, WalletOutlined,
 } from "@ant-design/icons";
 import { Link, useNavigate } from "react-router";
-import { finishShippingDispatchDraft, issueShippingDispatchDraft, fetchShippingDispatchDraft, cancelShippingDispatchDraft, fetchShippingTaskCreationResult, fetchShippingQueueOptions, fetchShippingTaskContext, fetchShippingTaskGhnPreview, fetchShippingTaskOptions, shippingErrorMessage } from "./api";
+import { finishShippingDispatchDraft, issueShippingDispatchDraft, fetchShippingDispatchDraft, cancelShippingDispatchDraft, fetchShippingTaskCreationResult, fetchShippingQueueOptions, fetchShippingTaskContext, fetchShippingTaskGhnPreview, shippingErrorMessage } from "./api";
 import type { ShippingDispatchDraft } from "./api";
 import { GhnTaskLabelPanel } from "./GhnTaskLabelPanel";
 import { formatWeight } from "./helpers";
 import { ShippingTaskSuccess } from "./ShippingTaskSuccess";
-import type { CreateShippingTaskInput, ShippingQueueOrder, ShippingTaskContext, ShippingTaskGhnPreview, ShippingTaskOptions } from "./types";
+import type { CreateShippingTaskInput, ShippingQueueOrder, ShippingTaskContext, ShippingTaskGhnPreview } from "./types";
 import "./shipping.css";
 import "./dispatch-wizard.css";
 
-type DeliveryForm = Pick<CreateShippingTaskInput, "delivery_staff_id" | "note" | "transport_note" | "staging_cargo_description"> & { scheduledDate?: dayjs.Dayjs };
+type DeliveryForm = Pick<CreateShippingTaskInput, "note" | "transport_note" | "staging_cargo_description"> & { scheduledDate?: dayjs.Dayjs };
 type Totals = { orders: number; packages: number; weight: number; settledValue: number };
 
 const formatSettledVnd = (value?: number | null) => `${new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 }).format(value ?? 0)} đ`;
@@ -36,12 +39,26 @@ export const ManageShippingTaskLabel = ({ taskId }: { taskId: string }) => (
 );
 
 export const ShippingDispatchWizard = ({ requestedIds, onClose }: { requestedIds: string[]; onClose: (created: boolean) => void }) => {
+  const { data: identity, isLoading, isError } = useGetIdentity<User>();
+  // A different signed-in account must not retain the prior account's draft or form state.
+  return <ShippingDispatchWizardContent key={identity?.id ?? "unknown-session"} requestedIds={requestedIds} onClose={onClose}
+    identity={identity} identityLoading={isLoading} identityError={isError} />;
+};
+
+const ShippingDispatchWizardContent = ({ requestedIds, onClose, identity, identityLoading, identityError }: {
+  requestedIds: string[]; onClose: (created: boolean) => void; identity?: User; identityLoading: boolean; identityError: boolean;
+}) => {
   const navigate = useNavigate();
+  const actorReady = !identityLoading && !identityError && Boolean(identity?.id) && identity?.status === "active"
+    && ["shipping_tasks.create", "exports.create", "export.create"].some(permission => hasPermission(identity, permission));
+  const actorMessage = identityLoading ? "Đang xác định tài khoản đăng nhập..." : !identity?.id || identityError
+    ? "Không xác định được phiên đăng nhập. Vui lòng đăng nhập lại trước khi tạo nhiệm vụ."
+    : identity.status !== "active" ? "Tài khoản không còn hoạt động. Không thể tạo nhiệm vụ xuất hàng."
+    : "Tài khoản không có quyền tạo nhiệm vụ xuất hàng.";
   const [form] = Form.useForm<DeliveryForm>();
   const bodyRef = useRef<HTMLDivElement>(null);
   const [step, setStep] = useState(0);
   const [orders, setOrders] = useState<ShippingQueueOrder[]>([]);
-  const [options, setOptions] = useState<ShippingTaskOptions>({ deliveryStaff: [], warehouses: [], carriers: [] });
   const [feeChoice, setFeeChoice] = useState<"company" | "customer" | null>(null);
   const [ghnPreview, setGhnPreview] = useState<ShippingTaskGhnPreview | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
@@ -61,11 +78,10 @@ export const ShippingDispatchWizard = ({ requestedIds, onClose }: { requestedIds
 
   useEffect(() => {
     let active = true;
-    Promise.all([fetchShippingQueueOptions(requestedIds), fetchShippingTaskOptions()])
-      .then(([queueOrders, taskOptions]) => {
+    fetchShippingQueueOptions(requestedIds)
+      .then((queueOrders) => {
         if (!active) return;
         setOrders(queueOrders);
-        setOptions(taskOptions);
       })
       .catch((error) => message.error(shippingErrorMessage(error)))
       .finally(() => active && setLoading(false));
@@ -121,7 +137,7 @@ export const ShippingDispatchWizard = ({ requestedIds, onClose }: { requestedIds
   const paymentReady = !!context?.payments.length && context.payments.every((payment) =>
     ["cod_approved", "prepaid_complete", "postpaid_approved"].includes(payment.status));
   const feeIncrease = (ghnPreview?.fee_difference ?? 0) > 0;
-  const readyToCreate = allOrdersEligible && paymentReady && !pickupAtWarehouse && !previewLoading
+  const readyToCreate = actorReady && allOrdersEligible && paymentReady && !pickupAtWarehouse && !previewLoading
     && ghnPreview?.can_create_ghn_order === true && (!feeIncrease || feeChoice === "company");
 
   const selectedOrderColumns: TableColumnsType<ShippingQueueOrder> = [
@@ -177,6 +193,7 @@ export const ShippingDispatchWizard = ({ requestedIds, onClose }: { requestedIds
     setStep(1);
   };
   const submit = async () => {
+    if (!actorReady) { setSubmitError(actorMessage); return; }
     if (submission.current || draft?.order_code || (draft?.state !== "unknown" && (!readyToCreate || !ghnPreview))) return;
     submission.current = true;
     setSubmitError(null);
@@ -206,13 +223,13 @@ export const ShippingDispatchWizard = ({ requestedIds, onClose }: { requestedIds
       setDraft(await issueShippingDispatchDraft(input));
       setDirty(false);
     } catch (error) {
-      if (form.getFieldError("delivery_staff_id").length) setStep(1);
-      else setSubmitError(shippingErrorMessage(error));
+      setSubmitError(shippingErrorMessage(error));
     }
     finally { submission.current = false; setSubmitting(false); }
   };
 
   const finish = async () => {
+    if (!actorReady) { setSubmitError(actorMessage); return; }
     if (!draft || draft.state !== "issued" || submission.current) return;
     submission.current = true;
     setSubmitting(true);
@@ -272,25 +289,25 @@ export const ShippingDispatchWizard = ({ requestedIds, onClose }: { requestedIds
   </div> : <div className="dispatch-wizard__actions">
     {step === 0 && <>
       <Button onClick={leaveToList}>Hủy</Button>
-      <Button type="primary" icon={<ArrowRightOutlined />} disabled={loading || !canEnterDelivery} onClick={enterDeliveryStep}>Tiếp tục</Button>
+      <Button type="primary" icon={<ArrowRightOutlined />} disabled={!actorReady || loading || !canEnterDelivery} onClick={enterDeliveryStep}>Tiếp tục</Button>
     </>}
     {step === 1 && <>
       <Button icon={<ArrowLeftOutlined />} onClick={previousDeliveryStep}>Quay lại</Button>
-      <Button type="primary" icon={<ArrowRightOutlined />} onClick={() => setStep(2)}>Tiếp tục</Button>
+      <Button type="primary" icon={<ArrowRightOutlined />} disabled={!actorReady} onClick={() => setStep(2)}>Tiếp tục</Button>
     </>}
     {step === 2 && <>
       <Button icon={<ArrowLeftOutlined />} disabled={submitting} onClick={() => setStep(1)}>Quay lại</Button>
       {draft?.order_code
-        ? <Button type="primary" icon={<ArrowRightOutlined />} disabled={draft.state !== "issued"} onClick={() => setStep(3)}>Tiếp tục</Button>
+        ? <Button type="primary" icon={<ArrowRightOutlined />} disabled={!actorReady || draft.state !== "issued"} onClick={() => setStep(3)}>Tiếp tục</Button>
         : <Button type="primary" icon={<CheckOutlined />} loading={submitting}
-        disabled={!readyToCreate && draft?.state !== "unknown"} onClick={() => void submit()}>
+        disabled={!actorReady || (!readyToCreate && draft?.state !== "unknown")} onClick={() => void submit()}>
         {draft?.state === "unknown" ? "Đối chiếu mã đã gửi" : "Tạo mã vận đơn GHN"}
       </Button>}
     </>}
     {step === 3 && draft && preparedInput && <>
       <Button icon={<ArrowLeftOutlined />} disabled={submitting} onClick={() => { setSubmitError(null); setStep(2); }}>Quay lại</Button>
       <Button type="primary" icon={<ArrowRightOutlined />} loading={submitting}
-        disabled={draft.state !== "issued" || (!newPlanDate && dayjs(preparedInput.scheduled_delivery_date).isBefore(dayjs(), "day"))}
+        disabled={!actorReady || draft.state !== "issued" || (!newPlanDate && dayjs(preparedInput.scheduled_delivery_date).isBefore(dayjs(), "day"))}
         onClick={() => void finish()}>Xác nhận tạo nhiệm vụ</Button>
     </>}
   </div>;
@@ -316,6 +333,7 @@ export const ShippingDispatchWizard = ({ requestedIds, onClose }: { requestedIds
     footer={footer}
   >
     <div ref={bodyRef} className="dispatch-wizard__body-content">
+      {!actorReady && <Alert showIcon type={identityLoading ? "info" : "error"} message={actorMessage} />}
       {created ? <ShippingTaskSuccess result={created} onCheck={checkCreationResult} />
         : loading ? <div className="dispatch-wizard__layout"><Skeleton active paragraph={{ rows: 9 }} /><Skeleton active paragraph={{ rows: 6 }} /></div> : <>
         {!allOrdersEligible && <Alert type="error" showIcon message="Có đơn hàng chưa đủ điều kiện xuất" description="Kiểm tra tình trạng phiếu thanh toán, phê duyệt COD và các kiện đang chờ xuất." />}
@@ -338,8 +356,12 @@ export const ShippingDispatchWizard = ({ requestedIds, onClose }: { requestedIds
               <div className="dispatch-wizard__layout dispatch-wizard__layout--details">
                 <div className="dispatch-wizard__stack">
                   <DispatchCard icon={<HomeOutlined />} title="Thông tin người phụ trách và kho xuất">
-                    <Form.Item name="delivery_staff_id" label="Nhân viên phụ trách xuất hàng" rules={[{ required: true, message: "Vui lòng chọn nhân viên phụ trách xuất hàng" }]}>
-                      <Select showSearch optionFilterProp="label" placeholder="Chọn nhân viên phụ trách" options={options.deliveryStaff.map((item) => ({ value: item.id, label: `${item.name}${item.phone ? ` - ${item.phone}` : ""}` }))} />
+                    <Form.Item label="Nhân viên phụ trách xuất hàng">
+                      <div className="dispatch-wizard__current-actor" role="group" aria-label="Nhân viên phụ trách xuất hàng">
+                        <Avatar size={44} icon={!identity?.name ? <UserOutlined /> : undefined}>{identity?.name?.trim().charAt(0).toLocaleUpperCase()}</Avatar>
+                        <div><strong>{identity?.name || "Chưa xác định tài khoản"}</strong><span>{identity?.role?.name || "Chưa xác định vai trò"}</span>
+                          <small><LockOutlined /> Tự động xác định theo tài khoản đăng nhập</small></div>
+                      </div>
                     </Form.Item>
                     <div className="dispatch-wizard__rows">
                       <ReadOnlyField label="Kho xuất hàng" value={context?.warehouse?.name ?? "Chưa xác định kho"} subtext={context?.warehouse?.address} loading={contextLoading} />
@@ -453,7 +475,7 @@ export const ShippingDispatchWizard = ({ requestedIds, onClose }: { requestedIds
             <DispatchCard icon={<UserOutlined />} title="Kho xuất, người phụ trách và người nhận">
               <div className="dispatch-wizard__rows">
                 <ReadOnlyField label="Kho xuất" value={context?.warehouse?.name} subtext={draft.pickup_address ?? context?.warehouse?.address} />
-                <ReadOnlyField label="Nhân viên phụ trách" value={options.deliveryStaff.find((staff) => String(staff.id) === String(preparedInput.delivery_staff_id))?.name} />
+                <ReadOnlyField label="Nhân viên phụ trách" value={identity?.name} />
                 <ReadOnlyField label="Người nhận đã gửi GHN" value={draft.recipient_name} />
                 <ReadOnlyField label="Số điện thoại" value={draft.recipient_phone} />
                 <ReadOnlyField label="Địa chỉ nhận" value={draft.recipient_address} subtext={[draft.recipient_district, draft.recipient_ward].filter(Boolean).join(" / ")} />

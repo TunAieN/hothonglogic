@@ -871,6 +871,10 @@ class CustomerPurchasePortalTest extends TestCase
         $this->assertSame(200, $response->status(), $response->getContent());
         $response->assertJsonPath('packing_confirmation.actor_type', 'partner')
             ->assertJsonPath('packing_confirmation.user_id', (string) $partner->id);
+        $this->getJson("/api/partner-transport/batches/{$batch->id}/review")->assertOk()
+            ->assertJsonPath('packages.0.actual_length', 10)
+            ->assertJsonPath('packages.0.actual_width', 10)
+            ->assertJsonPath('packages.0.actual_height', 10);
         $this->assertSame($partner->id, $batch->fresh()->partner_confirmed_by);
         $this->assertNotNull($batch->fresh()->partner_confirmed_at);
         $audit = DB::table('audit_logs')->where('entity_id', $batch->id)->where('action', 'cn_batch_dispatch_progress_saved')->latest('id')->first();
@@ -920,6 +924,10 @@ class CustomerPurchasePortalTest extends TestCase
 
     private function legacyRate(): void
     {
+        // This fixture deliberately expects ID 1. Isolate it from newer QA seed
+        // rates; DatabaseTransactions restores every existing row afterwards.
+        DB::table('shipping_rates')->whereNull('cross_border_service_id')->whereNull('cross_border_route_id')
+            ->where('id', '<>', 1)->update(['status' => 'inactive']);
         DB::table('shipping_rates')->updateOrInsert(['id' => 1], [
             'name' => 'QA common ID 1', 'valid_from' => '2020-01-01', 'valid_to' => '2099-01-01',
             'effective_from' => '2020-01-01', 'effective_to' => null, 'status' => 'active',
@@ -1058,6 +1066,7 @@ class CustomerPurchasePortalTest extends TestCase
         $package = app(CnPackageResolver::class)->create(null, ['input' => [
             'warehouse_id' => $warehouse, 'tracking_number' => $tracking->tracking_number, 'receiver_user_id' => $admin->id,
             'received_at' => now()->utc()->subMinute()->toDateTimeString(), 'weight' => 2,
+            'actual_length' => 10, 'actual_width' => 10, 'actual_height' => 10,
         ]]);
         $package->packageItems()->create(['order_item_id' => $order->items()->first()->id, 'quantity' => 1]);
 

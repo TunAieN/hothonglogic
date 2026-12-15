@@ -176,6 +176,8 @@ final class GhnCodQaReconciliation
                 && (int) $batch->received_vnd === (int) $batch->expected_vnd, 422, 'Kỳ chưa có tiền về đã đối chiếu hoặc còn chênh lệch.');
             $lines = DB::table(self::LINES)->where('settlement_id', $id)->orderBy('dispatch_id')->get();
             abort_if($lines->isEmpty() || $lines->sum('net_vnd') !== (int) $batch->expected_vnd, 409, 'Bảng kê đối soát không còn khớp.');
+            $customerIds=PaymentVoucher::whereIn('id',GhnStagingDispatch::whereIn('id',$lines->pluck('dispatch_id'))->select('payment_voucher_id'))->pluck('customer_id')->unique()->sort()->values();
+            \App\Models\Customer::whereIn('id',$customerIds)->orderBy('id')->lockForUpdate()->get();
             foreach ($lines as $line) {
                 $dispatch = GhnStagingDispatch::query()->lockForUpdate()->findOrFail($line->dispatch_id);
                 $this->assertEvidence($dispatch, (int) $batch->shop_id, $batch->period_from, $batch->period_to);
@@ -229,7 +231,12 @@ final class GhnCodQaReconciliation
             'status' => PaymentTransaction::STATUS_CONFIRMED, 'note' => 'Tất toán COD bằng chứng từ đối chiếu trên QA.',
         ]);
         // COD is the gross customer collection. The bank net and adjustments belong to the settlement line.
-        $voucher->update(['paid_amount' => $voucher->total_amount, 'status' => PaymentVoucher::STATUS_PAID]);
+        if($voucher->financial_version){
+            abort_unless(app(\App\Services\Finance\PaymentAllocationService::class)->receipt($voucher,$payment)===0 && (int)$voucher->remaining_amount===0,409,'COD không khớp nghĩa vụ sau điều chỉnh.');
+            $paid=(int)$voucher->transactions()->where('status','confirmed')->sum('amount');
+        }else $paid=$voucher->total_amount;
+        $voucher->update(['paid_amount' => $paid, 'status' => PaymentVoucher::STATUS_PAID]);
+        if($voucher->financial_version)app(\App\Services\Payments\PaymentVoucherService::class)->issueInvoice($voucher->id,enforcePermission:false);
         VnPackage::query()->where('payment_voucher_id', $voucher->id)->update(['payment_status' => 'paid']);
         DB::table(self::LINES)->where('id', $line->id)->update(['payment_transaction_id' => $payment->id]);
         $this->audit($actor, $batch->id, 'qa_cod_payment_posted', ['voucher_id' => $voucher->id, 'payment_transaction_id' => $payment->id,

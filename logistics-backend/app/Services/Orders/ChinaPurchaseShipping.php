@@ -103,7 +103,7 @@ final class ChinaPurchaseShipping
         ];
     }
 
-    public function forVoucher(array $orderIds, bool $lock): array
+    public function forVoucher(array $orderIds, bool $lock, bool $allowPartial = false, array $itemIds = []): array
     {
         if ($orderIds === [] || ! self::available()) {
             return ['china_domestic_shipping_items' => [], 'china_domestic_shipping_total' => 0, 'china_domestic_shipping_pending' => []];
@@ -113,9 +113,10 @@ final class ChinaPurchaseShipping
         }
         $query = TaobaoPurchaseOrder::query()->whereIn('order_id', $orderIds)
             ->where('status', 'confirmed')->whereNotNull('china_shipping_status')
+            ->when($allowPartial, fn ($q) => $q->whereNull('china_shipping_voucher_id')->whereHas('items', fn ($items) => $items->whereIn('order_item_id', $itemIds)))
             ->orderBy('id');
         $purchases = ($lock ? $query->lockForUpdate() : $query)->get();
-        if ($purchases->isNotEmpty()) {
+        if ($purchases->isNotEmpty() && ! $allowPartial) {
             $links = PaymentVoucherPackage::query()->whereIn('order_id', $purchases->pluck('order_id')->unique())
                 ->whereHas('voucher', fn ($query) => $query->where('status', '<>', PaymentVoucher::STATUS_CANCELLED))
                 ->orderBy('id');

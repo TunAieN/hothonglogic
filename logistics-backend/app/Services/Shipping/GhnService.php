@@ -70,6 +70,15 @@ class GhnService
         else abort_unless((int)($input['to_ward_id_v2']??0)>0 && mb_strlen(trim($input['to_address_v2']??''))>=5,422,'Cần phường/xã và địa chỉ nhận hệ mới.');
         $packages ??= $this->loadPackages($input['package_ids'] ?? []);
         $dimensions = $this->aggregatePackages($packages, !$newAddress || $packages->contains(fn($p)=>(float)$p->actual_length>0 || (float)$p->actual_width>0 || (float)$p->actual_height>0));
+        $dimensionFields = ['length_cm' => 'length', 'width_cm' => 'width', 'height_cm' => 'height'];
+        if (array_intersect(array_keys($input), array_keys($dimensionFields)) !== []) {
+            foreach ($dimensionFields as $field => $axis) {
+                $value = $input[$field] ?? null;
+                abort_unless(is_numeric($value) && is_finite((float) $value) && $value > 0 && $value <= 2147483647,
+                    422, 'Cần nhập đủ ba kích thước giao hàng GHN hợp lệ (cm).');
+                $dimensions[$axis] = (int) ceil((float) $value);
+            }
+        }
         $service = $newAddress ? ['service_id'=>null,'service_type_id'=>self::stagingServiceType($dimensions['weight'],$packages->count()),'service_name'=>'GHN giao nội địa'] : $this->selectService($districtId, isset($input['service_id']) ? (int) $input['service_id'] : null);
         $fromWardCode = trim((string) ($this->quoteOrigin['ward_code']??config('services.ghn.from_ward_code')));
         $fromDistrictId = (int) ($this->quoteOrigin['district_id']??config('services.ghn.from_district_id'));
@@ -95,7 +104,7 @@ class GhnService
             ...$payload,
             'service_type_id' => $service['service_type_id'],
         ], $fee);
-        if ((float) ($fee['total'] ?? -1) < 0) {
+        if (!is_numeric($fee['total'] ?? null) || !is_finite((float) $fee['total']) || (float) $fee['total'] < 0) {
             throw new HttpException(502, 'GHN trả về phí vận chuyển không hợp lệ.');
         }
 

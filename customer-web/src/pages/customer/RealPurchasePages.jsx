@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, ExternalLink, Eye, FileClock, Filter, Package, PackageCheck, Pencil, Search, Send, ShoppingBag, ShoppingCart, Trash2, X } from "lucide-react";
+import { AlertCircle, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, ExternalLink, Eye, FileClock, Filter, LockKeyhole, Package, PackageCheck, Pencil, Search, Send, ShoppingBag, ShoppingCart, Trash2, X } from "lucide-react";
 import {
   createProductLookupRequest, getProductLookupRequest,
   acceptCrossBorderProposal, getCustomerOrder, getCustomerOrders, submitCustomerPurchaseRequest, updatePurchaseCheckout,
@@ -18,6 +18,8 @@ import { detectProductSource, getProductMetadata, validateProductUrl } from "../
 import { detectCustomerExtension, extractProductWithExtension, mapExtensionProduct, sameProduct, supplementProduct, extractionDiagnosticMessage } from "../../services/customerExtension.js";
 import { priceForQuantity, semanticValue, variantLabel } from "../../services/skuSelection.js";
 import useCustomerCart from "../../hooks/useCustomerCart.js";
+import summary from "../../components/customer/CartSummary.module.css";
+import PurchaseFeeSummary from "../../components/customer/PurchaseFeeSummary.jsx";
 import { PurchaseCheckoutModal } from "../../components/customer/CustomerAddressBook.jsx";
 import { getTotals as getCartTotals } from "../../services/customerLocalCart.js";
 import styles from "../../components/customer/CustomerPortal.module.css";
@@ -54,8 +56,14 @@ const selectedAttributeLabels = (form) => Object.fromEntries((form.attribute_gro
   const option = (group.values || []).find((entry) => entry.value_id === valueId);
   return [group.name || group.group_id, option?.label || valueId];
 }).filter(([, value]) => value));
+const selectedProductUrl = (form) => {
+  if (!form.selected_sku_id || !['Taobao', 'Tmall'].includes(form.source)) return form.product_link;
+  const url = new URL(form.product_link);
+  url.searchParams.set('skuId', form.selected_sku_id);
+  return url.href;
+};
 const localCartPayload = (form) => ({
-  product_url: form.product_link,
+  product_url: selectedProductUrl(form),
   platform: form.source,
   title: form.product_name,
   main_image: form.product_image || null,
@@ -66,6 +74,7 @@ const localCartPayload = (form) => ({
   size: form.size || null,
   quantity: Number(form.quantity),
   reference_price_cny: form.price_cny === "" || form.price_cny == null ? null : Number(form.price_cny),
+  reference_price_source: form.metadataSource === 'extension' ? 'extension' : 'customer',
   product_note: form.note || null,
   seller: form.seller || null,
   shop_name: form.shop_name || null,
@@ -98,6 +107,7 @@ export function RealCreateOrderPage({ routes, customerId }) {
     return () => { active = false; };
   }, []);
   const update = (key, event) => {
+    if (form.metadataSource === 'extension' && ['price_cny', 'product_name', 'source', 'variant', 'color', 'size', 'selected_sku_id'].includes(key)) return;
     dirtyFields.current.add(key);
     setForm((value) => ({ ...value, [key]: event.target.value }));
   };
@@ -109,6 +119,10 @@ export function RealCreateOrderPage({ routes, customerId }) {
         source = "extension";
       } else if (source === "extension") {
         const previous = verifiedProduct.current;
+        result = { ...result, skus: (result.skus || []).map((sku) => {
+          const cached = previous.skus?.find((entry) => entry.sku_id === sku.sku_id);
+          return cached ? { ...sku, price_cny: sku.price_cny ?? cached.price_cny } : sku;
+        }) };
         if (validation.source === '1688' && previous.images?.length && !result.images?.length) result = { ...result, images: previous.images, image: result.image || previous.image, gallery_source: previous.gallery_source };
         for (const field of ["price_cny", "minimum_quantity", "sales_unit", "min_price_cny", "max_price_cny"]) {
           if (result[field] == null && previous[field] != null) result = { ...result, [field]: previous[field] };
@@ -120,7 +134,10 @@ export function RealCreateOrderPage({ routes, customerId }) {
         }
       }
     }
-    if (source === "extension") verifiedProduct.current = result;
+    if (source === "extension") {
+      verifiedProduct.current = result;
+      for (const field of ['price_cny', 'product_name', 'source', 'variant', 'color', 'size']) dirtyFields.current.delete(field);
+    }
     activeProductUrl.current = result.normalized_url || validation.sourceUrl;
     setForm((value) => {
       if (!sameProduct(value.product_link, validation.sourceUrl)) return value;
@@ -136,7 +153,7 @@ export function RealCreateOrderPage({ routes, customerId }) {
       product_link: result.normalized_url || validation.sourceUrl,
       source: result.source || detectProductSource(validation.sourceUrl),
       product_name: dirtyFields.current.has("product_name") ? value.product_name : (result.title || value.product_name),
-      product_image: dirtyFields.current.has("product_image") ? value.product_image : (autoSku?.image || result.image || value.product_image),
+      product_image: dirtyFields.current.has("product_image") ? value.product_image : (autoSku?.image || result.image || (validation.source === '1688' ? '' : value.product_image)),
       seller_url: result.seller_url || "",
       shop_source: result.shop_source || null,
       seller: dirtyFields.current.has("seller") ? value.seller : (result.seller_name || value.seller),
@@ -262,6 +279,7 @@ export function RealCreateOrderPage({ routes, customerId }) {
     return () => clearTimeout(timer);
   }, [form.product_link, form.metadataStatus, loadMetadata]);
   const selectVariant = (selection, sku) => {
+    dirtyFields.current.delete("price_cny");
     setForm((value) => ({
       ...value,
       selectedAttributes: selection,
@@ -269,10 +287,51 @@ export function RealCreateOrderPage({ routes, customerId }) {
       variant: variantLabel(value.attribute_groups, selection) || sku?.label || value.variant,
       color: sku?.color || semanticValue(value.attribute_groups, selection, "color") || "",
       size: sku?.size || semanticValue(value.attribute_groups, selection, "size") || "",
-      price_cny: dirtyFields.current.has("price_cny") ? value.price_cny : priceForQuantity({ sku, productTiers: sku ? value.quantity_price_tiers : [], quantity: value.quantity, fallbackPrice: null }) ?? "",
+      price_cny: priceForQuantity({ sku, productTiers: sku ? value.quantity_price_tiers : [], quantity: value.quantity, fallbackPrice: null }) ?? "",
       product_image: sku?.image || value.attribute_groups.flatMap((group) => group.values || []).find((option) => Object.values(selection).includes(option.value_id) && option.image)?.image || value.product_image,
     }));
   };
+  const selectedSkuPrice = form.skus.find((sku) => sku.sku_id === form.selected_sku_id)?.price_cny;
+  useEffect(() => {
+    const skuId = form.selected_sku_id;
+    if (!skuId || selectedSkuPrice != null || form.metadataSource !== 'extension' || !['Taobao', 'Tmall'].includes(form.source)) return;
+    const sourceUrl = form.product_link;
+    const url = new URL(sourceUrl);
+    url.searchParams.set('skuId', skuId);
+    const controller = new AbortController();
+    let active = true;
+    // Only resolve the chosen missing price; rapid selections coalesce here.
+    const timer = setTimeout(async () => {
+      setMetadataMessage('Đang lấy giá cho phân loại đã chọn...');
+      try {
+        const result = await extractProductWithExtension(url.href, { signal: controller.signal, freshSku: true });
+        if (!active) return;
+        const incoming = result.product;
+        const row = incoming?.skus?.find((sku) => sku.sku_id === skuId);
+        if (!sameProduct(sourceUrl, incoming?.normalized_url) || incoming?.selected_sku_id !== skuId || !row) {
+          setMetadataMessage('Chưa xác minh được giá SKU đã chọn. Mở trang nguồn và thử lấy lại.');
+          return;
+        }
+        setForm((value) => {
+          if (!sameProduct(value.product_link, sourceUrl) || value.selected_sku_id !== skuId) return value;
+          const skus = value.skus.map((sku) => sku.sku_id !== skuId ? sku : { ...sku,
+            price_cny: row.price_cny ?? sku.price_cny,
+            availability: row.availability ?? sku.availability, stock: row.stock ?? sku.stock,
+            image: row.image || sku.image,
+          });
+          const selected = skus.find((sku) => sku.sku_id === skuId);
+          if (verifiedProduct.current && sameProduct(verifiedProduct.current.normalized_url, sourceUrl)) {
+            verifiedProduct.current = { ...verifiedProduct.current, skus };
+          }
+          return { ...value, skus, price_cny: dirtyFields.current.has('price_cny') ? value.price_cny : priceForQuantity({ sku: selected, quantity: value.quantity }) ?? '' };
+        });
+        setMetadataMessage(row.price_cny == null ? 'Nguồn chưa cung cấp giá cho SKU đã chọn.' : 'Đã xác minh giá cho SKU đã chọn từ Extension.');
+      } catch (reason) {
+        if (active && reason?.name !== 'AbortError') setMetadataMessage('Chưa lấy được giá SKU đã chọn. Mở trang nguồn và thử lấy lại.');
+      }
+    }, 300);
+    return () => { active = false; clearTimeout(timer); controller.abort(); };
+  }, [form.selected_sku_id, selectedSkuPrice, form.product_link, form.metadataSource, form.source]);
   const setQuantity = (quantity) => {
     const normalizedQuantity = Math.max(1, Number(quantity) || 1);
     dirtyFields.current.add("quantity");
@@ -318,6 +377,7 @@ export function RealCreateOrderPage({ routes, customerId }) {
     catch (reason) { setError(errorText(reason)); } finally { addingToCart.current = false; setBusy(false); }
   };
   const currentProductVisible = Boolean(form.product_name?.trim() || form.product_image || ["success", "partial"].includes(form.metadataStatus));
+  const extensionLocked = form.metadataSource === 'extension';
   const currentPrice = form.price_cny === "" || form.price_cny == null ? null : Number(form.price_cny);
   const currentQuantity = Math.max(1, Number(form.quantity) || 1);
   const currentMinimum = Math.max(Number(form.minimum_quantity) || 0, Number(form.skus.find((sku) => sku.sku_id === form.selected_sku_id)?.minimum_quantity) || 0);
@@ -347,13 +407,13 @@ export function RealCreateOrderPage({ routes, customerId }) {
         <ProductVariantSelector groups={form.attribute_groups} skus={form.skus} selection={form.selectedAttributes} extractionComplete={form.sku_extraction_complete} onChange={selectVariant} />
         <div className={feature.sectionHeading}><div><span>02</span><div><h2>Thông tin mua hàng</h2><p>Kiểm tra dữ liệu tự lấy và bổ sung phần còn thiếu trước khi thêm vào giỏ.</p></div></div></div>
         <div className={feature.formGrid}>
-          <label className={feature.field}><span>Nguồn hàng</span><select value={form.source} onChange={(event) => update("source", event)}><option>Taobao</option><option>1688</option><option>Tmall</option></select></label>
-          <label className={feature.field}><span>Tên sản phẩm *</span><input value={form.product_name} onChange={(event) => update("product_name", event)} /></label>
-          <label className={feature.field}><span>Phân loại</span><input value={form.variant} onChange={(event) => update("variant", event)} /></label>
-          <label className={feature.field}><span>Màu sắc</span><input value={form.color} onChange={(event) => update("color", event)} /></label>
-          <label className={feature.field}><span>Kích thước / Quy cách</span><input value={form.size} onChange={(event) => update("size", event)} /></label>
+          <label className={feature.field}><span>Nguồn hàng</span><select disabled={extensionLocked} value={form.source} onChange={(event) => update("source", event)}><option>Taobao</option><option>1688</option><option>Tmall</option></select></label>
+          <label className={feature.field}><span>Tên sản phẩm *</span><input readOnly={extensionLocked} value={form.product_name} onChange={(event) => update("product_name", event)} /></label>
+          <label className={feature.field}><span>Phân loại</span><input readOnly={extensionLocked} value={form.variant} onChange={(event) => update("variant", event)} /></label>
+          <label className={feature.field}><span>Màu sắc</span><input readOnly={extensionLocked} value={form.color} onChange={(event) => update("color", event)} /></label>
+          <label className={feature.field}><span>Kích thước / Quy cách</span><input readOnly={extensionLocked} value={form.size} onChange={(event) => update("size", event)} /></label>
           <div className={feature.field}><span>Số lượng *</span><div className={feature.purchaseQuantity}><button type="button" aria-label="Giảm số lượng sản phẩm" onClick={() => setQuantity(currentQuantity - 1)}>−</button><input aria-label="Số lượng sản phẩm" type="number" min="1" value={form.quantity} onChange={updateQuantity} /><button type="button" aria-label="Tăng số lượng sản phẩm" onClick={() => setQuantity(currentQuantity + 1)}>+</button></div></div>
-          <label className={feature.field}><span>Giá tham khảo (CNY)</span><input type="number" min="0" step="0.01" value={form.price_cny} onChange={(event) => update("price_cny", event)} /></label>
+          <label className={feature.field}><span>Giá tham khảo (CNY) {extensionLocked && <LockKeyhole size={14} aria-hidden="true" />}</span><input aria-label="Giá tham khảo (CNY)" readOnly={extensionLocked} type={extensionLocked && currentPrice == null ? 'text' : 'number'} min="0" step="0.01" value={extensionLocked && currentPrice == null ? 'Chưa xác định' : form.price_cny} onChange={(event) => update("price_cny", event)} />{extensionLocked && <small>Giá được lấy từ Extension</small>}</label>
           <div className={feature.readonlyTotal}><span>Thành tiền dự kiến</span><strong>{currentTotal == null ? "Chưa xác định" : `${currentTotal.toLocaleString("vi-VN")} CNY`}</strong></div>
           <label className={`${feature.field} ${feature.fullField}`}><span>Ghi chú sản phẩm</span><textarea value={form.note} onChange={(event) => update("note", event)} placeholder="Ví dụ: kiểm tra kỹ màu sắc, quy cách đóng gói..." /></label>
         </div>
@@ -488,18 +548,21 @@ export function RealCartAndDraftsPage({ routes, customerId, navigate = (destinat
   return <><PageHeader icon={ShoppingCart} eyebrow="Mua hộ hàng Trung Quốc" title="Giỏ hàng & bản nháp" description="Quản lý các sản phẩm đã chọn, chỉnh sửa trước khi gửi yêu cầu mua hộ hoặc lưu làm bản nháp." action={<a className={styles.primaryAction} href={routes.createOrder}>Thêm sản phẩm</a>} />
     <div className={feature.cartTabs} role="tablist" aria-label="Giỏ hàng và bản nháp"><button type="button" role="tab" aria-selected={tab === "cart"} onClick={() => setTab("cart")}><ShoppingCart />Giỏ hàng hiện tại <b>{cart.items.length}</b></button><button type="button" role="tab" aria-selected={tab === "drafts"} onClick={() => setTab("drafts")}><ClipboardList />Bản nháp đã lưu <b>{cart.drafts.length}</b></button></div>
     {((error && !addressModalOpen) || cart.storageError) && <p className={feature.error} role="alert">{error || cart.storageError}</p>}{message && <p className={feature.notice} role="status">{message}</p>}
-    {tab === "cart" ? <><div className={feature.cartWorkspace}><section className={feature.cartPanel}>{cart.items.length ? <><div className={feature.cartBulkBar}><label><input type="checkbox" checked={allSelected} onChange={toggleAll} /><span>Chọn tất cả ({selectedItems.length}/{cart.items.length} sản phẩm)</span></label><div><button type="button" className={feature.bulkDanger} disabled={!selectedItems.length} onClick={removeSelected}><Trash2 />Xóa đã chọn</button><button type="button" className={feature.bulkSave} disabled={!selectedItems.length} onClick={saveSelectedDraft}><ClipboardList />Lưu thành bản nháp</button></div></div><div className={feature.cartTableHeader}><span>Sản phẩm</span><span>Đơn giá tham khảo (CNY)</span><span>Số lượng</span><span>Thành tiền (CNY)</span><span>Thao tác</span></div><div className={feature.cartProductList}>{cart.items.map((item) => {
+    {tab === "cart" ? <><div className={`${feature.cartWorkspace} ${summary.workspace}`}><section className={feature.cartPanel}>{cart.items.length ? <><div className={feature.cartBulkBar}><label><input type="checkbox" checked={allSelected} onChange={toggleAll} /><span>Chọn tất cả ({selectedItems.length}/{cart.items.length} sản phẩm)</span></label><div><button type="button" className={feature.bulkDanger} disabled={!selectedItems.length} onClick={removeSelected}><Trash2 />Xóa đã chọn</button><button type="button" className={feature.bulkSave} disabled={!selectedItems.length} onClick={saveSelectedDraft}><ClipboardList />Lưu thành bản nháp</button></div></div><div className={`${feature.cartTableHeader} ${summary.tableHeader}`}><span>Sản phẩm</span><span>Đơn giá tham khảo (CNY)</span><span>Số lượng</span><span>Thành tiền (CNY)</span><span>Thao tác</span></div><div className={feature.cartProductList}>{cart.items.map((item) => {
       const attributes = Object.entries(item.selected_attributes || {});
       const complete = Boolean(item.product_url && item.title && (!item.sku_required || item.sku_id));
-      return <article className={`${feature.cartProductRow} ${selectedIds.has(item.local_item_id) ? "" : feature.cartProductRowMuted}`} key={item.local_item_id}>
+      return <article className={`${feature.cartProductRow} ${summary.productRow} ${selectedIds.has(item.local_item_id) ? "" : feature.cartProductRowMuted}`} key={item.local_item_id}>
         <div className={feature.cartProductMain}><input aria-label={`Chọn ${item.title}`} type="checkbox" checked={selectedIds.has(item.local_item_id)} onChange={() => toggleItem(item.local_item_id)} /><ProductThumbnail src={item.main_image} alt={item.title} size="large" /><div className={feature.cartProductInfo}><strong title={item.title}>{item.title}</strong><p><span className={feature.sourcePill}>{item.platform || "Nguồn khác"}</span><a href={item.product_url} target="_blank" rel="noreferrer" title={item.product_url}>{item.product_url}<ExternalLink /></a></p><div className={feature.attributeChips}>{item.sku_id && <span title={item.sku_id}>SKU: {item.sku_id}</span>}{attributes.slice(0, 3).map(([name, value]) => <span title={`${name}: ${value}`} key={`${name}-${value}`}>{name}: <b>{value}</b></span>)}{!attributes.length && item.variant_label && <span title={item.variant_label}>Phân loại: <b>{item.variant_label}</b></span>}</div><small className={complete ? feature.itemComplete : feature.itemIncomplete}>{complete ? <Check /> : <AlertCircle />}{complete ? "Đủ thông tin" : "Cần kiểm tra thêm"}</small><div className={feature.compactNote}>{editingNoteId === item.local_item_id ? <><input autoFocus aria-label={`Ghi chú ${item.title}`} value={item.product_note || ""} maxLength="2000" onChange={(event) => act(() => cart.updateItem(item.local_item_id, { product_note: event.target.value }), "")} placeholder="Thêm ghi chú sản phẩm" /><button type="button" aria-label="Hoàn tất sửa ghi chú" onClick={() => setEditingNoteId(null)}><Check /></button></> : <button type="button" onClick={() => setEditingNoteId(item.local_item_id)} title={item.product_note || "Thêm ghi chú"}><Pencil /><span>{item.product_note || "Thêm ghi chú"}</span></button>}</div></div></div>
-        <div className={feature.cartUnitPrice}><small>Đơn giá tham khảo</small><strong>{item.reference_price_cny == null ? "Chưa xác định" : Number(item.reference_price_cny).toLocaleString("vi-VN")}</strong></div>
-        <div className={feature.cartQuantity}><small>Số lượng</small><div className={feature.quantityControl}><button aria-label={`Giảm số lượng ${item.title}`} onClick={() => act(() => cart.updateItem(item.local_item_id, { quantity: Math.max(1, item.quantity - 1) }), "Đã cập nhật số lượng.")}>−</button><input aria-label={`Số lượng ${item.title}`} type="number" min="1" value={item.quantity} onChange={(event) => act(() => cart.updateItem(item.local_item_id, { quantity: Math.max(1, Number(event.target.value) || 1) }), "Đã cập nhật số lượng.")} /><button aria-label={`Tăng số lượng ${item.title}`} onClick={() => act(() => cart.updateItem(item.local_item_id, { quantity: item.quantity + 1 }), "Đã cập nhật số lượng.")}>+</button></div></div>
+        <div className={feature.cartUnitPrice}><small>Đơn giá tham khảo {item.reference_price_source === 'extension' && <LockKeyhole size={12} aria-hidden="true" />}</small><strong>{item.reference_price_cny == null ? "Chưa xác định" : Number(item.reference_price_cny).toLocaleString("vi-VN")}</strong>{item.reference_price_source === 'extension' && <small>Giá được lấy từ Extension</small>}{item.reference_price_source === 'customer' && <small>Giá khách cung cấp · Chờ xác nhận</small>}</div>
+        <div className={`${feature.cartQuantity} ${summary.quantity}`}><small>Số lượng</small><div className={feature.quantityControl}><button aria-label={`Giảm số lượng ${item.title}`} onClick={() => act(() => cart.updateItem(item.local_item_id, { quantity: Math.max(1, item.quantity - 1) }), "Đã cập nhật số lượng.")}>−</button><input aria-label={`Số lượng ${item.title}`} type="number" min="1" value={item.quantity} onChange={(event) => act(() => cart.updateItem(item.local_item_id, { quantity: Math.max(1, Number(event.target.value) || 1) }), "Đã cập nhật số lượng.")} /><button aria-label={`Tăng số lượng ${item.title}`} onClick={() => act(() => cart.updateItem(item.local_item_id, { quantity: item.quantity + 1 }), "Đã cập nhật số lượng.")}>+</button></div></div>
         <div className={feature.cartLineTotal}><small>Thành tiền</small><strong>{item.reference_price_cny == null ? "Chưa xác định" : (Number(item.reference_price_cny) * item.quantity).toLocaleString("vi-VN")}</strong></div>
         <div className={feature.cartRowActions}><button type="button" aria-label={`Chỉnh sửa ${item.title}`} onClick={() => setEditingNoteId(item.local_item_id)}><Pencil /></button><button type="button" aria-label={`Xóa ${item.title}`} onClick={() => removeOne(item)}><Trash2 /></button></div>
       </article>;
     })}</div></> : <div className={feature.cartEmpty}><ShoppingCart /><h2>Giỏ hàng đang trống</h2><p>Dán link sản phẩm, chọn SKU và thêm vào giỏ để chuẩn bị yêu cầu mua hộ.</p><a className={feature.primary} href={routes.createOrder}>Tạo yêu cầu mua hộ</a></div>}</section>
-      <aside className={feature.cartSummary}><header><ShoppingCart /><div><h2>Tóm tắt giỏ hàng</h2><p>Tính theo sản phẩm đang được chọn.</p></div></header><dl><div><dt>Sản phẩm trong giỏ</dt><dd>{cart.items.length}</dd></div><div><dt>Sản phẩm được chọn</dt><dd>{selectedItems.length}</dd></div><div><dt>Tổng số lượng đã chọn</dt><dd>{selectedTotals.totalQuantity}</dd></div><div><dt>Tổng tiền tham khảo</dt><dd>{totalLabel}</dd></div></dl>{selectedTotals.unknownPriceCount > 0 && <p className={feature.referenceNote}>{selectedTotals.unknownPriceCount} mặt hàng được chọn chưa có giá xác minh và không được tự tính là 0.</p>}<label className={feature.field}><span>Ghi chú chung cho yêu cầu</span><textarea value={cart.requestNote} maxLength="2000" onChange={(event) => act(() => cart.updateRequestNote(event.target.value), "")} placeholder="Ví dụ: giao hàng gộp, yêu cầu đóng gói..." /><small>{cart.requestNote.length}/2000 · tự động lưu trên trình duyệt</small></label><p className={feature.referenceNote}>Giá chỉ mang tính tham khảo. Chi phí thực tế sẽ được nhân viên xác nhận khi đặt hàng.</p><button type="button" className={feature.secondaryWide} disabled={!selectedItems.length} onClick={saveSelectedDraft}><ClipboardList />Lưu bản nháp</button><button type="button" className={`${feature.primary} ${feature.submitCartButton}`} data-submit-state={submitPhase} disabled={submitting || submitPhase === "validating"} aria-busy={submitting || submitPhase === "validating"} onClick={chooseAddress}><Send />{submitPhase === "validating" ? "Đang kiểm tra sản phẩm..." : submitting ? "Đang gửi yêu cầu..." : `Gửi ${selectedItems.length} sản phẩm mua hộ`}</button></aside>
+      <aside className={summary.card} aria-label="Tóm tắt giỏ hàng"><header className={summary.header}><ShoppingCart aria-hidden="true" /><div><h2>Tóm tắt giỏ hàng</h2><p>Tính theo sản phẩm đang được chọn.</p></div></header><div className={summary.body}>
+        <section><h3 className={summary.title}><Package aria-hidden="true" />Thông tin giỏ hàng</h3><dl className={summary.rows}><div><dt>Sản phẩm trong giỏ</dt><dd>{cart.items.length}</dd></div><div><dt>Sản phẩm được chọn</dt><dd>{selectedItems.length}</dd></div><div><dt>Tổng số lượng đã chọn</dt><dd>{selectedTotals.totalQuantity}</dd></div></dl></section>
+        <PurchaseFeeSummary items={selectedItems} variant="cart" totalLabel={totalLabel} footer={(subtotal) => <>{selectedTotals.unknownPriceCount > 0 && <p className={feature.referenceNote}>{selectedTotals.unknownPriceCount} mặt hàng được chọn chưa có giá xác minh và không được tự tính là 0.</p>}<label className={summary.note}><span className={summary.title}><ClipboardList aria-hidden="true" />Ghi chú chung cho yêu cầu</span><textarea value={cart.requestNote} maxLength="2000" onChange={(event) => act(() => cart.updateRequestNote(event.target.value), "")} placeholder="Ví dụ: giao hàng gộp, yêu cầu đóng gói..." /><small>{cart.requestNote.length}/2000 · tự động lưu trên trình duyệt</small></label><div className={summary.total}><span>Tổng chi phí dự kiến</span><strong>{subtotal == null ? "Chưa xác định" : formatVnd(subtotal)}</strong></div><p className={summary.disclaimer}>Chưa bao gồm phí vận chuyển và các chi phí chưa xác định. Đây là tạm tính, không phải tiền đặt cọc hoặc số tiền thanh toán chính thức.</p><button type="button" className={feature.secondaryWide} disabled={!selectedItems.length} onClick={saveSelectedDraft}><ClipboardList />Lưu bản nháp</button><button type="button" className={`${feature.primary} ${feature.submitCartButton}`} data-submit-state={submitPhase} disabled={submitting || submitPhase === "validating"} aria-busy={submitting || submitPhase === "validating"} onClick={chooseAddress}><Send />{submitPhase === "validating" ? "Đang kiểm tra sản phẩm..." : submitting ? "Đang gửi yêu cầu..." : `Gửi ${selectedItems.length} sản phẩm mua hộ`}</button></>} />
+      </div></aside>
     </div>{renderDrafts(2)}</> : renderDrafts()}
     {addressModalOpen && <PurchaseCheckoutModal items={selectedItems} busy={submitting} submitError={error} onClose={() => { if (!submitting) setAddressModalOpen(false); }} onConfirm={submit} />}
   </>;
@@ -616,8 +679,8 @@ export function RealOrderDetailPage({ routes }) {
   };
   return <>
     <OrderPurchaseDetail order={order} routes={routes} copyOrderCode={copyOrderCode} copyState={copyState}
-      onAcceptService={acceptService} serviceBusy={serviceBusy} serviceError={serviceError} onEditCheckout={() => { setCheckoutError(""); setEditingCheckout(true); }} />
-    <OrderSupportActions order={order} routes={routes} onCancelled={updated=>{setOrder(current=>({...current,...updated}));setRetryKey(value=>value+1);}} />
+      onAcceptService={acceptService} serviceBusy={serviceBusy} serviceError={serviceError} onEditCheckout={() => { setCheckoutError(""); setEditingCheckout(true); }}
+      actions={<OrderSupportActions order={order} routes={routes} onCancelled={updated=>{setOrder(current=>({...current,...updated}));setRetryKey(value=>value+1);}} />} />
     {editingCheckout && <PurchaseCheckoutModal initial={checkout} busy={checkoutBusy} submitError={checkoutError} onConfirm={saveCheckout} onClose={() => { if (!checkoutLock.current) setEditingCheckout(false); }} />}
   </>;
 }

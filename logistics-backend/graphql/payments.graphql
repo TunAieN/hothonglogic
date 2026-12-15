@@ -47,6 +47,9 @@ type PaymentVoucher {
   customer_credit_applied: Float!
   paid_amount: Float!
   remaining_amount: Float!
+  financial_position: VoucherFinancialPosition
+  financial_adjustments: [VoucherFinancialAdjustment!]!
+    @field(resolver: "App\\GraphQL\\Resolvers\\PaymentVoucherResolver@financialDocuments")
   note: String
   cancelled_reason: String
   cancelled_at: DateTime
@@ -65,6 +68,34 @@ type PaymentVoucher {
   invoice: Invoice @hasOne
   paymentAutomation: DepositPaymentAutomation!
     @field(resolver: "App\\GraphQL\\Resolvers\\PaymentVoucherResolver@automation")
+}
+
+type VoucherFinancialPosition {
+  version: Int!
+  original_gross_vnd: Float!
+  original_payable_vnd: Float!
+  net_obligation_vnd: Float!
+  adjustments_vnd: Float!
+  net_payable_vnd: Float!
+  net_paid_vnd: Float!
+  remaining_vnd: Float!
+  excess_vnd: Float!
+  settled_vnd: Float!
+  prepaid_vnd: Float!
+  refunded_vnd: Float!
+  transferred_vnd: Float
+}
+
+type VoucherFinancialAdjustment {
+  id: ID!
+  adjustment_code: String!
+  adjustment_type: String!
+  total_amount_vnd: Float!
+  status: String!
+  posted_at: DateTime
+  original_voucher_id: ID
+  original_invoice_id: ID
+  reversal_of_id: ID
 }
 
 type DepositPaymentAutomation {
@@ -115,6 +146,7 @@ type CustomerNotification {
 }
 
 type PaymentVoucherItem {
+  service_charge_id: ID
   id: ID!
   payment_voucher_id: ID!
   item_type: String!
@@ -236,7 +268,14 @@ type PaymentTransaction {
 }
 
 type PaymentVoucherPreview {
+  storage_total: Float!
+  shipping_deposit_credit: Float
+  storage_items: [PaymentVoucherStoragePreviewItem!]!
+  storage_quote_hash: String
+  vas_total: Float!
+  vas_items: [PaymentVoucherVasPreviewItem!]!
   china_domestic_shipping_total: Float!
+  purchase_fee_total: Float!
   china_domestic_shipping_pending: [String!]!
   china_domestic_shipping_items: [ChinaDomesticShippingPreviewItem!]!
   customer: Customer!
@@ -254,6 +293,21 @@ type PaymentVoucherPreview {
   remaining_amount: Float!
   payment_account: PaymentAccount
   transfer_content: String
+}
+
+type PaymentVoucherStoragePreviewItem {
+  cn_package_id: ID!
+  site: String!
+  billable_days: Int!
+  amount_vnd: Float!
+  calculated_through: String!
+}
+
+type PaymentVoucherVasPreviewItem {
+  id: ID!
+  cn_package_id: ID!
+  service_name: String!
+  amount_vnd: Float!
 }
 
 type ChinaDomesticShippingPreviewItem {
@@ -316,6 +370,7 @@ input PreviewPaymentVoucherInput {
 
 input CreatePaymentVoucherInput {
   package_ids: [ID!]!
+  storage_quote_hash: String
   checkout_revisions: [String!]
   request_uuid: String
   vn_warehouse_id: ID
@@ -339,12 +394,16 @@ input CreatePaymentVoucherInput {
   delivery_fee: Float
   insurance_value: Float
   cod_amount: Float
+  length_cm: Float
+  width_cm: Float
+  height_cm: Float
   payment_method_expected: String
   note: String
   surcharges: [PaymentVoucherAdditionalChargeInput!]
 }
 
 input ConfirmPaymentTransactionInput {
+  idempotency_key: String
   amount: Float!
   payment_method: String!
   bank_name: String

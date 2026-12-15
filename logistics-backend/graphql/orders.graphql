@@ -1,8 +1,15 @@
+#import staff-checkout.graphql
 # =========================
 # Orders
 # =========================
 
+type ConsignmentDeclaredTotal {
+    currency: String!
+    amount: String!
+}
+
 type Order {
+    edit_context(items: [OrderItemInput!]): String! @field(resolver: "App\\GraphQL\\Resolvers\\OrderResolver@editContext")
     id: ID!
     order_code: String!
     customer_id: ID!
@@ -10,6 +17,8 @@ type Order {
     submitted_by_customer_account_id: ID
     submitted_at: DateTime
     status: String!
+    service_order_kind: String! @field(resolver: "App\\GraphQL\\Resolvers\\OrderResolver@serviceOrderKind")
+    consignment_declared_totals: [ConsignmentDeclaredTotal!]! @field(resolver: "App\\GraphQL\\Resolvers\\OrderResolver@consignmentDeclaredTotals")
     """Legacy product total in CNY. Do not use currency to interpret this field."""
     total_amount: Float!
     """Locked VND/CNY exchange rate snapshot."""
@@ -75,6 +84,7 @@ type MockReceivePackagePayload {
 }
 
 input OrderFilterInput {
+    service_order_kind: String @rules(apply: ["in:purchase,consignment"])
     search: String
     customer_id: ID
     created_by: ID
@@ -84,7 +94,14 @@ input OrderFilterInput {
     created_to: DateTime
 }
 
+type OrderStatusCounts {
+    pending: Int!
+    purchasing: Int!
+}
+
 input OrderItemInput {
+    id: ID
+    editor_json: String
     product_name: String!
     product_link: String
     price_cny: Float!
@@ -105,6 +122,7 @@ input CreateOrderInput {
 }
 
 input UpdateOrderInput {
+    expected_revision: String
     confirmation_key: String
     customer_id: ID
     account_manager_id: ID
@@ -220,6 +238,7 @@ input RiskAssessmentEvidenceInput {
 }
 
 input ConfirmOrderDepositPaymentInput {
+    idempotency_key: String
     amount_vnd: Float!
     transaction_code: String
     received_at: DateTime

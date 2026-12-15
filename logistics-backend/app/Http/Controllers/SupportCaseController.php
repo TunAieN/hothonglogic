@@ -196,7 +196,9 @@ class SupportCaseController extends Controller
 
             return $a->only(['id', 'action', 'created_at']) + ['data' => $data, 'author' => $a->customer_account_id ? 'Khách hàng' : ($a->user_id ? ($customer ? 'Nhân viên hỗ trợ' : $a->author?->name) : 'Hệ thống')];
         })->values();
-        $result['refunds'] = $financialRead ? $c->refunds()->orderBy('id')->get()->map(fn ($f) => $customer ? $f->only(['id', 'amount_vnd', 'deduction_vnd', 'status', 'executed_at', 'settlement_method', 'source_type', 'credited_ledger_id', 'payment_reference', 'reversal_ledger_id']) : $f->toArray()) : [];
+        $result['refunds'] = $financialRead ? $c->refunds()->orderBy('id')->get()->map(fn ($f) => $customer ? $f->only(['id', 'amount_vnd', 'deduction_vnd', 'status', 'executed_at', 'settlement_method', 'source_type', 'credited_ledger_id', 'payment_reference', 'reversal_ledger_id','financial_adjustment_id']) : $f->toArray()) : [];
+        $result['financial_adjustments']=$financialRead ? app(\App\Services\Finance\FinancialReadService::class)->caseDocuments($c,$customer) : [];
+        $result['financial_adjustment_available']=$financialRead && \App\Services\Finance\FinancialSchema::installed() && (bool)$c->order?->financial_policy_version;
         if ($customer) {
             $result['progress'] = app(CaseCustomerProgress::class)->describe($c);
         }
@@ -214,7 +216,9 @@ class SupportCaseController extends Controller
             $result['resolution'] = Schema::hasTable('case_resolutions') ? CaseResolution::where('support_case_id', $c->id)->first() : null;
             $result['balance_vnd'] = $c->customer_id && $this->permissions->allows($r->user(), 'support_cases.refund.read') ? app(CustomerLedgerService::class)->balance($c->customer_id) : null;
             $result['ledger_sources'] = $c->customer_id && $this->permissions->allows($r->user(), 'support_cases.refund.propose') ? CustomerBalanceLedger::where('customer_id', $c->customer_id)->where('type', 'debit')->whereNull('transaction_id')
-                ->whereHas('voucher', fn ($q) => $q->where('customer_id', $c->customer_id)->when($c->order_id, fn ($q) => $q->where('order_id', $c->order_id)))->get(['id', 'payment_voucher_id', 'amount', 'description']) : [];
+                ->whereHas('voucher', fn ($q) => $q->where('customer_id', $c->customer_id)->when($c->order_id,
+                    fn ($q) => $q->where(fn($q)=>$q->where('order_id',$c->order_id)->orWhereHas('packages',fn($p)=>$p->where('order_id',$c->order_id)))))
+                ->get(['id', 'payment_voucher_id', 'amount', 'description']) : [];
             $result['transitions'] = CaseWorkflow::next($c->type, $c->status);
             $result['work_results'] = app(SupportWorkHandoff::class)->signals($c);
             $result['capabilities'] = [
@@ -226,7 +230,12 @@ class SupportCaseController extends Controller
             $result['cn_package'] = $c->cnPackage?->only(['id', 'tracking_number', 'status', 'note', 'weight']);
             $result['vn_package'] = $c->vnPackage?->load(['inspectedItems'])->only(['id', 'cn_batch_id', 'tracking_number_snapshot', 'inspection_status', 'physical_condition', 'item_inspection_status', 'error_resolution_status', 'exception_reason', 'actual_weight', 'cn_weight_snapshot', 'resolution_result', 'inspectedItems']);
             $result['vn_receipt'] = $c->vnBatchReceipt?->only(['id', 'cn_batch_id', 'status', 'total_expected_packages', 'total_received_packages', 'total_missing_packages']);
-            $result['transactions'] = $c->customer_id && $this->permissions->allows($r->user(), 'support_cases.refund.propose') ? PaymentTransaction::where('status', 'confirmed')->whereHas('voucher', fn ($q) => $q->where('customer_id', $c->customer_id)->when($c->order_id, fn ($q) => $q->where('order_id', $c->order_id)))->get(['id', 'transaction_code', 'amount', 'payment_method'])->map(fn ($t) => app(CaseRefundService::class)->budget($t)) : [];
+            $result['transactions'] = $c->customer_id && $this->permissions->allows($r->user(), 'support_cases.refund.propose')
+                ? PaymentTransaction::with('voucher')->where('status', 'confirmed')
+                    ->whereHas('voucher', fn ($q) => $q->where('customer_id', $c->customer_id)->when($c->order_id,
+                        fn ($q) => $q->where(fn($q)=>$q->where('order_id',$c->order_id)->orWhereHas('packages',fn($p)=>$p->where('order_id',$c->order_id)))))
+                    ->get(['id', 'payment_voucher_id', 'transaction_code', 'amount', 'payment_method'])
+                    ->map(fn ($t) => app(CaseRefundService::class)->budget($t,$c->order_id)) : [];
         }
         $result['cancellation'] = $c->order ? $cancellation->inspect($c->order) : null;
 
@@ -420,9 +429,21 @@ class SupportCaseController extends Controller
 
     public function publishPlan(Request $r, int $case, SupportPublicPlan $plans)
     {
-        $data = $r->validate(['version' => 'required|integer|min:1', 'summary' => 'required|string|min:10|max:5000', 'requires_acceptance' => 'required|boolean', 'idempotency_key' => 'required|uuid']);
+        $data = $r->validate(['version' => 'required|integer|min:1', 'summary' => 'required|string|min:10|max:5000', 'requires_acceptance' => 'required|boolean', 'idempotency_key' => 'required|uuid', 'consignment_change' => 'sometimes|array', 'vas_change' => 'sometimes|array']);
 
         return response()->json(['plan' => $plans->publish($this->find($r, $case), $data, $r->user())]);
+    }
+
+    public function executeValueAddedChange(Request $r, int $case): array
+    {
+        $data = $r->validate(['plan_id' => 'required|integer|min:1']);
+        return app(\App\Services\Support\ValueAddedChangePlan::class)->execute($this->find($r, $case), $r->user(), (int) $data['plan_id']);
+    }
+
+    public function executeConsignmentChange(Request $r, int $case): array
+    {
+        $data = $r->validate(['plan_id' => 'required|integer|min:1']);
+        return app(\App\Services\Support\ConsignmentChangePlan::class)->execute($this->find($r, $case), $r->user(), (int) $data['plan_id']);
     }
 
     public function linkContext(Request $r, int $case)
@@ -574,11 +595,61 @@ class SupportCaseController extends Controller
         return Storage::disk('local')->download($file->path, $file->name, ['Content-Type' => $file->mime, 'X-Content-Type-Options' => 'nosniff', 'Cache-Control' => 'private, no-store']);
     }
 
+    public function financialAdjustments(Request $r, int $case): array
+    {
+        $record=$this->find($r,$case);$this->cases->authorize($r->user(),$record,'refund.read');
+        $order=$record->order;
+        $logistics = [];
+        if ($order && \App\Services\Finance\FinancialSchema::installed()) {
+            $vouchers = \App\Models\PaymentVoucher::where('customer_id', $record->customer_id)->whereNull('cancelled_at')->whereNotNull('financial_version')
+                ->where(fn ($q) => $q->where('order_id', $order->id)->orWhereHas('packages', fn ($p) => $p->where('order_id', $order->id)))->orderBy('id')->get();
+            foreach ($vouchers as $voucher) foreach (app(\App\Services\Finance\PaymentAllocationService::class)->components($voucher) as $key => $component) {
+                if ((int) $component['order_id'] === (int) $order->id && ! in_array($component['component_type'], ['order_amount', 'purchase_fee'], true)) {
+                    $logistics[] = ['voucher_id' => $voucher->id, 'voucher_code' => $voucher->voucher_code, 'component_key' => $key,
+                        'component_type' => $component['component_type'], 'amount_vnd' => $component['amount_vnd'], 'description' => $component['description'] ?? $component['component_type']];
+                }
+            }
+        }
+        return ['installed'=>\App\Services\Finance\FinancialSchema::installed(),
+            'documents'=>app(\App\Services\Finance\FinancialReadService::class)->caseDocuments($record),
+            'order'=>$order?->only(['id','order_code','product_total_vnd','exchange_rate','financial_policy_version']),
+            'items'=>$order?->items()->get(['id','product_name','quantity','subtotal_vnd']),
+            'logistics_components' => $logistics,
+            'position'=>$order ? app(\App\Services\Finance\FinancialReadService::class)->orderPosition($order):null];
+    }
+
+    public function financialAdjustmentPreview(Request $r, int $case): array
+    {
+        return app(\App\Services\Finance\FinancialAdjustmentService::class)->preview($this->find($r,$case),$r->all(),$r->user());
+    }
+
+    public function financialAdjustment(Request $r, int $case): array
+    {
+        $document=app(\App\Services\Finance\FinancialAdjustmentService::class)->propose($this->find($r,$case),$r->all(),$r->user());
+        return ['adjustment'=>$document];
+    }
+
+    public function financialAdjustmentAction(Request $r, int $case, int $adjustment): array
+    {
+        abort_unless(\App\Services\Finance\FinancialSchema::installed(),503,'Chưa cài cấu trúc điều chỉnh tài chính.');
+        $record=$this->find($r,$case);
+        $document=\App\Models\FinancialAdjustment::findOrFail($adjustment);
+        return ['adjustment'=>app(\App\Services\Finance\FinancialAdjustmentService::class)->act($record,$document,$r->all(),$r->user())];
+    }
+
+    public function financialAdjustmentReversal(Request $r, int $case, int $adjustment): array
+    {
+        abort_unless(\App\Services\Finance\FinancialSchema::installed(),503,'Chưa cài cấu trúc điều chỉnh tài chính.');
+        $record=$this->find($r,$case);$document=\App\Models\FinancialAdjustment::findOrFail($adjustment);
+        return ['adjustment'=>app(\App\Services\Finance\FinancialAdjustmentService::class)->proposeReversal($record,$document,$r->all(),$r->user())];
+    }
+
     public function refund(Request $r, int $case, CaseRefundService $refunds)
     {
         abort_unless(config('business.financial_writes_enabled'), 423, 'Chức năng ghi tài chính đang khóa.');
         $data = $r->validate(['source_type' => 'sometimes|in:receipt,wallet,compensation', 'settlement_method' => 'sometimes|in:wallet,manual', 'payment_transaction_id' => 'nullable|integer|min:1', 'source_ledger_id' => 'nullable|integer|min:1', 'resolution_id' => 'nullable|integer|min:1', 'amount_vnd' => 'required|integer|min:1|max:999999999999', 'deduction_vnd' => 'sometimes|integer|min:0|max:999999999999', 'reason' => 'required|string|min:10|max:4000', 'evidence_attachment_id' => 'nullable|integer|min:1', 'idempotency_key' => 'required|uuid']);
         // Old clients keep manual semantics; the current form explicitly defaults to wallet.
+        $data += $r->validate(['financial_adjustment_id'=>'nullable|integer|min:1']);
         $data += ['settlement_method' => 'manual'];
         $refunds->propose($this->find($r, $case), $data, $r->user());
 
@@ -589,6 +660,7 @@ class SupportCaseController extends Controller
     {
         abort_unless(config('business.financial_writes_enabled'), 423, 'Chức năng ghi tài chính đang khóa.');
         $data = $r->validate(['action' => 'required|in:review,approve,execute,reconcile,reject,request_reversal,approve_reversal,reverse', 'note' => 'required|string|min:10|max:4000', 'receipt_attachment_id' => 'nullable|integer', 'payment_reference' => 'nullable|string|max:150', 'reviewed_eligible_vnd' => 'nullable|integer|min:1|max:999999999999', 'basis_attachment_id' => 'nullable|integer']);
+        $data+=$r->validate(['idempotency_key'=>'sometimes|uuid']);
         DB::transaction(function()use($r,$case,$refund,$data,$refunds){
             $record=$this->cases->lockFinancialContext($this->find($r,$case));if($data['action']==='execute'){$this->cases->authorize($r->user(),$record,'refund.execute');app(\App\Services\Support\SupportApproval::class)->assertFinancialExecution($record);}$refunds->advance($record,$refund,$data,$r->user());
             app(\App\Services\Support\SupportApproval::class)->sync($record->fresh(),$r->user());

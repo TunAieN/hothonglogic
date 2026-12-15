@@ -5,6 +5,60 @@ import { readFileSync } from 'node:fs';
 import { read1688PageState } from '../customer-extension-src/background/ali1688-main.js';
 import { captureIsolatedExtraction, decodeIsolatedResult } from '../customer-extension-src/background/isolated-extraction.js';
 import { safeProductUrl, runStatus, exportSummary } from '../customer-extension-src/background/diagnostics.js';
+import { inspect1688Images } from '../customer-extension-src/background/ali1688-image-diagnostics.js';
+
+test('observed component dataList is projected by SKU ID, with raw price evidence and linked photos', () => {
+  // Synthetic values in the exact observed schema; not new marketplace prices.
+  let getters = 0;
+  const row = { skuId: '6108071585241', specId: 'spec-a', specAttrs: 'Black', canBookCount: 960,
+    priceAmount: 12345, price: '123.45', discountPrice: '110', currentPrice: 110, priceNum: 110, isPromotionSku: true,
+    currentLabelProps: { label: 'Black', imageUrl: '//cbu01.alicdn.com/img/ibank/sku.jpg?quality=90' }, token: 'PRIVATE_TOKEN' };
+  Object.defineProperty(row, 'promotionSku', { enumerable: true, get() { getters++; return 'PRIVATE_GETTER'; } });
+  const node = { __reactFiber$observed: { memoizedProps: { dataList: [row], account: { name: 'PRIVATE_ACCOUNT' } } },
+    closest() { return null; }, querySelectorAll() { return []; }, getClientRects() { return [{}]; } };
+  const document = { readyState: 'complete', querySelectorAll(selector) { return selector === '.module-od-sku-selection' ? [node] : []; } };
+  const context = vm.createContext({ window: {}, document, location: new URL('https://detail.1688.com/offer/1063253764759.html'), URL });
+  const result = vm.runInContext(`(${read1688PageState.toString()})('1063253764759')`, context);
+  const evidence = result.sku_evidence.find((entry) => entry.sku_id === row.skuId);
+  assert.equal(evidence.fields.priceAmount.value, 12345);
+  assert.equal(evidence.fields.priceAmount.after_projection, 12345);
+  assert.equal(evidence.fields.promotionSku.type, 'accessor_skipped');
+  const projected = result.states.find((state) => state.skuInfoMap)?.skuInfoMap[0];
+  assert.equal(projected.price, '123.45'); // Preserve it for the offer-context adapter.
+  assert.equal(projected.__1688_component, true);
+  assert.equal(projected.currentLabelProps.imageUrl, 'https://cbu01.alicdn.com/img/ibank/sku.jpg?quality=90');
+  assert.equal(getters, 0);
+  assert.doesNotMatch(JSON.stringify(result), /PRIVATE_TOKEN|PRIVATE_GETTER|PRIVATE_ACCOUNT/);
+  row.priceUnit = 'CNY';
+  const explicitUnit = vm.runInContext(`(${read1688PageState.toString()})('1063253764759')`, context);
+  assert.equal(explicitUnit.states.find((state) => state.skuInfoMap)?.skuInfoMap[0].price, '123.45');
+});
+
+test('one-click image diagnostics probe only public product assets without a Referer', async () => {
+  const requested = [];
+  class MockImage {
+    naturalWidth = 800; naturalHeight = 800;
+    set src(value) { requested.push({ url: value, referrerPolicy: this.referrerPolicy }); this.onload(); }
+  }
+  const context = vm.createContext({ Image: MockImage, setTimeout, clearTimeout, URL,
+    location: new URL('https://detail.1688.com/offer/123456.html'), document: { querySelectorAll() { return []; } } });
+  const product = { product_id: '123456', gallery_images: ['https://cbu01.alicdn.com/img/ibank/public.jpg', 'https://cbu01.alicdn.com.evil.test/img/ibank/private.jpg', 'https://cbu01.alicdn.com/img/ibank/private.jpg?token=PRIVATE_TOKEN'] };
+  const result = await vm.runInContext(`(${inspect1688Images.toString()})('123456', ${JSON.stringify(product)})`, context);
+  assert.equal(result.probe_count, 1);
+  assert.equal(result.images[0].probe.status, 'loaded');
+  assert.equal(requested[0].referrerPolicy, 'no-referrer');
+  assert.doesNotMatch(JSON.stringify(result), /PRIVATE_TOKEN|evil\.test/);
+});
+
+test('MAIN preserves non-private asset queries and exposes unknown price field types without their values', () => {
+  const product = { offerId: '123456', imageList: ['//cbu01.alicdn.com/img/ibank/asset.jpg?quality=90&format=webp&token=PRIVATE_TOKEN'],
+    skuInfoMap: [{ skuId: '1111111', salePrice: { amount: 'PRIVATE_PRICE_CANARY' }, stock: 0, sessionToken: 'PRIVATE_TOKEN' }] };
+  const context = vm.createContext({ window: { __INIT_DATA: product }, location: new URL('https://detail.1688.com/offer/123456.html'), document: { readyState: 'complete' }, URL });
+  const result = vm.runInContext(`(${read1688PageState.toString()})('123456')`, context);
+  assert.equal(result.states[0].imageList[0], 'https://cbu01.alicdn.com/img/ibank/asset.jpg?quality=90&format=webp');
+  assert.deepEqual(JSON.parse(JSON.stringify(result.sku_schemas[0].entries[0].price_field_types.salePrice)), { type: 'object', field_names: ['amount'] });
+  assert.doesNotMatch(JSON.stringify(result), /PRIVATE_TOKEN|PRIVATE_PRICE_CANARY/);
+});
 
 test('new real exports show visible checks with absent content result, rather than proof of an old build', () => {
   const actual = JSON.parse(readFileSync(new URL('./fixtures/1688-chrome-build-failure-observations-20261203.json', import.meta.url), 'utf8'));

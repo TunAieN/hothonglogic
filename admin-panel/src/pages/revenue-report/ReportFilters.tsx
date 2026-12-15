@@ -15,7 +15,7 @@ export function ReportFilters({ draft, applied, options, onChange, onApply, onRe
   const dirty = filterKey(draft) !== filterKey(applied);
   const update = (key: keyof RevenueReportInput, value: string | boolean | undefined) => onChange({ ...draft, [key]: value });
   const optionList = (kind: string) => options.filter(o => o.kind === kind).map(o => ({ value: o.value, label: kind === 'paymentMethod' ? label(o.value) : o.label }));
-  const advancedCount = ['cnWarehouseId', 'routeId', 'partnerId', 'customerGroup', 'customerId', 'paymentMethod', 'paymentStatus', 'costStatus'].filter(k => !!draft[k as keyof RevenueReportInput]).length + (draft.includeDemo ? 1 : 0);
+  const advancedCount = ['cnWarehouseId', 'routeId', 'partnerId', 'customerGroup', 'customerId', 'paymentMethod', 'paymentStatus', 'costStatus', 'orderKind', 'vasServiceCode'].filter(k => !!draft[k as keyof RevenueReportInput]).length + (draft.includeDemo ? 1 : 0);
   const select = (key: keyof RevenueReportInput, kind: string, title: string) => <label className="bi-filter-field" key={key}><span>{title}</span><Select aria-label={title} allowClear showSearch optionFilterProp="label" value={draft[key] as string | undefined} placeholder="Tất cả" options={optionList(kind)} onChange={v => update(key, v)} /></label>;
   const today = dayjs();
   const presets = [
@@ -37,6 +37,8 @@ export function ReportFilters({ draft, applied, options, onChange, onApply, onRe
     </div>
     {advanced && <div className="bi-filter-advanced" aria-label="Bộ lọc nâng cao">
       <div className="bi-filter-grid">
+        <label className="bi-filter-field"><span>Loại đơn</span><Select aria-label="Loại đơn" allowClear placeholder="Tất cả" value={draft.orderKind} options={[{ value: 'purchase', label: 'Mua hộ' }, { value: 'consignment', label: 'Ký gửi' }]} onChange={v => update('orderKind', v)} /></label>
+        <label className="bi-filter-field"><span>Dịch vụ gia tăng</span><Select aria-label="Dịch vụ gia tăng" allowClear placeholder="Tất cả" value={draft.vasServiceCode} options={[{ value: 'INSPECTION', label: 'Kiểm đếm (lịch sử)' }, { value: 'WOOD_PACKING', label: 'Đóng gỗ' }, { value: 'SHOCK_PROTECTION', label: 'Chống sốc' }]} onChange={v => update('vasServiceCode', v)} /></label>
         {select('cnWarehouseId', 'cnWarehouse', 'Kho Trung Quốc')}{select('routeId', 'route', 'Tuyến vận chuyển')}{select('partnerId', 'partner', 'Đối tác logistics')}
         {select('customerGroup', 'customerGroup', 'Nhóm khách hàng')}{select('customerId', 'customer', 'Khách hàng')}{select('paymentMethod', 'paymentMethod', 'Phương thức thanh toán')}
         <label className="bi-filter-field"><span>Trạng thái thanh toán</span><Select aria-label="Trạng thái thanh toán" allowClear placeholder="Tất cả" value={draft.paymentStatus} options={['waiting_payment', 'partial_paid', 'paid'].map(v => ({ value: v, label: label(v) }))} onChange={v => update('paymentStatus', v)} /></label>

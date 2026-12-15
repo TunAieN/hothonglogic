@@ -7,6 +7,7 @@ use App\Models\AuditLog;
 use App\Models\CnBatch;
 use App\Models\CnPackage;
 use App\Models\CnWarehouse;
+use App\Models\Order;
 use App\Models\VnWarehouse;
 use App\Services\Auth\PermissionService;
 use App\Services\Orders\CrossBorderShipping;
@@ -138,6 +139,7 @@ class CnBatchResolver
             }
             app(CrossBorderBatch::class)->assertNoManualFreight($batch, $input['fields']);
             $fields = DispatchProgress::normalize($input['fields']);
+            DispatchProgress::checkPacking($fields, $this->calculateTotalWeight($packages), false, $packages);
             // Carry historical draft values without accepting new manual costs.
             if ($batch->cross_border_service_id) {
                 $fields['freight_cost'] = $saved['fields']['freight_cost'] ?? null;
@@ -178,7 +180,7 @@ class CnBatchResolver
                     throw new CnPackageInputException('Cần rà soát đủ kiện, xác nhận danh sách và chọn kho nhận.');
                 }
                 if ($step >= 2) {
-                    DispatchProgress::checkPacking($fields, $this->calculateTotalWeight($packages));
+                    DispatchProgress::checkPacking($fields, $this->calculateTotalWeight($packages), true, $packages);
                 }
                 if ($step >= 3) {
                     DispatchProgress::checkTransport($fields);
@@ -511,6 +513,59 @@ class CnBatchResolver
         });
     }
 
+    public function moveConsignmentGroup($_, array $args): CnBatch
+    {
+        BusinessWriteGuard::assertEnabled(__METHOD__);
+        $permissions = app(PermissionService::class);
+        $permissions->authorize(Auth::user(), 'cn_batches.read');
+        $permissions->authorize(Auth::user(), 'cn_batches.update');
+        $input = validator($args, ['from_batch_id' => 'required|integer|min:1',
+            'destination_code' => 'required|string|max:100', 'order_code' => 'required|string|max:100',
+            'reason' => 'required|string|min:10|max:500'])->validate();
+        $warehouses = $this->allowedWarehouses();
+        $targetId = CnBatch::where('batch_code', trim($input['destination_code']))
+            ->when($warehouses !== null, fn ($query) => $query->whereIn('warehouse_id', $warehouses))->value('id');
+        abort_unless($targetId && (int) $targetId !== (int) $input['from_batch_id'], 422, 'Chọn một lô đích khác lô nguồn.');
+
+        return DB::transaction(function () use ($input, $targetId) {
+            $sourceId = (int) $input['from_batch_id'];
+            $batches = CnBatch::whereIn('id', [$sourceId, $targetId])->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+            abort_unless($batches->count() === 2, 409, 'Lô đã thay đổi. Tải lại trước khi chuyển.');
+            $source = $batches[$sourceId];
+            $target = $batches[$targetId];
+            foreach ($batches as $batch) {
+                $this->assertSourceAccess($batch->warehouse_id);
+                abort_unless($batch->status === CnBatch::STATUS_PENDING && $batch->cross_border_service_id, 409,
+                    'Chỉ chuyển giữa hai lô theo dịch vụ đang chờ xuất kho.');
+            }
+            abort_unless(strcasecmp($target->batch_code, trim($input['destination_code'])) === 0, 409, 'Mã lô đích đã thay đổi.');
+            abort_unless((int) $source->warehouse_id === (int) $target->warehouse_id, 422, 'Hai lô phải thuộc cùng kho Trung Quốc.');
+            $sourcePackages = $source->packages()->orderBy('cn_packages.id')->lockForUpdate()->get();
+            $targetPackages = $target->packages()->orderBy('cn_packages.id')->lockForUpdate()->get();
+            $order = Order::whereIn('id', $sourcePackages->pluck('order_id')->filter()->unique())
+                ->where('order_code', trim($input['order_code']))->where('service_order_kind', 'consignment')->lockForUpdate()->first();
+            abort_unless($order, 409, 'Đơn ký gửi không còn trong lô nguồn. Tải lại để kiểm tra.');
+            $group = $sourcePackages->where('order_id', $order->id)->values();
+            abort_if($group->isEmpty(), 409, 'Nhóm kiện không còn trong lô nguồn. Tải lại để kiểm tra.');
+            abort_if($group->contains(fn (CnPackage $package) => $package->vnPackages()->exists()), 409, 'Có kiện đã nhập kho Việt Nam.');
+
+            $rules = app(CrossBorderBatch::class);
+            $rules->assertPackages($source, $group);
+            $source->packages()->detach($group->modelKeys());
+            $rules->assertPackages($target, $targetPackages->concat($group));
+            $target->packages()->attach($group->modelKeys());
+            foreach ($batches as $batch) {
+                $packages = $batch->packages()->get();
+                $batch->update(['total_packages' => $packages->count(), 'total_weight' => $this->calculateTotalWeight($packages)]);
+            }
+
+            $this->audit($source, 'cn_batch_consignment_group_moved', ['cn_batch_id' => $sourceId], [
+                'cn_batch_id' => $target->id, 'order_id' => $order->id, 'package_ids' => $group->modelKeys(), 'reason' => $input['reason'],
+            ]);
+            return $target->fresh($this->relations());
+        }, 3);
+    }
+
     public function dispatch($_, array $args, mixed $context = null, mixed $info = null, bool $partner = false): CnBatch
     {
         BusinessWriteGuard::assertEnabled(__METHOD__);
@@ -568,7 +623,7 @@ class CnBatchResolver
                 throw new CnPackageInputException('Kho nhận Việt Nam không còn hoạt động. Hãy chọn lại kho nhận.');
             }
             $packageWeight = $this->calculateTotalWeight($packages);
-            DispatchProgress::checkPacking($input, $packageWeight);
+            DispatchProgress::checkPacking($input, $packageWeight, true, $packages);
             DispatchProgress::checkTransport($input);
             $packingConfirmation = $progress['packing_confirmation'] ?? null;
             $internalConfirmation = ($packingConfirmation['actor_type'] ?? null) === 'internal'
@@ -652,6 +707,7 @@ class CnBatchResolver
                 'dispatch_note' => $this->normalizeOptionalString($input['dispatch_note'] ?? null),
                 'status' => CnBatch::STATUS_EXPORTING,
             ]);
+            app(\App\Services\Warehouses\China\ConsignmentDispatch::class)->recordDeparture($batch, $packages);
             $this->audit($batch, 'cn_batch_dispatched', ['status' => CnBatch::STATUS_PENDING], [
                 'status' => $batch->status, 'destination_warehouse_id' => $destination->id,
                 'reviewed_package_ids' => $reviewedPackageIds->all(), 'departed_at' => $departedAt->toDateTimeString(),

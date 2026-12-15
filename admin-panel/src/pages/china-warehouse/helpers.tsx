@@ -102,6 +102,7 @@ export const mapApiRecordToPackage = (record: ChinaWarehouseApiRecord): ChinaWar
   warehouseCode: record.warehouse?.code,
   warehouseName: record.warehouse?.name?.trim() || "Kho không xác định",
   orderId: record.order_id ?? undefined,
+  orderKind: record.order?.service_order_kind,
   orderTrackingId: record.order_tracking_id ?? undefined,
   receiverName: record.receiver_name?.trim() || record.order?.customer?.name || "Chưa có người nhận",
   receiverUserId: record.receiver_user_id ?? record.receiver?.id ?? undefined,

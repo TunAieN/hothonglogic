@@ -1,0 +1,70 @@
+{
+  "example_only_not_authorization": true,
+  "owner_authorized_cutover": false,
+  "allow_operational_restart": true,
+  "profile_sha256": null,
+  "window_start_epoch": 0,
+  "window_end_epoch": 0,
+  "gates": {
+    "security": {
+      "status": "PENDING",
+      "evidence": null,
+      "sha256": null
+    },
+    "redis_license": {
+      "status": "PENDING",
+      "evidence": null,
+      "sha256": null
+    },
+    "redis_capacity": {
+      "status": "PENDING",
+      "evidence": null,
+      "sha256": null
+    },
+    "quota_policy": {
+      "status": "PENDING",
+      "evidence": null,
+      "sha256": null
+    },
+    "schema": {
+      "status": "PENDING",
+      "evidence": null,
+      "sha256": null
+    },
+    "callbacks": {
+      "status": "PENDING",
+      "evidence": null,
+      "sha256": null
+    },
+    "backup_restore": {
+      "status": "PENDING",
+      "evidence": null,
+      "sha256": null
+    },
+    "single_writer_inventory": {
+      "status": "PENDING",
+      "evidence": null,
+      "sha256": null
+    },
+    "session_transition": {
+      "status": "PENDING",
+      "evidence": null,
+      "sha256": null
+    },
+    "business_uat_scope": {
+      "status": "PENDING",
+      "evidence": null,
+      "sha256": null
+    },
+    "storage_preservation": {
+      "status": "PENDING",
+      "evidence": null,
+      "sha256": null
+    },
+    "candidate_manifest": {
+      "status": "PENDING",
+      "evidence": null,
+      "sha256": null
+    }
+  }
+}

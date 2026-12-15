@@ -1,0 +1,31 @@
+{
+  "provenance": "Chrome view-source of item.taobao.com/item.htm?id=1097328143858&skuId=6321264759720, 2026-12-12. Only public SKU fields retained; no buyer, seller, tracking or session fields.",
+  "skuCore": {
+    "skuItem": { "renderSku": "true", "hideOtherPrice": "true" },
+    "sku2info": {
+      "0": { "quantity": 200 },
+      "6321264759718": { "quantity": 200 },
+      "6321264759719": { "quantity": 200 },
+      "6321264759720": {
+        "quantity": 200,
+        "price": { "priceTitle": "优惠前", "priceText": "7.6", "priceMoney": "760" },
+        "subPrice": { "priceTitle": "秒杀价", "priceText": "1.71", "priceMoney": "171" }
+      }
+    }
+  },
+  "skuBase": {
+    "skus": [
+      { "skuId": "6321264759718", "propPath": "1626520:44871709557;147956252:7276002" },
+      { "skuId": "6321264759719", "propPath": "1626520:44749820423;147956252:7276002" },
+      { "skuId": "6321264759720", "propPath": "1626520:44871709558;147956252:7276002" }
+    ],
+    "props": [
+      { "pid": "1626520", "name": "香味", "values": [
+        { "vid": "44871709557", "name": "2块装促销价" },
+        { "vid": "44749820423", "name": "2块装升级装" },
+        { "vid": "44871709558", "name": "2块装商家推荐" }
+      ] },
+      { "pid": "147956252", "name": "净含量", "values": [{ "vid": "7276002", "name": "2颗" }] }
+    ]
+  }
+}

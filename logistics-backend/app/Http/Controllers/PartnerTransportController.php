@@ -73,9 +73,9 @@ class PartnerTransportController extends Controller
 
         return response()->json([
             'batch' => $this->summary($record),
-            'packages' => $record->packages()->select(['cn_packages.id', 'tracking_number', 'weight', 'cn_packages.status', 'package_condition'])
+            'packages' => $record->packages()->select(['cn_packages.id', 'tracking_number', 'weight', 'actual_length', 'actual_width', 'actual_height', 'cn_packages.status', 'package_condition'])
                 ->withCount(['packageItems' => fn ($items) => $items->where('quantity', '>', 0)])->get()
-                ->map(fn ($package) => $package->only(['id', 'tracking_number', 'weight', 'status', 'package_condition', 'package_items_count'])),
+                ->map(fn ($package) => $package->only(['id', 'tracking_number', 'weight', 'actual_length', 'actual_width', 'actual_height', 'status', 'package_condition', 'package_items_count'])),
             'review' => $review,
             'can_prepare' => $this->permissions->allows($request->user(), 'cn_batches.update') || $this->permissions->allows($request->user(), 'cn_batches.dispatch'),
             'can_dispatch' => $this->permissions->allows($request->user(), 'cn_batches.dispatch'),

@@ -6,6 +6,28 @@ use Illuminate\Database\Eloquent\Model;
 
 class OrderItem extends Model
 {
+    protected static function booted(): void
+    {
+        $guard = function (OrderItem $item) {
+            $order = $item->order;
+            if ($order?->purchase_fee_eligible && OrderServiceCharge::where('order_id', $order->id)->exists()) {
+                abort(409, 'Sản phẩm đã khóa phí mua hộ; cần chứng từ điều chỉnh được phê duyệt, không sửa giá trị gốc.');
+            }
+        };
+        static::saving(function (OrderItem $item) use ($guard) {
+            if ($item->order?->service_order_kind === 'consignment') {
+                if ($item->exists && $item->isDirty('order_id')) \App\Services\Orders\ConsignmentScope::assertUnfunded((int) $item->getOriginal('order_id'));
+                \App\Services\Orders\ConsignmentScope::assertUnfunded((int) $item->order_id);
+                abort_if((float) $item->price_cny !== 0.0 || (int) $item->unit_price_vnd !== 0 || (int) $item->subtotal_vnd !== 0 || (float) $item->subtotal_cny !== 0.0, 422, 'Giá trị khai báo ký gửi không phải tiền hàng.');
+            }
+            if ($item->isDirty(['price_cny','quantity','order_id','subtotal_vnd','subtotal_cny','unit_price_vnd','exchange_rate'])) $guard($item);
+        });
+        static::deleting(function (OrderItem $item) use ($guard) {
+            abort_if($item->order?->service_order_kind === 'consignment', 409, 'Giữ lịch sử khai báo ký gửi; xử lý thay đổi phạm vi qua hỗ trợ.');
+            $guard($item);
+        });
+    }
+
     protected $fillable = [
         'order_id',
         'product_name',
@@ -42,7 +64,11 @@ class OrderItem extends Model
     public function setNoteAttribute($value): void
     {
         $url=$this->attributes['product_link'] ?? null;
-        if (\App\Services\Orders\ShopSourceSnapshot::read($value,$url)) { $this->attributes['note']=$value; return; }
+        $incoming=\App\Services\Orders\ShopSourceSnapshot::authenticated($value);
+        if (\App\Services\Orders\ShopSourceSnapshot::read($value,$url)
+            || ($incoming && isset($incoming['order_edit']) && ($incoming['product_url'] ?? '') === ($url ?? ''))) {
+            $this->attributes['note']=$value; return;
+        }
         $profile=\App\Services\Orders\ShopSourceSnapshot::authenticated($this->attributes['note'] ?? null);
         $this->attributes['note']=$profile ? \App\Services\Orders\ShopSourceSnapshot::append($value,$profile) : $value;
     }

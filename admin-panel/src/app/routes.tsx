@@ -2,7 +2,8 @@ import { lazy, Suspense } from "react";
 import type { ReactNode } from "react";
 import { useGetIdentity } from "@refinedev/core";
 import { ErrorComponent } from "@refinedev/antd";
-import { Navigate, Outlet, Route, Routes } from "react-router";
+import { Navigate, Outlet, Route, Routes, useSearchParams } from "react-router";
+import { consignmentOrdersPath } from "../pages/orders/orderPaths";
 
 import { CustomLayout } from "../layouts/admin";
 import { RouteLoadingFallback } from "../shared/components/admin-loading";
@@ -86,6 +87,13 @@ const SepayReconciliationPage = lazy(() =>
 const ShippingRatesPage = lazy(() =>
   import("../pages/shipping-rates").then((module) => ({ default: module.ShippingRatesPage })),
 );
+const ValueAddedServicesPage = lazy(() => import('../pages/value-added-services').then(module => ({ default: module.ValueAddedServicesPage })));
+function LegacyConsignmentsRedirect() {
+  const [params] = useSearchParams();
+  const id = params.get("order");
+  const target = id && /^[1-9]\d*$/.test(id) ? `/orders/show/${id}` : consignmentOrdersPath;
+  return <Navigate to={target} replace />;
+}
 const SupportCenterPage = lazy(() => import('../pages/support-center/LegacySupportRedirect').then(module => ({ default: module.LegacySupportRedirect })));
 const CustomerSupportPage = lazy(() => import('../pages/support-center').then(module => ({ default: module.CustomerSupportPage })));
 const IncidentManagementPage = lazy(() => import('../pages/support-center').then(module => ({ default: module.IncidentManagementPage })));
@@ -128,6 +136,9 @@ const ExportSlipDetailPage = lazy(() =>
 const ProductLookupRequestsPage = lazy(() =>
   import("../pages/product-lookups").then((module) => ({ default: module.ProductLookupRequestsPage })),
 );
+const LookupsPage = lazy(() => import('../pages/lookups').then(module => ({default:module.LookupsPage})));
+const CustomerNotificationsPage = lazy(() => import('../pages/customer-notifications').then(module => ({ default: module.CustomerNotificationsPage })));
+const TrackingNumbersPage = lazy(() => import('../pages/tracking-numbers').then(module => ({default:module.TrackingNumbersPage})));
 const VipPoliciesPage = lazy(() =>
   import("../pages/vip-policies").then((module) => ({ default: module.VipPoliciesPage })),
 );
@@ -171,10 +182,13 @@ export const AppRoutes = () => (
           <Route path="edit/:id" element={allow("orders.update", <OrderEdit />)} />
         </Route>
         <Route path="/product-lookups" element={allow("orders.read", <ProductLookupRequestsPage />)} />
+        <Route path="/lookups" element={<LookupsPage />} />
+        <Route path="/customer-notifications" element={allow('customer_notifications.read', <CustomerNotificationsPage />)} />
+        <Route path="/tracking-numbers" element={<TrackingNumbersPage />} />
         <Route path="/vip-policies" element={allow("vip_policies.manage", <VipPoliciesPage />)} />
 
         <Route path="/cn-batches" element={<CnBatchesEntry />} />
-        <Route path="/china-warehouse" element={allow("cn_packages.read", <ChinaWarehousePage />)} />
+        <Route path="/china-warehouse" element={<ChinaWarehousePage />} />
         <Route path="/vietnam-warehouse" element={allow("vn_warehouse.read", <VietnamWarehousePage />)} />
         <Route path="/payment-vouchers" element={allow("payment_vouchers.read", <PaymentVouchersPage />)} />
         <Route path="/payment-vouchers/:id" element={allow("payment_vouchers.read", <PaymentVoucherShow />)} />
@@ -184,6 +198,8 @@ export const AppRoutes = () => (
         <Route path="/invoices/:id" element={allow("invoices.read", <InvoiceDetailPage />)} />
         <Route path="/revenue-report" element={allow("revenue_report.read", <RevenueReportPage />)} />
         <Route path="/shipping-rates" element={allow("shipping_rates.read", <ShippingRatesPage />)} />
+        <Route path="/value-added-services" element={allow("purchase_fees.read", <ValueAddedServicesPage />)} />
+        <Route path="/consignments" element={allow("orders.read", <LegacyConsignmentsRedirect />)} />
         <Route path="/support-center" element={allow("support_cases.read", <SupportCenterPage />)} />
         <Route path="/assigned-work" element={allow("support_cases.read", <AssignedWorkPage />)} />
         <Route path="/customer-support" element={allow("support_cases.read", <CustomerSupportPage />)} />

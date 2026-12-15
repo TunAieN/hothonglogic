@@ -38,7 +38,7 @@ export const servicePricing = [
   {
     id: "additional",
     title: "Dịch vụ gia tăng",
-    description: "Kiểm đếm, đóng gói và các yêu cầu khác được báo giá riêng.",
+    description: "Đóng gỗ và bọc chống sốc được báo giá theo từng yêu cầu.",
     value: null,
     icon: Boxes,
   },

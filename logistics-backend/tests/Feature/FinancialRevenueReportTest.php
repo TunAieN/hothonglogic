@@ -72,6 +72,26 @@ class FinancialRevenueReportTest extends TestCase
             'amount' => $amount, 'status' => 'confirmed', 'payment_method' => 'bank_transfer', 'received_at' => '2026-11-20 06:00:00', 'created_at' => '2026-11-20 06:00:00'], $extra));
     }
 
+    public function test_shipping_deposit_is_cash_advance_and_vas_is_service_revenue(): void
+    {
+        $advance = $this->voucher(['voucher_type' => 'shipping_deposit', 'total_amount' => 700]);
+        $this->item($advance, 'shipping_deposit', 700);
+        $this->payment($advance, 700);
+        $final = $this->voucher(['total_amount' => 300]);
+        $this->item($final, 'vas_fee', 300);
+        $scope = $this->scope();
+        $sales = app(SalesReporting::class)->totals($scope);
+        $this->assertSame(300, $sales['sales']);
+        $this->assertSame(300, $sales['services']);
+        $cash = app(CashCollectionReporting::class)->totals($scope);
+        $this->assertSame(700, $cash['deposit_received']);
+        $this->assertSame(0, $cash['voucher_payment']);
+        $vas = app(\App\Services\Reports\ValueAddedReporting::class)->totals($scope);
+        $this->assertSame(300, $vas['vasRevenue']);
+        $this->assertNull($vas['vasConfirmedCost']);
+        $this->assertNull($vas['vasContribution']);
+    }
+
     private function package(int $voucher, ?int $order = null, ?CnBatch $batch = null, ?string $service = null): array
     {
         $this->sequence++;

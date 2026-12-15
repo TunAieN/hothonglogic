@@ -18,7 +18,7 @@ final class CashCollectionReporting
         $t->selectRaw("CONCAT('transaction:',t.id) id, t.transaction_code code, t.payment_voucher_id voucherId, v.voucher_code voucherCode, v.name customer,
             t.received_at date, t.amount amount, t.payment_method method, t.provider provider,
             CASE WHEN ".FinancialReportScope::qaSql('t')." THEN 'qa_cod' WHEN t.payment_method='customer_balance' THEN 'wallet_used'
-            WHEN v.voucher_type='deposit' THEN 'deposit_received' ELSE 'voucher_payment' END category");
+            WHEN v.voucher_type IN ('deposit','shipping_deposit') THEN 'deposit_received' ELSE 'voucher_payment' END category");
         // Wallet topups have no payment_transaction. Use the single processed webhook linked to its ledger+intent.
         $topup = DB::table('customer_payment_intents as i')->join('customer_balance_ledgers as l', 'l.id', '=', 'i.ledger_id')
             ->join('customers as c', 'c.id', '=', 'i.customer_id')->where('i.type', 'wallet_topup')->where('i.status', 'completed')
@@ -32,7 +32,7 @@ final class CashCollectionReporting
             }
         }
         // A topup cannot be assigned to a warehouse, route, freight service or voucher status.
-        foreach (['warehouseId', 'routeId', 'cnWarehouseId', 'serviceCode', 'partnerId', 'costStatus', 'paymentStatus'] as $key) {
+        foreach (['warehouseId', 'routeId', 'cnWarehouseId', 'serviceCode', 'partnerId', 'costStatus', 'paymentStatus', 'orderKind', 'vasServiceCode'] as $key) {
             if (isset($s->input[$key]) && $s->input[$key] !== '') {
                 $topup->whereRaw('1=0');
             }

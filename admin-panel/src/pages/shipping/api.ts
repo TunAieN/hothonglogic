@@ -30,7 +30,7 @@ const TASK_FIELDS = `
 `;
 const TASK_DETAIL_FIELDS = `
   ${TASK_FIELDS}
-  financials { product_total weight_shipping_total domestic_shipping_total surcharge_total settled_total cod_amount remaining_amount status }
+  financials { product_total purchase_fee_total weight_shipping_total domestic_shipping_total surcharge_total settled_total cod_amount remaining_amount status }
   delivery_address { receiver_name receiver_phone province_code province_name district_code district_name ward_code ward_name address_line full_address }
   ghn { mode service_name collected_fee current_fee fee_difference fee_status }
   shipment { exists carrier_order_id tracking_number status }
@@ -227,7 +227,7 @@ export const fetchExportSlip = async (id: string) => {
       packages { id tracking_number order_id order_code customer_name customer_phone length width height weight value }
       service_type delivery_method transport_note
       payment { status paid_package_count total_package_count paid_at payment_method transaction_code bank_name confirmed_by paid_amount voucher_codes settled_total remaining_amount }
-      financials { product_total weight_shipping_total domestic_shipping_total surcharge_total settled_total deposit_applied customer_credit_applied payment_after_deposit paid_amount cod_amount remaining_amount status }
+      financials { product_total purchase_fee_total weight_shipping_total domestic_shipping_total surcharge_total settled_total deposit_applied customer_credit_applied payment_after_deposit paid_amount cod_amount remaining_amount status }
       delivery_address { receiver_name receiver_phone province_code province_name district_code district_name ward_code ward_name address_line full_address }
       ghn { mode service_id service_name package_count total_weight length width height collected_fee current_fee fee_difference fee_status }
       shipment { exists carrier_order_id tracking_number status }

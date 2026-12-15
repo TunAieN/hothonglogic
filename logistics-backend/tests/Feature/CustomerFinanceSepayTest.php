@@ -67,6 +67,42 @@ class CustomerFinanceSepayTest extends TestCase
         $this->assertSame(0, CustomerBalanceLedger::query()->where('customer_id', $this->account->customer_id)->count());
     }
 
+    public function test_late_delivery_preserves_vietnam_bank_time_before_expiry_for_reconciliation(): void
+    {
+        Config::set('app.timezone', 'UTC');
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-11T10:00:00Z'));
+        $this->authenticate();
+        $reference = $this->postJson('/customer-portal/finance/top-up-intents', [
+            'amount_vnd' => 1325, 'idempotency_key' => 'qa-vietnam-late-time',
+        ])->assertCreated()->json('intent.reference');
+        CustomerPaymentIntent::where('reference', $reference)->update(['expires_at' => now()->addMinutes(4)]);
+        $this->travelTo(now()->addMinutes(5));
+        $payload = $this->payload('qa-vietnam-late-time', $reference, 1325);
+        $payload['transactionDate'] = '2026-12-11 17:03:00'; // SePay's documented Vietnam local time.
+        $this->signedWebhook($payload)->assertOk()->assertJsonPath('event_status', 'reconciliation_needed');
+        $event = SepayWebhookEvent::where('provider_transaction_id', 'qa-vietnam-late-time')->firstOrFail();
+        $this->assertSame('2026-12-11 10:03:00', $event->getRawOriginal('occurred_at'));
+        $this->assertSame('expired_intent_payment_before_expiry', $event->reconciliation_reason);
+        $this->assertSame(0, CustomerBalanceLedger::where('customer_id', $this->account->customer_id)->count());
+    }
+
+    public function test_explicit_bank_time_offset_is_normalized_before_database_storage(): void
+    {
+        Config::set('app.timezone', 'UTC');
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-11T10:00:00Z'));
+        $this->authenticate();
+        $reference = $this->postJson('/customer-portal/finance/top-up-intents', [
+            'amount_vnd' => 1325, 'idempotency_key' => 'qa-vietnam-offset-time',
+        ])->assertCreated()->json('intent.reference');
+        $payload = $this->payload('qa-vietnam-offset-time', $reference, 1325);
+        $payload['transactionDate'] = '2026-12-11T17:00:00+07:00';
+        $this->signedWebhook($payload)->assertOk()->assertJsonPath('event_status', 'processed');
+        $event = SepayWebhookEvent::where('provider_transaction_id', 'qa-vietnam-offset-time')->firstOrFail();
+        $this->assertSame('2026-12-11 10:00:00', $event->getRawOriginal('occurred_at'));
+        $this->signedWebhook($payload)->assertOk();
+        $this->assertSame(1, CustomerBalanceLedger::where('customer_id', $this->account->customer_id)->count());
+    }
+
     public function test_changing_topup_amount_uses_a_distinct_intent_without_touching_ledger(): void
     {
         $this->authenticate();
@@ -373,6 +409,33 @@ class CustomerFinanceSepayTest extends TestCase
         $this->assertSame(518539, (int) $voucher->fresh()->paid_amount);
     }
 
+    public function test_voucher_deep_link_reads_owned_history_outside_first_page_and_hides_foreign_vouchers(): void
+    {
+        $owned = $this->shippingVoucher();
+        for ($i = 0; $i < 100; $i++) $this->shippingVoucher(1000);
+        $foreign = $this->shippingVoucher();
+        $other = Customer::create(['code' => 'QA-LINK-'.bin2hex(random_bytes(3)), 'name' => 'Other QA', 'phone' => '0900000001', 'status' => 'active']);
+        $foreign->update(['customer_id' => $other->id]);
+        $this->authenticate();
+        $first = $this->getJson('/customer-portal/finance/payment-vouchers?per_page=100')->assertOk()->json('data');
+        $this->assertCount(100, $first);
+        $this->assertNotContains($owned->id, array_column($first, 'id'));
+        $this->getJson('/customer-portal/finance/payment-vouchers/'.$owned->id)->assertOk()
+            ->assertJsonPath('voucher.id', $owned->id)->assertJsonPath('voucher.remaining_vnd', 518539);
+        $this->getJson('/customer-portal/finance/payment-vouchers/'.$foreign->id)->assertNotFound()
+            ->assertJsonPath('message', 'Không tìm thấy phiếu thanh toán thuộc tài khoản của bạn.');
+        $this->getJson('/customer-portal/finance/payment-vouchers/0')->assertNotFound()
+            ->assertJsonPath('message', 'Không tìm thấy phiếu thanh toán thuộc tài khoản của bạn.');
+        $this->assertSame(0, $owned->transactions()->count());
+        $this->assertSame(0, $owned->paymentIntents()->count());
+        $this->assertSame(0, (int) $owned->fresh()->paid_amount);
+    }
+
+    public function test_voucher_deep_link_requires_customer_authentication(): void
+    {
+        $this->getJson('/customer-portal/finance/payment-vouchers/'.$this->shippingVoucher()->id)->assertUnauthorized();
+    }
+
     public function test_customer_cannot_create_intent_for_another_customers_voucher(): void
     {
         $voucher = $this->shippingVoucher();
@@ -426,14 +489,14 @@ class CustomerFinanceSepayTest extends TestCase
         $voucher = $this->shippingVoucher();
         $service = app(\App\Services\Payments\PaymentVoucherService::class);
         try {
-            $service->confirmTransaction($voucher->id, ['amount' => 518539, 'payment_method' => 'cash']);
+            $service->confirmTransaction($voucher->id, ['idempotency_key' => (string) \Illuminate\Support\Str::uuid(), 'amount' => 518539, 'payment_method' => 'cash']);
             $this->fail('Unauthenticated staff must be rejected');
         } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
             $this->assertSame(403, $e->getStatusCode());
         }
         $this->staff();
         try {
-            $service->confirmTransaction($voucher->id, ['amount' => 518539, 'payment_method' => 'bank_transfer', 'bank_name' => 'QA']);
+            $service->confirmTransaction($voucher->id, ['idempotency_key' => (string) \Illuminate\Support\Str::uuid(), 'amount' => 518539, 'payment_method' => 'bank_transfer', 'bank_name' => 'QA']);
             $this->fail('Missing proof must be rejected');
         } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
             $this->assertSame(422, $e->getStatusCode());
@@ -445,7 +508,7 @@ class CustomerFinanceSepayTest extends TestCase
     {
         $voucher = $this->shippingVoucher();
         $this->staff();
-        app(\App\Services\Payments\PaymentVoucherService::class)->confirmTransaction($voucher->id, [
+        app(\App\Services\Payments\PaymentVoucherService::class)->confirmTransaction($voucher->id, ['idempotency_key' => (string) \Illuminate\Support\Str::uuid(),
             'amount' => 100000, 'payment_method' => 'cash',
         ]);
         $reference = $this->voucherIntent($voucher->fresh());
@@ -487,13 +550,13 @@ class CustomerFinanceSepayTest extends TestCase
         $this->staff();
         $service = app(\App\Services\Payments\PaymentVoucherService::class);
         try {
-            $service->confirmTransaction($voucher->id, ['amount' => 518539, 'payment_method' => 'bank_transfer',
+            $service->confirmTransaction($voucher->id, ['idempotency_key' => (string) \Illuminate\Support\Str::uuid(), 'amount' => 518539, 'payment_method' => 'bank_transfer',
                 'bank_name' => 'QA', 'bank_transaction_code' => 'QA-manual', 'proof_image_path' => 'qa/proof.png', 'note' => 'Đã kiểm tra chứng từ QA']);
             $this->fail('Pending SePay must block bank confirmation');
         } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
             $this->assertSame(409, $e->getStatusCode());
         }
-        $service->confirmTransaction($voucher->id, ['amount' => 518539, 'payment_method' => 'cash']);
+        $service->confirmTransaction($voucher->id, ['idempotency_key' => (string) \Illuminate\Support\Str::uuid(), 'amount' => 518539, 'payment_method' => 'cash']);
         $this->signedWebhook($this->payload('shipping-after-cash', $reference, 518539))
             ->assertOk()->assertJsonPath('event_status', 'reconciliation_needed');
         $this->assertSame(1, $voucher->transactions()->count());

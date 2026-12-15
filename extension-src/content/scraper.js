@@ -161,10 +161,12 @@ function waitForStableProduct(timeoutMs = 16000, options = {}) {
                 const data = extractProductInfo({ ...options, lightweight: true });
                 const signature = JSON.stringify([data.title, data.main_image, data.images, data.price_cny, data.skus, data.attribute_groups, data.quantity_price_tiers, data.sku_extraction_complete, ...(data.platform === '1688' ? [data.detail_images] : [])]);
                 if (signature !== last) { last = signature; stableSince = Date.now(); changes++; }
-                const stable = data.extraction_status === 'success' && Date.now() - stableSince >= 1500;
+                const domReady = Boolean(data.platform === '1688' && data.title && (data.images?.length || data.diagnostics?.price_region_count) && document.readyState !== 'loading');
+                const stable = (data.extraction_status === 'success' || domReady) && Date.now() - stableSince >= 1500;
                 if (stable || Date.now() - started >= timeoutMs) {
                     clearInterval(timer); resolve({ elapsed_ms: Date.now() - started, limit_ms: timeoutMs, settled: stable,
-                        reason: stable ? 'product_data_stable' : 'data_wait_timeout_not_proof_of_absence', fingerprint_changes: changes, visibility_samples: [...visibilitySamples] });
+                        reason: stable ? (domReady ? 'dom_observation_stable_not_data_completeness' : 'product_data_stable') : 'data_wait_timeout_not_proof_of_absence',
+                        scope: data.platform === '1688' ? 'dom_observation' : 'product', normalized_complete: data.extraction_status === 'success', fingerprint_changes: changes, visibility_samples: [...visibilitySamples] });
                 }
             } catch (error) { clearInterval(timer); reject(error); }
         }, 500);
@@ -414,6 +416,18 @@ function extractProductInfo(options = {}) {
             productData.has_variants = true;
             productData.sku_extraction_complete = false;
         }
+    }
+
+    // The page can update its displayed selected-SKU price after the embedded
+    // JSON was rendered. Bind that price only when every selected option agrees
+    // with the verified combination, never from the product-wide fallback.
+    const selectedSku = productData.skus.find((sku) => sku.sku_id === productData.selected_sku_id);
+    const optionRoots = [...document.querySelectorAll('#skuOptionsArea > div')];
+    const selectedOptionsMatch = selectedSku?.attributes?.length > 0 && selectedSku.attributes.every((attribute) =>
+        optionRoots.some((root) => normalizeText(root.querySelector('[class*="ItemLabel"]')?.textContent) === attribute.name
+            && [...root.querySelectorAll('[class*="isSelected"]')].some((node) => normalizeText(node.querySelector('[class*="valueItemText"]')?.textContent || node.textContent) === attribute.value)));
+    if (selectedOptionsMatch && /^\d+(?:\.\d+)?$/.test(String(productData.price || ''))) {
+        selectedSku.price_cny = Number(productData.price);
     }
 
     // Extract shipping fee if available

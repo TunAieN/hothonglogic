@@ -14,9 +14,9 @@ const labels: Record<string, string> = {
   prepayment: 'Chờ thanh toán trước', pickup: 'Nhận tại kho', wallet_used: 'Thanh toán nội bộ từ ví', qa_cod: 'Thu hộ thử nghiệm',
   deposit_received: 'Tiền đặt cọc', voucher_payment: 'Thanh toán phiếu', wallet_topup: 'Tiền nạp ví',
   invoice_mismatch: 'Hóa đơn lệch chi tiết', voucher_reconciliation: 'Phiếu cần đối chiếu', missing_invoice: 'Phiếu đã trả, chưa có hóa đơn', missing_received_at: 'Chưa xác định ngày nhận tiền',
-  order_amount: 'Giá trị hàng hóa', weight_fee: 'Cước Trung–Việt', shipping_fee: 'Cước Trung–Việt',
+  purchase_fee: 'Phí mua hộ', order_amount: 'Giá trị hàng hóa', weight_fee: 'Cước Trung–Việt', shipping_fee: 'Cước Trung–Việt',
   china_domestic_shipping: 'Phí giao nội địa Trung Quốc', domestic_shipping: 'Phí giao nội địa Việt Nam', surcharge: 'Phụ phí',
-  deposit: 'Tiền đặt cọc', deposit_applied: 'Tiền đặt cọc đã cấn trừ', customer_credit: 'Số dư ví đã sử dụng', legacy_reconciliation: 'Điều chỉnh dữ liệu cũ',
+  deposit: 'Tiền đặt cọc', shipping_deposit: 'Cọc vận chuyển ký gửi', vas_fee: 'Dịch vụ gia tăng', INSPECTION: 'Kiểm đếm', WOOD_PACKING: 'Đóng gỗ', SHOCK_PROTECTION: 'Chống sốc', deposit_applied: 'Tiền đặt cọc đã cấn trừ', customer_credit: 'Số dư ví đã sử dụng', legacy_reconciliation: 'Điều chỉnh dữ liệu cũ',
   invoice: 'Hóa đơn', transaction: 'Giao dịch', voucher_item: 'Khoản phải trả', invoice_item: 'Chi tiết hóa đơn', order: 'Đơn hàng', voucher: 'Phiếu thanh toán',
   cancelled: 'Đã hủy', voided: 'Đã hủy', pending: 'Chờ xác nhận', issued: 'Đã phát hành', draft: 'Bản nháp',
   bank_transfer: 'Chuyển khoản', cash: 'Tiền mặt', customer_balance: 'Sử dụng ví nội bộ', normal: 'Tiêu chuẩn', fast: 'Nhanh',
@@ -25,7 +25,7 @@ export const label = (value?: string | null) => value ? labels[value] ?? (/[_/]/
 export const serviceLabel = (value?: string | null) => !value || value === 'Chưa phân loại' ? 'Chưa xác định dịch vụ' : label(value);
 export const serviceReason = 'Chứng từ gốc chưa lưu đủ thông tin để xác định dịch vụ vận chuyển.';
 export const statusTone = (status?: string | null) => status === 'paid' || status === 'confirmed' ? 'green' : status === 'partial_paid' ? 'gold' : status === 'cancelled' ? 'default' : 'red';
-export const voucherType = (row: FinancialRow) => row.voucherType === 'deposit' ? 'Phiếu cọc' : row.status === 'partial_paid' ? 'Thanh toán một phần' : 'Phiếu vận chuyển';
+export const voucherType = (row: FinancialRow) => row.voucherType === 'shipping_deposit' ? 'Cọc vận chuyển ký gửi' : row.voucherType === 'deposit' ? 'Phiếu cọc' : row.status === 'partial_paid' ? 'Thanh toán một phần' : 'Phiếu vận chuyển';
 
 export function businessDate(value?: string | null, withTime = false) {
   if (!value) return 'Chưa xác định';

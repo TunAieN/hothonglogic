@@ -7,7 +7,21 @@ const product = { product_link: 'https://detail.1688.com/offer/123.html', produc
 const sku = (id, patch = {}) => ({ sku_id: id, label: id, attributes: [{ group_id: 'color', value_id: id, name: '颜色', value: id }], price_cny: null, ...patch });
 const rows = [{ key: 'red', sku: sku('red'), quantity: 25 }, { key: 'black', sku: sku('black'), quantity: 25 }];
 const policy = { verification_status: 'verified', quantity_basis: 'offer', mixed_sku_allowed: true, applies_to_all_skus: true, source: 'Synthetic explicit supplier policy' };
+it('does not apply an offer starting table to SKUs when source SKU scope excludes it', () => {
+  const unknown = quote1688({ ...product, quantity_price_policy: { verification_status: 'unverified', quantity_basis: 'unknown', applies_to_all_skus: false } }, rows);
+  expect(unknown.total).toBeNull();
+  const fixed = quote1688({ ...product, quantity_price_policy: { verification_status: 'verified', quantity_basis: 'sku', applies_to_all_skus: false } }, [{ sku: sku('specific', { price_cny: 8 }), quantity: 2 }]);
+  expect(fixed.total).toBe(cnyUnits('16'));
+});
 beforeEach(() => localStorage.clear());
+it('ignores injected manual prices for extension SKUs but keeps truly manual rows separate', () => {
+  const automatic = quote1688({ ...product, metadataSource: 'extension' }, [{ key: 'auto', sku: sku('auto', { price_cny: 30.99 }), quantity: 2, manualPrice: '0.01' }]);
+  expect(automatic.total).toBe(cnyUnits('61.98'));
+  expect(automatic.rows[0].priceStatus).not.toBe('manual');
+  const manual = quote1688({ ...product, metadataSource: 'extension' }, [{ key: 'manual', label: 'Customer row', manual: true, quantity: 2, manualPrice: '12.5' }]);
+  expect(manual.rows[0].priceStatus).toBe('manual');
+  expect(wholesaleCartPayloads({ ...product, metadataSource: 'extension' }, manual)[0].reference_price_source).toBe('customer');
+});
 it('uses exact decimal arithmetic without truncating cents before summation', () => {
   expect(cnyUnits('30.99') * 3n).toBe(92970000n);
   expect(formatCny(cnyUnits('30.99') * 3n)).toBe('92,97 CNY');

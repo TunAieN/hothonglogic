@@ -20,7 +20,7 @@ class CnTrackingPurchaseLinkResolver
     public function show($_, array $args): array
     {
         $this->authorize();
-        $package = CnPackage::query()->with('orderTracking')->findOrFail($args['package_id']);
+        $package = app(CnPackageResolver::class)->show(null, ['id' => $args['package_id']]);
         $tracking = $this->requireReceivedTracking($package, $package->orderTracking);
         $order = Order::query()->findOrFail($tracking->order_id);
 
@@ -67,6 +67,7 @@ class CnTrackingPurchaseLinkResolver
         return DB::transaction(function () use ($input, $orderId, $reason, $selected, $expected) {
             $order = $orderId ? Order::query()->lockForUpdate()->find($orderId) : null;
             $package = CnPackage::query()->lockForUpdate()->findOrFail($input['package_id']);
+            app(CnPackageResolver::class)->show(null, ['id' => $package->id]);
             $tracking = $this->requireReceivedTracking($package, $package->orderTracking()->lockForUpdate()->first());
             if (! $order || (string) $tracking->order_id !== (string) $order->id || (string) $tracking->id !== (string) $input['tracking_id']) {
                 throw new CnPackageInputException('Kiện hoặc tracking đã thay đổi. Hãy mở lại cửa sổ xác minh.');
@@ -122,7 +123,7 @@ class CnTrackingPurchaseLinkResolver
             $permissions->authorize($actor, 'cn_packages.inspect');
         }
 
-        $package = CnPackage::query()->with('orderTracking')->findOrFail($args['package_id']);
+        $package = app(CnPackageResolver::class)->show(null, ['id' => $args['package_id']]);
         $tracking = $this->requireReceivedTracking($package, $package->orderTracking);
         $order = Order::query()->findOrFail($tracking->order_id);
         $orderItems = $order->items()->get(['id', 'quantity'])->keyBy('id');
@@ -183,6 +184,9 @@ class CnTrackingPurchaseLinkResolver
 
     private function requireReceivedTracking(CnPackage $package, ?OrderTracking $tracking): OrderTracking
     {
+        if ($package->order?->service_order_kind === 'consignment') {
+            throw new CnPackageInputException('Đơn ký gửi xác minh sản phẩm tại Ký gửi & dịch vụ kho; không liên kết nguồn mua hộ.', null, 'CN_PACKAGE_CONSIGNMENT_USE_RECEIPT');
+        }
         if (! $package->received_at || $package->status !== 'matched' || ! $tracking
             || (string) $package->order_id !== (string) $tracking->order_id
             || strtoupper(trim((string) $package->tracking_number)) !== strtoupper(trim($tracking->tracking_number))) {
