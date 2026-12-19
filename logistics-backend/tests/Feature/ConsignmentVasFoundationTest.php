@@ -49,7 +49,9 @@ class ConsignmentVasFoundationTest extends TestCase
         config(['cross_border.enabled' => true]);
         DB::table('cn_warehouses')->updateOrInsert(['code' => 'QC'], ['name' => 'Quang Chau', 'address' => 'Guangzhou', 'status' => 'active']);
         DB::table('vn_warehouses')->updateOrInsert(['code' => 'VN'], ['name' => 'Hà Nội', 'address' => 'Hà Nội', 'status' => 'active']);
-        $this->seed(CrossBorderFoundationSeeder::class);
+        if (! DB::table('cross_border_routes')->where('code', 'QC-HN-01')->exists()) {
+            $this->seed(CrossBorderFoundationSeeder::class);
+        }
         $this->seed(ConsignmentVasQaSeeder::class);
         $this->cn = (int) DB::table('cn_warehouses')->where('code', 'QC')->value('id');
         $this->route = (int) DB::table('cross_border_routes')->where('code', 'QC-HN-01')->value('id');
@@ -63,9 +65,228 @@ class ConsignmentVasFoundationTest extends TestCase
             'receiver_name' => 'QA recipient', 'receiver_phone' => '0900000000', 'country_code' => 'VN', 'country_name' => 'Việt Nam',
             'province_code' => '201', 'province_name' => 'Hà Nội', 'district_code' => '1482', 'district_name' => 'Quận QA',
             'ward_code' => '13001', 'ward_name' => 'Phường QA', 'address_line' => 'QA fixture', 'full_address' => 'QA fixture, Hà Nội', 'is_default' => true]);
-        $role = Role::create(['name' => 'Consignment QA', 'permissions' => ['orders.read', 'orders.update', 'cn_packages.update']]);
-        $this->actor = User::factory()->create(['role_id' => $role->id, 'status' => 'active']);
+        $role = Role::create(['name' => 'Consignment QA '.Str::random(8), 'permissions' => ['orders.read', 'orders.update', 'cn_packages.update']]);
+        $this->actor = User::query()->create(['name' => 'QA Consignment', 'email' => Str::uuid().'@qa.test', 'password' => 'warehouse-fixture-password', 'role_id' => $role->id, 'status' => 'active']);
     }
+
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('newServiceMeasurementKinds')]
+    public function test_new_tariffs_bind_each_service_input_and_require_final(array $codes, string $woodTariff): void
+    {
+        $order = $this->order();
+        $tariffs = json_decode(file_get_contents(dirname(__DIR__).'/Fixtures/vas-base-increment-proposals.json'), true, flags: JSON_THROW_ON_ERROR);
+        $requests = [];
+        foreach ($codes as $code) {
+            $service = DB::table('fee_services')->where('code', $code)->value('id');
+            $card = FeeRateCard::where('service_id', $service)->where('status', 'draft')->firstOrFail();
+            $rules = $tariffs[$code === 'WOOD_PACKING' ? $woodTariff : 'SHOCK_PROTECTION_KG'];
+            $card->update(['quantity_rules' => json_encode($rules), 'status' => 'published', 'effective_from' => now()->subDay()]);
+            $requests[$code] = app(ValueAddedService::class)->request($order->id, [
+                'service_id' => $service, 'rate_card_id' => $card->id, 'scope' => 'order', 'item_ids' => [],
+                'consent_evidence' => 'QA chấp thuận đúng một phương pháp và bảng giá.'], $this->account->id, null);
+        }
+        $package = $this->package($order, array_fill_keys($order->items()->pluck('id')->all(), 5));
+        $this->verify($package);
+        $initial = $this->measure($package, 'initial', '2');
+        $engine = app(ValueAddedService::class);
+        $prior = $initial;
+        foreach ($codes as $index => $code) {
+            $task = OrderServiceTask::where('request_id', $requests[$code]->id)->where('cn_package_id', $package->id)->sole();
+            $input = ['quantity' => 1, 'evidence' => ['qa-before-after-parcel'], 'note' => 'QA confirmed actual physical work'];
+            $done = $engine->complete($task->id, $this->actor->id, $input);
+            $this->assertSame($prior->id, $done->calculation_snapshot['measurement_id']);
+            $this->assertSame(1, (int) $done->actual_quantity);
+            $expected = $code === 'SHOCK_PROTECTION' ? 33440 : ($woodTariff === 'WOOD_PACKING_M3' ? 70000 : ($index ? 77000 : 73500));
+            $this->assertSame($expected, $done->amount_vnd);
+            $this->assertSame($done->id, $engine->complete($task->id, $this->actor->id, $input)->id);
+            try { $this->measure($package, 'final', '6'); $this->fail('Missing after-service measurements accepted.'); }
+            catch (HttpException $e) { $this->assertSame(422, $e->getStatusCode()); }
+            $stage = $code === 'SHOCK_PROTECTION' ? 'after_shock' : 'after_wood';
+            $measurementInput = ['idempotency_key' => (string) Str::uuid(), 'stage' => $stage,
+                'service_task_id' => $task->id, 'weight_kg' => '3', 'length_cm' => '10', 'width_cm' => '20',
+                'height_cm' => '30', 'reason' => 'QA after physical service'];
+            $prior = app(ConsignmentReceiving::class)->measure($package->id, $this->actor->id, $measurementInput);
+            $this->assertSame($prior->id, app(ConsignmentReceiving::class)->measure($package->id, $this->actor->id, $measurementInput)->id);
+        }
+        $final = $this->measure($package, 'final', '6');
+        $this->assertSame('2.000000000', $initial->fresh()->weight_kg);
+        $this->assertSame(6.0, $package->fresh()->weight);
+        $this->assertSame('done', app(ConsignmentReceiving::class)->finish($package->id, $this->actor->id)['status']);
+        $this->assertSame($final->id, app(ConsignmentReceiving::class)->packageState($order->fresh(), $package->id)['final']->id);
+        if ($codes === ['SHOCK_PROTECTION', 'WOOD_PACKING'] && $woodTariff === 'WOOD_PACKING_KG') {
+            config(['cross_border.customer_billing_enabled' => true]);
+        $vn = $this->receiveAtVietnam($package, 6, function ($taxBatch) {
+        $taxBatch->forceFill(['tax_confirmation_required' => true, 'status' => 'exporting',
+            'journey_status' => 'import_customs_processing', 'departed_at' => now()->subHour()])->save();
+        $this->actor->role->update(['permissions' => [...$this->actor->role->permissions,
+            'cn_batches.read', 'cn_batches.journey_read', 'cn_batches.journey_update', 'cn_batches.customs_import', 'cn_batches.tax_read']]);
+        $actor = $this->actor->fresh();
+        $this->actingAs($actor, 'api');
+        $tax = app(\App\Services\Warehouses\China\ImportTaxEstimate::class);
+        $view = $tax->view($taxBatch);
+        $tax->save($taxBatch, $actor, ['request_key' => (string) Str::uuid(), 'version' => $view['version'],
+            'cargo_token' => $view['cargo_token'], 'items' => array_map(fn ($row) => [
+                'id' => $row['id'], 'customs_value' => '100000', 'duty_rate' => '10', 'vat_rate' => '10',
+                'unsupported' => false, 'note' => 'QA synthetic tax basis'], $view['goods'])]);
+        $savedTax = $tax->view($taxBatch);
+        app(\App\Services\Warehouses\China\BatchJourney::class)->transition($taxBatch->id, [
+            'request_key' => (string) Str::uuid(), 'expected_status' => 'import_customs_processing',
+            'next_status' => 'import_customs_cleared', 'occurred_at' => now()->toIso8601String(),
+            'source' => 'partner_notification', 'reference' => 'QA-NO-DEPOSIT-TAX',
+            'return_occurred_at' => now()->toIso8601String()], $actor);
+        $this->assertSame('estimated', $tax->view($taxBatch)['status']);
+        $taxBatch->forceFill(['status' => 'arrived_vn'])->save();
+        $confirmation = [
+            'customs_record_id' => $tax->view($taxBatch)['customs_record_id'], 'request_key' => (string) Str::uuid(),
+            'tax_reconciled' => '1', 'tax_obligation' => 'fulfilled',
+            'tax_version' => $savedTax['version'], 'cargo_token' => $savedTax['cargo_token']];
+        $url = '/api/cn-batches/'.$taxBatch->id.'/import-tax/confirm';
+        $this->postJson($url, $confirmation)->assertOk()->assertJsonPath('status', 'confirmed');
+        $this->postJson($url, $confirmation)->assertOk();
+        $this->postJson($url, [...$confirmation, 'request_key' => (string) Str::uuid()])->assertConflict();
+        });
+            $this->actor->role->update(['permissions' => [...$this->actor->role->permissions, 'payment_vouchers.create', 'payment_vouchers.read']]);
+            $this->actingAs($this->actor->fresh(), 'api');
+            $payments = app(\App\Services\Payments\PaymentVoucherService::class);
+            $preview = $payments->preview(['package_ids' => [$vn->id]]);
+            $this->assertSame(110440, (int) $preview['vas_total']);
+            $this->assertSame(0, (int) $preview['deposit_applied']);
+            $this->assertSame(0, (int) $preview['product_total']);
+            $this->assertGreaterThan(0, $preview['import_duty_total']);
+            $this->assertGreaterThan(0, $preview['import_vat_total']);
+            $this->assertGreaterThan(0, $preview['weight_shipping_total']);
+            $voucher = $payments->create(['package_ids' => [$vn->id], 'request_uuid' => (string) Str::uuid(),
+                'delivery_method' => 'pickup_at_warehouse', 'vn_warehouse_id' => $vn->receipt->vn_warehouse_id,
+                'payment_method_expected' => 'cash', 'customs_tax_quote_hash' => $preview['customs_tax_quote_hash'],
+                'storage_quote_hash' => $preview['storage_quote_hash']]);
+            $this->assertSame((int) $preview['total_amount'], (int) $voucher->total_amount);
+            $this->assertSame(110440, (int) $voucher->items()->where('item_type', 'vas_fee')->sum('amount'));
+        }
+
+    }
+
+    public static function newServiceMeasurementKinds(): array
+    {
+        return [
+            'shock_only' => [['SHOCK_PROTECTION'], 'WOOD_PACKING_KG'],
+            'wood_kg_only' => [['WOOD_PACKING'], 'WOOD_PACKING_KG'],
+            'wood_m3_only' => [['WOOD_PACKING'], 'WOOD_PACKING_M3'],
+            'both_kg' => [['SHOCK_PROTECTION', 'WOOD_PACKING'], 'WOOD_PACKING_KG'],
+            'both_m3' => [['SHOCK_PROTECTION', 'WOOD_PACKING'], 'WOOD_PACKING_M3'],
+        ];
+    }
+
+    public static function vas03PackingConfigurations(): array
+    {
+        return self::packingConfigurations() + ['split packages' => [['SHOCK_PROTECTION', 'WOOD_PACKING'], true]];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('vas03PackingConfigurations')]
+    public function test_vas03_new_customer_prefers_initial_tariffs_and_completes_physical_work(array $codes, bool $split = false): void
+    {
+        config(['consignment.enabled' => true]);
+        $factory = app(ValueAddedService::class);
+        $rates = json_decode(file_get_contents(dirname(__DIR__).'/Fixtures/vas-base-increment-proposals.json'), true, flags: JSON_THROW_ON_ERROR);
+        foreach (['SHOCK_PROTECTION' => ['SHOCK_PROTECTION_KG'], 'WOOD_PACKING' => ['WOOD_PACKING_KG', 'WOOD_PACKING_M3']] as $code => $methods) {
+            $service = DB::table('fee_services')->where('code', $code)->value('id');
+            DB::table('fee_services')->where('id', $service)->update(['is_active' => true]);
+            FeeRateCard::where('service_id', $service)->where('status', 'published')->update(['status' => 'retired']);
+            $version = (int) FeeRateCard::where('service_id', $service)->max('version');
+            foreach ($methods as $method) {
+                $rules = array_replace($rates[$method], ['measurement_basis' => 'initial']);
+                FeeRateCard::create(['service_id'=>$service, 'name'=>'VAS03 QA '.$method, 'version'=>++$version,
+                    'status'=>'published', 'calculation_method'=>'quantity_rules','quantity_rules'=>json_encode($rules,JSON_THROW_ON_ERROR),
+                    'approved_at'=>now()->subMinute(), 'effective_from'=>now()->subDay()]);
+            }
+        }
+        $offers = collect(\App\Services\Orders\ValueAddedCatalogue::enrollmentOffers($factory->catalogue()))->keyBy('code');
+        $this->assertCount(2, $offers);
+        $input = $this->input();
+        $input['terms_version'] = \App\Services\Orders\ValueAddedCatalogue::ENROLLMENT_TERMS;
+        if ($split) {
+            foreach ($input['items'] as &$item) {
+                $item['trackings'][0]['code'] = 'VAS03-'.Str::uuid();
+            }
+            unset($item);
+        }
+        $input['services'] = array_map(fn ($code) => [
+            'service_id'=>$offers[$code]['service_id'], 'rate_card_id'=>$offers[$code]['rate_card_id'],
+            'offer_fingerprint'=>$offers[$code]['offer_fingerprint'], 'scope'=>'items', 'item_ids'=>[],
+            'item_positions'=>$split ? [array_search($code, $codes, true)] : [0,1,2], 'consent_evidence'=>'QA đã đọc và chấp thuận biểu phí đăng ký.',
+        ], $codes);
+        if ($codes) {
+            $stale = $input;
+            $stale['services'][0]['offer_fingerprint'] = str_repeat('1', 64);
+            $this->actingAs($this->account, 'customer')->withSession(['customer_password_fingerprint'=>hash('sha256',$this->account->password)]);
+            $this->postJson('/customer-portal/consignments', $stale)->assertConflict();
+            $this->postJson('/customer-portal/consignments', array_replace($input, ['terms_version' => 'consignment-v1']))->assertConflict();
+        }
+        $order = app(ConsignmentIntake::class)->create($this->customer->id, $this->account->id, $input);
+        $requests = OrderServiceRequest::where('order_id', $order->id)->get()->keyBy(fn ($r) => $r->price_snapshot['code']);
+        $this->assertCount(count($codes), $requests);
+        $this->assertSame($input['terms_version'], $order->consignmentDetail->terms_version);
+        foreach ($codes as $code) {
+            $card = $requests[$code]->price_snapshot;
+            $this->assertSame($offers[$code]['offer_fingerprint'], \App\Services\Finance\FinancialCommandService::hash($card));
+            $this->assertSame('initial', $card['rules']['measurement_basis']);
+            $this->assertSame((int) $this->account->id,(int) $requests[$code]->requested_by_account_id);
+        }
+        if ($split) {
+            $items = $order->items()->orderBy('id')->pluck('id');
+            $packages = $items->map(fn ($id) => $this->package($order, [$id => 5]));
+            $this->assertSame((int) $packages[0]->id, (int) $requests['SHOCK_PROTECTION']->tasks()->sole()->cn_package_id);
+            $this->assertSame((int) $packages[1]->id, (int) $requests['WOOD_PACKING']->tasks()->sole()->cn_package_id);
+            $this->assertFalse(OrderServiceTask::where('cn_package_id', $packages[2]->id)->exists());
+            return;
+        }
+        $tracking = $order->orderTrackings()->sole();
+        $p = $this->package($order, array_fill_keys($order->items()->pluck('id')->all(),5));
+        $p->update(['order_tracking_id'=>$tracking->id, 'tracking_number'=>$tracking->tracking_number,
+            'weight'=>'5','actual_length'=>'5','actual_width'=>'5','actual_height'=>'5']);
+        $this->verify($p);
+        $receiving = app(ConsignmentReceiving::class);
+        $warehouse = $order->consignmentDetail;
+        $warehouse->update(['warehouse_snapshot'=>[...$warehouse->warehouse_snapshot,'finance_hold'=>true]]);
+        config(['consignment.pilot.enabled'=>true, 'consignment.pilot.staff_id'=>$this->actor->id,
+            'consignment.pilot.customer_id'=>$this->customer->id,'consignment.pilot.cn_warehouse_id'=>$this->cn]);
+        \App\Models\AuditLog::create(['action'=>\App\Services\Orders\ConsignmentPilot::WAREHOUSE_WORK_APPROVED,
+            'entity_type'=>'CnPackage','entity_id'=>$p->id,'created_at'=>now(),'after_data'=>[
+            'order_id'=>$order->id,'warehouse_id'=>$this->cn,'actor_id'=>$this->actor->id,'warehouse_work_only'=>true,
+            'approval_reference'=>'VAS03 QA scoped warehouse work']]);
+        $this->assertEquals(5, CnPackageMeasurement::where('cn_package_id',$p->id)->where('stage','initial')->sole()->weight_kg);
+        $expectedFees = ['SHOCK_PROTECTION'=>49280,'WOOD_PACKING'=>84000];
+        foreach ($codes as $code) {
+            $task = $requests[$code]->tasks()->sole();
+            $proof = ['quantity'=>1,'evidence'=>['vas03-qa-proof'],'note'=>'VAS03 QA thực hiện đúng biểu phí đã chấp thuận.'];
+            $done = $factory->recordHeldWarehouseWork($task->id,$this->actor->id,$proof);
+            $this->assertSame('completed',$done->status);
+            $this->assertSame($expectedFees[$code],$done->amount_vnd);
+            $this->assertSame('initial',$done->calculation_snapshot['measurement_stage']);
+            $this->assertSame($proof['evidence'],$done->evidence);
+            $this->assertSame($done->id,$factory->recordHeldWarehouseWork($task->id,$this->actor->id,$proof)->id);
+            $this->assertNull(app(\App\Services\Fees\ConsignmentPriceConsent::class)->adminView($order->fresh(),$requests[$code],$done,$this->actor->id));
+        }
+        if (in_array('WOOD_PACKING',$codes,true)) {
+            try {
+                $receiving->finish($p->id,$this->actor->id);
+                $this->fail('Cần số đo sau đóng gỗ.');
+            } catch (HttpException $exception) {
+                $this->assertSame(422,$exception->getStatusCode());
+            }
+            $receiving->measure($p->id,$this->actor->id,['idempotency_key'=>(string) Str::uuid(),'stage'=>'after_wood',
+                'service_task_id'=>$requests['WOOD_PACKING']->tasks()->sole()->id,'weight_kg'=>'6',
+                'length_cm'=>'6','width_cm'=>'6','height_cm'=>'6','reason'=>'QA cân sau đóng gỗ']);
+        }
+        $this->assertSame('done',$receiving->finish($p->id,$this->actor->id)['status']);
+        $this->assertSame(in_array('WOOD_PACKING',$codes,true) ? ['initial','after_wood','final'] : ['initial','final'],
+            CnPackageMeasurement::where('cn_package_id',$p->id)->orderBy('id')->pluck('stage')->all());
+        $this->assertSame(count($codes), \App\Models\AuditLog::where('action','vas_cost_calculated_finance_held')->where('entity_id',$order->id)->count());
+        $this->assertDatabaseMissing('order_service_charges',['order_id'=>$order->id]);
+        $this->assertDatabaseMissing('payment_vouchers',['order_id'=>$order->id]);
+        $this->assertTrue(\App\Services\Orders\ConsignmentPilot::financeHeld($order->fresh()));
+    }
+
+
 
     private function input(): array
     {
@@ -74,7 +295,7 @@ class ConsignmentVasFoundationTest extends TestCase
             'customer_address_id' => $this->address->id,
             'cross_border_service_id' => $this->service, 'cross_border_route_id' => $this->route,
             'terms_version' => 'qa-v1', 'accept_terms' => true, 'consent_evidence' => 'Khách QA đã đọc và đồng ý điều khoản.',
-            'items' => array_map(fn ($name) => ['product_name' => $name, 'quantity' => 5, 'declared_value' => '1000.50', 'declared_currency' => 'CNY',
+            'items' => array_map(fn ($name) => ['product_name' => $name, 'quantity' => 5, 'unit_cny' => '200.10', 'unit_vnd' => '38500',
                 'trackings' => [['code' => $code, 'quantity' => 5]]], ['A', 'B', 'C'])];
     }
 
@@ -263,6 +484,78 @@ class ConsignmentVasFoundationTest extends TestCase
         $this->assertSame(0, $package->packageItems()->count());
     }
 
+    public static function customsBatchKinds(): array
+    {
+        return ['consignment' => [false], 'mixed_customers_purchase_and_consignment' => [true]];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('customsBatchKinds')]
+    public function test_customs_journey_through_real_dispatch_and_vietnam_receiving(bool $mixed): void
+    {
+        [$order, $package] = $this->depositReady();
+        $this->customer->vipTier->update(['base_deposit_percent' => '0.00']);
+        $deposit = app(\App\Services\Payments\ConsignmentShippingDeposit::class);
+        $quote = $deposit->quote($order);
+        $deposit->confirmZeroDeposit($order->id, ['idempotency_key' => (string) Str::uuid(), 'scope_hash' => $quote['scope_hash'], 'quote_hash' => $quote['quote_hash']]);
+        $this->actor->role->update(['permissions' => ['orders.read', 'orders.update', 'cn_packages.update', 'cn_batches.read', 'cn_batches.create',
+            'cn_batches.update', 'cn_batches.dispatch', 'cn_batches.journey_read', 'cn_batches.journey_update', 'cn_batches.customs_export', 'cn_batches.customs_import']]);
+        $actor = $this->actor->fresh();
+        $this->actingAs($actor, 'api');
+        $packages = collect([$package->fresh()]);
+        $shipping = app(\App\Services\Orders\CrossBorderShipping::class);
+        $offering = $shipping->offerings()->with('route')->where('route_id', $this->route)->where('service_id', $this->service)->firstOrFail();
+        if ($mixed) {
+            $customer = Customer::create(['code' => 'CUSTOMS-MIX-'.Str::random(12), 'name' => 'QA mixed purchase customer', 'phone' => '0900000092', 'status' => 'active']);
+            $purchase = Order::create(['order_code' => 'CJ-PURCHASE-'.Str::random(12), 'customer_id' => $customer->id, 'status' => 'receiving', 'total_amount' => 50]);
+            $item = $purchase->items()->create(['product_name' => 'QA mixed purchase item', 'quantity' => 1, 'price_cny' => 50]);
+            $shipping->requestSelection($purchase, null, ['cross_border_service_id' => $this->service, 'cross_border_route_id' => $this->route], $actor->id);
+            $tracking = \App\Models\OrderTracking::create(['order_id' => $purchase->id, 'tracking_number' => 'CUSTOMS-MIX-'.Str::upper(Str::random(12)), 'status' => 'shipped']);
+            $tracking->trackingItems()->create(['order_item_id' => $item->id, 'quantity' => 1]);
+            $purchasePackage = $this->package($purchase, [$item->id => 1]);
+            $purchasePackage->update(['order_tracking_id' => $tracking->id, 'tracking_number' => $tracking->tracking_number,
+                'weight' => 5, 'actual_length' => 10, 'actual_width' => 20, 'actual_height' => 30]);
+            $packages->push($purchasePackage->fresh());
+        }
+        $resolver = app(\App\GraphQL\Resolvers\CnBatchResolver::class);
+        $batch = $resolver->addPackages(null, ['input' => ['cn_package_ids' => $packages->pluck('id')->all(), 'cross_border_offering_id' => $offering->id]]);
+        $review = $resolver->dispatchReview(null, ['id' => $batch->id]);
+        $fields = ['destination_warehouse_id' => $batch->destination_warehouse_id, 'shipping_type' => 'normal', 'packaging_type' => 'carton',
+            'transport_container_count' => $packages->count(), 'actual_batch_weight' => $packages->sum('weight'), 'package_material_weight' => 0,
+            'actual_length' => 40, 'actual_width' => 40, 'actual_height' => 40, 'packing_confirmation_reason' => 'QA operations confirmed physical handover',
+            'carrier_name' => 'QA customs carrier', 'departed_at' => now()->subMinute()->utc()->toDateTimeString(), 'expected_arrival_at' => now()->addDay()->utc()->toDateTimeString()];
+        $revision = 0;
+        foreach ([1, 2, 3] as $step) {
+            $saved = $resolver->saveDispatchProgress(null, ['id' => $batch->id, 'input' => ['expected_revision' => $revision,
+                'review_version' => $review['version'], 'reviewed_package_ids' => $packages->pluck('id')->all(),
+                'review_checks' => ['reviewedList', 'reviewedIssues', 'reviewedRoute'], 'step' => $step, 'complete' => true, 'fields' => $fields]]);
+            $revision = $saved['revision'];
+        }
+        $batch->forceFill(['tax_confirmation_required' => false])->save(); // Phase 01 historical fixture.
+        $resolver->dispatch(null, ['id' => $batch->id, 'input' => ['progress_revision' => $revision]]);
+        $this->assertTrue($batch->fresh()->journey_required);
+        $this->assertSame('shipped', $order->fresh()->status);
+        $before = DB::table('orders')->whereIn('id', $packages->pluck('order_id'))->orderBy('id')->get()->toJson();
+        $beforeCosts = DB::table('partner_batch_costs')->where('cn_batch_id', $batch->id)->get()->toJson();
+        foreach (\App\Services\Warehouses\China\BatchJourney::STEPS as $step) {
+            app(\App\Services\Warehouses\China\BatchJourney::class)->transition($batch->id, ['request_key' => (string) Str::uuid(),
+                'expected_status' => $batch->fresh()->journey_status, 'next_status' => $step, 'source' => 'partner_notification',
+                'occurred_at' => now()->subSeconds(20)->toIso8601String()], $actor);
+        }
+        $this->assertSame($before, DB::table('orders')->whereIn('id', $packages->pluck('order_id'))->orderBy('id')->get()->toJson());
+        $this->assertSame($beforeCosts, DB::table('partner_batch_costs')->where('cn_batch_id', $batch->id)->get()->toJson());
+        $warehouse = app(\App\Services\Warehouses\Vietnam\VietnamWarehouseReceiptService::class);
+        $receipt = $warehouse->startReceipt(['batch_code' => $batch->batch_code, 'vn_warehouse_id' => $batch->destination_warehouse_id,
+            'actual_batch_weight' => $packages->sum('weight'), 'actual_container_count' => $packages->count(), 'outer_condition' => 'normal']);
+        foreach ($packages as $pkg) $warehouse->scanPackage(['receipt_id' => $receipt->id, 'tracking_number' => $pkg->tracking_number,
+            'actual_weight' => $pkg->weight, 'actual_length' => $pkg->actual_length, 'actual_width' => $pkg->actual_width, 'actual_height' => $pkg->actual_height, 'physical_condition' => 'normal']);
+        $warehouse->confirmReceipt($receipt->id);
+        $this->assertSame('arrived_vn', $batch->fresh()->status, $receipt->fresh()->toJson().' '.$receipt->packages()->get()->toJson());
+        $this->assertSame($packages->count(), $receipt->packages()->whereNotNull('received_at')->count());
+        $resolver->createVietnamInboundTask(null, ['input' => ['cn_batch_ids' => [$batch->id]]]);
+        $this->assertSame('completed', $batch->fresh()->status);
+        $this->assertSame(6, $batch->partnerTransportEvents()->whereNotNull('request_key')->count());
+    }
+
     private function order(): Order
     {
         $order = app(ConsignmentIntake::class)->create($this->customer->id, $this->account->id, $this->input());
@@ -283,7 +576,8 @@ class ConsignmentVasFoundationTest extends TestCase
         foreach ($trackings as $index => $tracking) {
             $package = CnPackage::create(['order_id' => $order->id, 'order_tracking_id' => $tracking->id,
                 'warehouse_id' => $this->cn, 'tracking_number' => $tracking->tracking_number, 'status' => 'matched',
-                'received_at' => now(), 'weight' => 5, 'actual_length' => 40, 'actual_width' => 30, 'actual_height' => 30]);
+                'received_at' => now()->subDays($trackings->count() - 1 - $index), 'weight' => 5,
+                'actual_length' => 40, 'actual_width' => 30, 'actual_height' => 30]);
             $verified = $receiving->verify($package->id, $this->actor->id, ['evidence' => 'QA kiểm tra hàng thực tế tại kho.',
                 'items' => $tracking->trackingItems->map(fn ($row) => $row->only(['order_item_id', 'quantity']))->all()]);
             $this->assertSame($index + 1, $verified['assembly']['tracking_complete']);
@@ -296,6 +590,7 @@ class ConsignmentVasFoundationTest extends TestCase
             $this->assertSame($index === 2, $progress->inspect($order)['assembly']['processed']);
         }
         $this->assertSame(0, OrderServiceTask::whereIn('cn_package_id', $order->cnPackages()->pluck('id'))->count());
+        $this->assertSame($trackings->count(), $order->cnPackages()->get()->map(fn ($package) => $package->received_at->toDateString())->unique()->count());
     }
 
     public static function packingConfigurations(): array
@@ -386,12 +681,13 @@ class ConsignmentVasFoundationTest extends TestCase
             'weight_kg' => $weight, 'length_cm' => '10', 'width_cm' => '20', 'height_cm' => '30', 'reason' => 'QA cân đo thực tế']);
     }
 
-    private function publishCard(string $code): FeeRateCard
+    private function publishCard(string $code, bool $approved = false): FeeRateCard
     {
         $id = DB::table('fee_services')->where('code', $code)->value('id');
         DB::table('fee_services')->where('id', $id)->update(['is_active' => true]);
         $card = FeeRateCard::where('service_id', $id)->where('status', 'draft')->firstOrFail();
-        $card->update(['status' => 'published', 'effective_from' => now()->subDay()]);
+        $card->update(['status' => 'published', 'effective_from' => now()->subDay()]
+            + ($approved ? ['approved_at' => now()->subMinute()] : []));
 
         return $card;
     }
@@ -424,9 +720,13 @@ class ConsignmentVasFoundationTest extends TestCase
     public function test_item_scoped_enrollment_and_mixed_package_require_current_customer_consent(): void
     {
         config(['consignment.enabled' => true]);
-        $card = $this->publishCard('WOOD_PACKING');
+        $card = $this->publishCard('WOOD_PACKING', approved: true);
         $input = $this->input();
+        $input['terms_version'] = \App\Services\Orders\ValueAddedCatalogue::ENROLLMENT_TERMS;
+        $offer = collect(\App\Services\Orders\ValueAddedCatalogue::enrollmentOffers(app(ValueAddedService::class)->catalogue()))
+            ->firstWhere('code', 'WOOD_PACKING');
         $input['services'] = [['service_id' => $card->service_id, 'rate_card_id' => $card->id,
+            'offer_fingerprint' => $offer['offer_fingerprint'],
             'scope' => 'items', 'item_ids' => [], 'item_positions' => [0], 'consent_evidence' => 'QA chọn đóng gỗ cho sản phẩm A.']];
         $this->actingAs($this->account, 'customer')->withSession(['customer_password_fingerprint' => hash('sha256', $this->account->password)]);
         foreach ([['item_positions' => [0, 0]], ['item_positions' => [3]], ['item_ids' => [1]]] as $changes) {
@@ -734,9 +1034,8 @@ class ConsignmentVasFoundationTest extends TestCase
         $this->app->instance(\App\Services\Orders\ConsignmentPilot::class, $admission);
         $this->actingAs($this->account, 'customer')->withSession(['customer_password_fingerprint' => hash('sha256', $this->account->password)]);
         $input['idempotency_key'] = (string) Str::uuid();
-        $input['items'][0]['declared_value'] = '500.0000';
-        $input['items'][1]['declared_value'] = '12.2500';
-        $input['items'][1]['declared_currency'] = 'USD';
+        $input['items'][0]['unit_cny'] = '100';
+        $input['items'][1]['unit_cny'] = '2.45';
         $input['services'] = [['service_id' => $rate->service_id, 'rate_card_id' => $rate->id, 'scope' => 'order',
             'item_ids' => [], 'consent_evidence' => 'QA chọn đóng gỗ khi nhận hàng.']];
         $this->postJson('/customer-portal/consignments', $input)->assertConflict();
@@ -759,10 +1058,10 @@ class ConsignmentVasFoundationTest extends TestCase
         $this->actingAs($this->actor->fresh(), 'api');
         $admin = $this->getJson('/api/consignment-operations/orders/'.$id)->assertOk()
             ->assertJsonPath('can_edit_trackings', true)->assertJsonPath('finance_hold', true)
-            ->assertJsonPath('declared_totals.0.amount', '1500.5000')->assertJsonPath('declared_totals.1.currency', 'USD');
+            ->assertJsonPath('declared_totals.0.amount', '1512.75')->assertJsonPath('declared_totals.1.currency', 'VND');
         $this->postJson('/graphql', ['query' => 'query($id:ID!){order(id:$id){service_order_kind consignment_declared_totals{currency amount}}}',
             'variables' => ['id' => (string) $id]])->assertOk()->assertJsonMissingPath('errors')
-            ->assertJsonPath('data.order.consignment_declared_totals.1.amount', '12.2500');
+            ->assertJsonPath('data.order.consignment_declared_totals.1.amount', '577500');
         $tracking = $new->orderTrackings()->sole();
         $query = 'mutation($id:ID!,$input:ConsignmentTrackingReplaceInput!){replaceConsignmentTrackings(order_id:$id,input:$input)}';
         $variables = ['id' => (string) $id, 'input' => ['revision' => $admin->json('tracking_revision'), 'reason' => 'QA bổ sung tên hãng vận chuyển',
@@ -786,6 +1085,242 @@ class ConsignmentVasFoundationTest extends TestCase
         $this->assertDatabaseHas('order_service_tasks', ['cn_package_id' => $package->id, 'status' => 'waiting']);
         $this->getJson('/api/consignment-operations/orders/'.$id)->assertOk()->assertJsonPath('can_edit_trackings', false);
         $this->assertDatabaseMissing('payment_vouchers', ['order_id' => $id]);
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('heldWoodTariffs')]
+    public function test_held_work_automatically_prices_approved_snapshot_without_billing(string $wood): void
+    {
+        $order = $this->order();
+        $tariffs = json_decode(file_get_contents(dirname(__DIR__).'/Fixtures/vas-base-increment-proposals.json'), true, flags: JSON_THROW_ON_ERROR);
+        $requests = [];
+        foreach (['SHOCK_PROTECTION', 'WOOD_PACKING'] as $code) {
+            $card = FeeRateCard::where('service_id', DB::table('fee_services')->where('code', $code)->value('id'))->where('status', 'draft')->firstOrFail();
+            $card->update(['quantity_rules' => json_encode($tariffs[$code === 'WOOD_PACKING' ? $wood : 'SHOCK_PROTECTION_KG']),
+                'status' => 'published', 'approved_at' => now()->subMinute(), 'effective_from' => now()->subDay()]);
+            $requests[$code] = app(ValueAddedService::class)->request($order->id, ['service_id' => $card->service_id,
+                'rate_card_id' => $card->id, 'scope' => 'order', 'item_ids' => [], 'consent_evidence' => 'QA accepted published price and one calculation method.'], $this->account->id, null);
+        }
+        $package = $this->package($order, array_fill_keys($order->items()->pluck('id')->all(), 5));
+        $this->verify($package);
+        $initial = $this->measure($package, 'initial', '2');
+        $detail = $order->consignmentDetail;
+        $detail->update(['warehouse_snapshot' => [...$detail->warehouse_snapshot, 'finance_hold' => true]]);
+        config(['consignment.pilot.enabled' => true, 'consignment.pilot.staff_id' => $this->actor->id,
+            'consignment.pilot.customer_id' => $this->customer->id, 'consignment.pilot.cn_warehouse_id' => $this->cn]);
+        \App\Models\AuditLog::create(['action' => \App\Services\Orders\ConsignmentPilot::WAREHOUSE_WORK_APPROVED,
+            'entity_type' => 'CnPackage', 'entity_id' => $package->id, 'created_at' => now(),
+            'after_data' => ['order_id' => $order->id, 'warehouse_id' => $this->cn, 'actor_id' => $this->actor->id,
+                'warehouse_work_only' => true, 'approval_reference' => 'QA calculation without collection']]);
+        $engine = app(ValueAddedService::class);
+        $measurement = $initial;
+        foreach ($requests as $code => $request) {
+            $task = $request->tasks()->sole();
+            $proof = ['quantity' => 1, 'evidence' => ['qa-held-physical-proof'], 'note' => 'QA actual work'];
+            $done = $engine->recordHeldWarehouseWork($task->id, $this->actor->id, $proof);
+            $this->assertSame('completed', $done->status);
+            $this->assertSame($code === 'SHOCK_PROTECTION' ? 33440 : ($wood === 'WOOD_PACKING_KG' ? 77000 : 70000), $done->amount_vnd);
+            $this->assertSame($measurement->id, $done->calculation_snapshot['measurement_id']);
+            $this->assertEquals($request->price_snapshot, $done->calculation_snapshot['price']);
+            $this->assertTrue($done->calculation_snapshot['calculation_only_finance_held']);
+            $this->assertFalse($done->calculation_snapshot['warehouse_only_finance_pending']);
+            $this->assertEquals($done->toArray(), $engine->recordHeldWarehouseWork($task->id, $this->actor->id, $proof)->toArray());
+            $this->assertSame('calculated', \App\Services\Fees\ValueAddedCustomerView::task($done, $request)['pricing']['status']);
+            if ($code === 'SHOCK_PROTECTION') {
+                $woodTask = $requests['WOOD_PACKING']->tasks()->sole();
+                $this->assertStringContainsString('after_shock', implode(' ', $engine->pricingState($woodTask, $requests['WOOD_PACKING'])['reasons']));
+                $measurement = app(ConsignmentReceiving::class)->measure($package->id, $this->actor->id, [
+                    'idempotency_key' => (string) Str::uuid(), 'stage' => 'after_shock', 'service_task_id' => $task->id,
+                    'weight_kg' => '3', 'length_cm' => '10', 'width_cm' => '20', 'height_cm' => '30', 'reason' => 'QA after shock']);
+            }
+        }
+        $this->assertDatabaseMissing('order_service_charges', ['order_id' => $order->id]);
+        $this->assertDatabaseMissing('payment_vouchers', ['order_id' => $order->id]);
+        $this->assertTrue(\App\Services\Orders\ConsignmentPilot::financeHeld($order->fresh()));
+        $this->assertFalse(app(ConsignmentReadiness::class)->inspect($order->fresh())['ready_for_dispatch']);
+        $this->assertSame(2, \App\Models\AuditLog::where('action', 'vas_cost_calculated_finance_held')->where('entity_id', $order->id)->count());
+    }
+
+    public static function heldWoodTariffs(): array
+    {
+        return [['WOOD_PACKING_KG'], ['WOOD_PACKING_M3']];
+    }
+
+    public function test_published_wood_max_and_supplement_price_existing_work_without_repeating_it(): void
+    {
+        $this->actor->role->update(['permissions' => ['all']]);
+        $this->actor->update(['department' => 'china_warehouse']);
+        $this->actingAs($this->actor->fresh(), 'api');
+        $order = app(ConsignmentIntake::class)->create($this->customer->id, $this->account->id, $this->input());
+        $tracking = $order->orderTrackings()->sole();
+        $requests = collect(['SHOCK_PROTECTION', 'WOOD_PACKING'])->mapWithKeys(fn ($code) => [$code => $this->request($order, $code)]);
+        $package = $this->package($order, array_fill_keys($order->items()->pluck('id')->all(), 5));
+        $package->update(['order_tracking_id' => $tracking->id, 'tracking_number' => $tracking->tracking_number,
+            'weight' => 2, 'actual_length' => 10, 'actual_width' => 20, 'actual_height' => 30]);
+        $this->verify($package);
+        $detail = $order->consignmentDetail;
+        $detail->update(['warehouse_snapshot' => [...$detail->warehouse_snapshot, 'finance_hold' => true]]);
+        config(['consignment.pilot.enabled' => true, 'consignment.pilot.staff_id' => $this->actor->id,
+            'consignment.pilot.customer_id' => $this->customer->id, 'consignment.pilot.cn_warehouse_id' => $this->cn]);
+        \App\Models\AuditLog::create(['action' => \App\Services\Orders\ConsignmentPilot::WAREHOUSE_WORK_APPROVED,
+            'entity_type' => 'CnPackage', 'entity_id' => $package->id, 'created_at' => now(), 'after_data' => [
+                'order_id' => $order->id, 'warehouse_id' => $this->cn, 'actor_id' => $this->actor->id,
+                'warehouse_work_only' => true, 'approval_reference' => 'QA approved existing work correction']]);
+        $engine = app(ValueAddedService::class);
+        $tasks = [];
+        foreach ($requests as $code => $request) {
+            $task = $request->tasks()->sole();
+            $tasks[$code] = $engine->recordHeldWarehouseWork($task->id, $this->actor->id, ['quantity' => 1, 'evidence' => ['QA original photo'], 'note' => 'QA original work']);
+        }
+        $receiving = app(ConsignmentReceiving::class);
+        $final = $this->measure($package, 'final', '5');
+        $this->assertSame('done', $receiving->finish($package->id, $this->actor->id)['status']);
+        foreach ($requests as $request) $this->postJson('/api/value-added-rates/'.$request->rate_card_id.'/transition', ['action' => 'retire'])->assertOk();
+        $tariffs = json_decode(file_get_contents(dirname(__DIR__).'/Fixtures/vas-base-increment-proposals.json'), true, flags: JSON_THROW_ON_ERROR);
+        $cards = [];
+        foreach ($tariffs as $key => $rules) {
+            $code = str_starts_with($key, 'WOOD') ? 'WOOD_PACKING' : 'SHOCK_PROTECTION';
+            $id = DB::table('fee_services')->where('code', $code)->value('id');
+            $card = FeeRateCard::create(['service_id' => $id, 'version' => FeeRateCard::where('service_id', $id)->max('version') + 1,
+                'name' => 'QA '.$key, 'status' => 'draft', 'calculation_method' => 'quantity_rules', 'quantity_rules' => json_encode($rules), 'effective_from' => now()->subDay()]);
+            $this->postJson('/api/value-added-rates/'.$card->id.'/transition', ['action' => 'publish'])->assertOk();
+            $cards[$key] = $card;
+        }
+        $woodOffer = collect($engine->catalogue())->firstWhere('code', 'WOOD_PACKING');
+        $this->assertCount(2, $woodOffer['paired_prices']);
+        $this->assertCount(2, $woodOffer['rules']['components']);
+        $duplicate = $this->postJson('/api/value-added-rates/save', ['service_id' => $cards['WOOD_PACKING_KG']->service_id,
+            'name' => 'QA duplicate kg', 'effective_from' => now()->subDay()->toIso8601String(), 'rules' => $tariffs['WOOD_PACKING_KG']])->assertCreated()->json('id');
+        $this->postJson('/api/value-added-rates/'.$duplicate.'/transition', ['action' => 'publish'])->assertConflict();
+        foreach ($tasks as $code => $task) {
+            $cardId = $code === 'WOOD_PACKING' ? $cards['WOOD_PACKING_KG']->id : $cards['SHOCK_PROTECTION_KG']->id;
+            $updated = $engine->adoptPublishedHeldPrice($task->id, $this->actor->id, $cardId, 'QA OWNER MAX correction');
+            $this->assertSame($task->evidence, $updated->evidence);
+            $this->assertSame($task->note, $updated->note);
+            $this->assertSame($task->performed_by, $updated->performed_by);
+            $this->assertSame($task->calculation_snapshot['work_confirmed_at'], $updated->calculation_snapshot['work_confirmed_at']);
+        }
+        $this->assertSame(33440, $tasks['SHOCK_PROTECTION']->fresh()->amount_vnd);
+        $this->assertNull($tasks['WOOD_PACKING']->fresh()->amount_vnd);
+        $this->assertSame('done', $receiving->packageState($order->fresh(), $package->id)['status']);
+        $input = ['idempotency_key' => (string) Str::uuid(), 'stage' => 'after_shock', 'service_task_id' => $tasks['SHOCK_PROTECTION']->id,
+            'weight_kg' => '3', 'length_cm' => '100', 'width_cm' => '100', 'height_cm' => '20', 'reason' => 'QA historical measured evidence',
+            'supplemental' => true, 'observed_at' => $tasks['SHOCK_PROTECTION']->calculation_snapshot['work_confirmed_at'],
+            'measurement_evidence' => 'QA original measurement document with dimensions', 'confirmed_actual' => true];
+        try { $receiving->measure($package->id, $this->actor->id, array_diff_key($input, ['measurement_evidence' => true])); $this->fail('Missing evidence accepted.'); }
+        catch (HttpException $exception) { $this->assertSame(422, $exception->getStatusCode()); }
+        $after = $receiving->measure($package->id, $this->actor->id, $input);
+        $this->assertSame($after->id, $receiving->measure($package->id, $this->actor->id, $input)->id);
+        $wood = $tasks['WOOD_PACKING']->fresh();
+        $this->assertSame(255000, $wood->amount_vnd);
+        $this->assertCount(2, $wood->calculation_snapshot['components']);
+        $this->assertSame($after->id, $wood->calculation_snapshot['measurement_id']);
+        $this->assertSame('done', $receiving->packageState($order->fresh(), $package->id)['status']);
+        $this->assertSame($final->id, $receiving->packageState($order->fresh(), $package->id)['final']->id);
+        $this->assertDatabaseMissing('order_service_charges', ['order_id' => $order->id]);
+        $this->assertDatabaseMissing('payment_vouchers', ['order_id' => $order->id]);
+        config(['consignment.pilot.route_id' => $this->route, 'consignment.pilot.vn_warehouse_id' => (int) $detail->vn_warehouse_id,
+            'consignment.pilot.service_ids' => [$this->service]]);
+        $freight = app(\App\Services\Orders\ConsignmentEstimate::class)->forOrder($order->fresh(), app(ConsignmentReadiness::class)->inspect($order->fresh())['assembly']);
+        $this->assertSame('estimated', $freight['status'], json_encode($freight));
+        $this->assertSame('final', $freight['quote']['packages'][0]['measurement_stage']);
+    }
+
+    public function test_approved_pilot_warehouse_work_waits_for_cost_without_creating_finance(): void
+    {
+        $this->actor->role->update(['permissions' => ['all']]);
+        $this->actor->update(['department' => 'china_warehouse']);
+        $this->actingAs($this->actor, 'api');
+        \Illuminate\Support\Facades\Storage::fake('local');
+        $input = $this->input();
+        $order = app(ConsignmentIntake::class)->create($this->customer->id, $this->account->id, $input);
+        $tracking = $order->orderTrackings()->sole();
+        $requests = collect(['SHOCK_PROTECTION', 'WOOD_PACKING'])->mapWithKeys(fn ($code) => [$code => $this->request($order, $code)]);
+        $package = $this->package($order, array_fill_keys($order->items()->pluck('id')->all(), 5));
+        $package->update(['order_tracking_id' => $tracking->id, 'tracking_number' => $tracking->tracking_number,
+            'weight' => '5', 'actual_length' => '20', 'actual_width' => '30', 'actual_height' => '40']);
+        $this->verify($package);
+        $detail = $order->consignmentDetail;
+        $detail->update(['warehouse_snapshot' => [...$detail->warehouse_snapshot, 'finance_hold' => true]]);
+        config(['consignment.pilot.enabled' => true, 'consignment.pilot.staff_id' => $this->actor->id,
+            'consignment.pilot.customer_id' => $this->customer->id, 'consignment.pilot.cn_warehouse_id' => $this->cn]);
+        $packageUrl = '/api/consignment-operations/packages/'.$package->id.'/measure';
+        $orderUrl = '/api/consignment-operations/orders/'.$order->id;
+        $tasks = $requests->map(fn ($request) => $request->tasks()->sole());
+        $proofs = $tasks->map(function ($task) {
+            return ['quantity' => 1, 'note' => 'QA verified actual reinforcement of the whole parcel.',
+                'evidence' => ['service-evidence/'.$task->id.'/proof.jpg']];
+        });
+        $urls = $tasks->map(fn ($task) => '/api/consignment-operations/tasks/'.$task->id.'/complete');
+        $this->getJson($orderUrl)->assertOk()->assertJsonPath('pilot_warehouse_work_packages', []);
+        $this->postJson($urls['SHOCK_PROTECTION'], $proofs['SHOCK_PROTECTION'])->assertConflict();
+        \App\Models\AuditLog::create([
+            'user_id' => $this->actor->id, 'action' => \App\Services\Orders\ConsignmentPilot::WAREHOUSE_WORK_APPROVED,
+            'entity_type' => 'CnPackage', 'entity_id' => $package->id, 'created_at' => now(),
+            'after_data' => ['order_id' => $order->id, 'warehouse_id' => $this->cn, 'actor_id' => $this->actor->id,
+                'warehouse_work_only' => true, 'approval_reference' => 'QA test authorization'],
+        ]);
+        $this->getJson($orderUrl)->assertOk()->assertJsonPath('pilot_warehouse_work_packages', [$package->id])
+            ->assertJsonPath('finance_hold', true)->assertJsonPath('can_confirm_service_cost', false);
+        $this->postJson($urls['SHOCK_PROTECTION'], $proofs['SHOCK_PROTECTION'])->assertUnprocessable();
+        foreach ($proofs as $proof) {
+            \Illuminate\Support\Facades\Storage::disk('local')->put($proof['evidence'][0], 'QA proof');
+        }
+        $this->postJson($urls['WOOD_PACKING'], $proofs['WOOD_PACKING'])->assertUnprocessable();
+        $this->postJson($urls['SHOCK_PROTECTION'], $proofs['SHOCK_PROTECTION'] + ['confirmed_cost_vnd' => 500])->assertUnprocessable();
+        $role = $this->actor->role;
+        $role->update(['permissions' => ['orders.read']]);
+        $this->actingAs($this->actor->fresh(), 'api');
+        $this->postJson($urls['SHOCK_PROTECTION'], $proofs['SHOCK_PROTECTION'])->assertForbidden();
+        $role->update(['permissions' => ['all']]);
+        $this->actingAs($this->actor->fresh(), 'api');
+        config(['cn_warehouse.batch_warehouse_assignments' => [$this->actor->id => [$this->cn + 100]]]);
+        $this->postJson($urls['SHOCK_PROTECTION'], $proofs['SHOCK_PROTECTION'])->assertForbidden();
+        config(['cn_warehouse.batch_warehouse_assignments' => []]);
+
+        $measure = ['idempotency_key' => (string) Str::uuid(), 'stage' => 'final', 'reason' => 'QA cân sau gia cố',
+            'weight_kg' => '7', 'length_cm' => '22', 'width_cm' => '32', 'height_cm' => '42'];
+        $this->postJson($packageUrl, $measure)->assertUnprocessable();
+        foreach ($urls as $code => $url) {
+            $result = $this->postJson($url, $proofs[$code])->assertOk()->assertJsonPath('status', 'in_progress')
+                ->assertJsonPath('amount_vnd', null)->assertJsonPath('completed_at', null)
+                ->assertJsonPath('calculation_snapshot.warehouse_only_finance_pending', true)
+                ->assertJsonPath('performed_by', $this->actor->id);
+            $work = $result->json('calculation_snapshot.work_confirmed_at');
+            $this->postJson($url, $proofs[$code])->assertOk()->assertJsonPath('calculation_snapshot.work_confirmed_at', $work);
+            $this->postJson($url, array_replace($proofs[$code], ['note' => 'Changed QA evidence note']))->assertConflict();
+        }
+        $final = $this->postJson($packageUrl, $measure)->assertOk()->assertJsonPath('stage', 'final')->json('id');
+        $this->postJson($packageUrl, $measure)->assertOk()->assertJsonPath('id', $final);
+        $this->postJson($packageUrl, ['operation' => 'finish'])->assertOk()->assertJsonPath('status', 'done');
+        $this->assertSame(['initial', 'final'], CnPackageMeasurement::where('cn_package_id', $package->id)->orderBy('id')->pluck('stage')->all());
+        $this->postJson($orderUrl.'/deposit-preview')->assertConflict();
+        $this->assertFalse(app(ConsignmentReadiness::class)->inspect($order)['ready_for_deposit']);
+        try {
+            app(\App\Services\Warehouses\China\ConsignmentDispatch::class)->assertBatchScope(new \App\Models\CnBatch, collect([$package]));
+            $this->fail('Recording warehouse work must not release dispatch.');
+        } catch (\App\Exceptions\CnPackageInputException $exception) {
+            $this->assertSame('CONSIGNMENT_DISPATCH_BLOCKED', $exception->errorCode);
+        }
+        try {
+            app(\App\Services\Orders\ConsignmentSettlement::class)->sourceVouchers([$order->id]);
+            $this->fail('Recording warehouse work must not provide a settlement source.');
+        } catch (\App\Exceptions\ConsignmentSettlementException $exception) {
+            $this->assertStringContainsString(\App\Services\Orders\ConsignmentPilot::MESSAGE, $exception->getMessage());
+        }
+        $order->update(['status' => 'cancelled']);
+        $this->postJson($urls['WOOD_PACKING'], $proofs['WOOD_PACKING'])->assertConflict();
+        $order->update(['status' => 'receiving']);
+        $this->assertDatabaseMissing('order_service_charges', ['order_id' => $order->id]);
+        $this->assertDatabaseMissing('payment_vouchers', ['order_id' => $order->id]);
+        $this->assertSame(2, \App\Models\AuditLog::where('action', 'vas_work_recorded')->where('entity_id', $order->id)->count());
+        $this->actingAs($this->account, 'customer')->withSession(['customer_password_fingerprint' => hash('sha256', $this->account->password)]);
+        $this->getJson('/customer-portal/orders/'.$order->id.'/value-added-services')->assertOk()
+            ->assertJsonPath('services.0.tasks.0.calculation_snapshot.warehouse_only_finance_pending', true)
+            ->assertJsonPath('services.0.tasks.0.amount_vnd', null);
+        $this->get('/customer-portal/value-added-tasks/'.$tasks['WOOD_PACKING']->id.'/evidence/0')->assertOk();
+        $this->getJson('/customer-portal/consignments/'.$order->id)->assertOk()
+            ->assertJsonPath('progress.packages.0.has_final_measurement', true)
+            ->assertJsonPath('readiness.ready_for_deposit', false);
     }
 
     public function test_equal_total_with_missing_and_extra_sku_never_counts_as_complete(): void
@@ -881,6 +1416,42 @@ class ConsignmentVasFoundationTest extends TestCase
         $this->getJson('/customer-portal/consignments')->assertOk()->assertJsonCount(1, 'data');
     }
 
+    public function test_customer_list_with_measured_packages_preserves_per_order_progress(): void
+    {
+        config(['consignment.enabled' => true]);
+        $orders = [];
+        foreach (['legacy', 'settlement_only'] as $kind) {
+            $order = app(ConsignmentIntake::class)->create($this->customer->id, $this->account->id, $this->input());
+            if ($kind === 'legacy') {
+                $detail = $order->consignmentDetail;
+                $snapshot = $detail->warehouse_snapshot;
+                unset($snapshot['payment_policy']);
+                $detail->update(['warehouse_snapshot' => $snapshot]);
+            }
+            $tracking = $order->orderTrackings()->sole();
+            $package = $this->package($order, array_fill_keys($order->items()->pluck('id')->all(), 5));
+            $package->update(['order_tracking_id' => $tracking->id, 'tracking_number' => $tracking->tracking_number,
+                'weight' => 5, 'actual_length' => 20, 'actual_width' => 30, 'actual_height' => 40]);
+            $this->verify($package);
+            if ($kind === 'legacy') app(ConsignmentReceiving::class)->finish($package->id, $this->actor->id);
+            $orders[] = $order;
+        }
+        $readiness = app(ConsignmentReadiness::class);
+        $page = $readiness->inspectPage(Order::whereIn('id', array_column($orders, 'id'))->get());
+        foreach ($orders as $order) $this->assertEquals($readiness->inspect($order), $page[$order->id]);
+        $this->assertSame(1, $page[$orders[0]->id]['assembly']['package_complete']);
+        $this->assertSame(0, $page[$orders[1]->id]['assembly']['package_complete']);
+        $this->actingAs($this->account, 'customer')->withSession(['customer_password_fingerprint' => hash('sha256', $this->account->password)]);
+        $this->getJson('/customer-portal/consignments')->assertOk()->assertJsonCount(2, 'data')->assertJsonPath('stats.total', 2);
+        foreach ($orders as $order) {
+            $this->getJson('/customer-portal/consignments?search='.$order->order_code)->assertOk()->assertJsonCount(1, 'data')
+                ->assertJsonPath('data.0.id', $order->id)->assertJsonPath('stats.total', 2);
+            $this->getJson('/customer-portal/consignments/'.$order->id)->assertOk()->assertJsonPath('order.id', $order->id);
+        }
+        $this->getJson('/customer-portal/consignments?status='.$orders[0]->fresh()->status)->assertOk()->assertJsonCount(2, 'data');
+        $this->getJson('/customer-portal/consignments?status=cancelled')->assertOk()->assertJsonCount(0, 'data')->assertJsonPath('stats.total', 2);
+    }
+
     public function test_rate_api_validates_publishing_and_does_not_modify_purchase(): void
     {
         $role = Role::create(['name' => 'Vas rates QA', 'permissions' => ['purchase_fees.read', 'purchase_fees.update', 'purchase_fees.publish']]);
@@ -911,6 +1482,98 @@ class ConsignmentVasFoundationTest extends TestCase
         $this->verify($package);
     }
 
+
+    public function test_new_consignment_uses_settlement_only_policy_without_creating_a_deposit(): void
+    {
+        $order = app(ConsignmentIntake::class)->create($this->customer->id, $this->account->id, $this->input());
+        $this->assertTrue(\App\Services\Payments\ConsignmentShippingDeposit::settlementOnly($order->consignmentDetail));
+        $this->assertNull($order->consignmentDetail->shipping_deposit_voucher_id);
+        $this->assertSame(0, \App\Models\PaymentVoucher::where('order_id', $order->id)->count());
+        $this->actor->role->update(['permissions' => [...$this->actor->role->permissions, 'payment_vouchers.create']]);
+        $this->actingAs($this->actor->fresh(), 'api');
+        $engine = app(\App\Services\Payments\ConsignmentShippingDeposit::class);
+        foreach ([
+            fn () => $engine->quote($order),
+            fn () => $engine->create($order->id, ['idempotency_key' => (string) Str::uuid(),
+                'scope_hash' => str_repeat('a', 64), 'quote_hash' => str_repeat('b', 64)]),
+        ] as $operation) {
+            try { $operation(); $this->fail('New consignment deposit must be rejected.'); }
+            catch (HttpException $e) { $this->assertSame(409, $e->getStatusCode()); }
+        }
+        $this->assertSame(0, \App\Models\PaymentVoucher::where('order_id', $order->id)->count());
+    }
+
+    public function test_settlement_only_dispatch_and_settlement_keep_finance_hold_and_actual_goods_zero(): void
+    {
+        [$order, $package] = $this->depositReady();
+        $detail = $order->consignmentDetail()->firstOrFail();
+        $detail->update(['warehouse_snapshot' => [...$detail->warehouse_snapshot, 'payment_policy' => 'settlement_only_v1']]);
+        $order->unsetRelation('consignmentDetail');
+        $batch = \App\Models\CnBatch::create(['batch_code' => 'QA-NO-DEPOSIT-'.Str::random(12),
+            'warehouse_id' => $this->cn, 'destination_warehouse_id' => $detail->vn_warehouse_id, 'status' => 'pending']);
+        $batch->forceFill(['cross_border_service_id' => $this->service, 'cross_border_route_id' => $this->route])->save();
+        $dispatch = app(\App\Services\Warehouses\China\ConsignmentDispatch::class);
+        $dispatch->assertBatchScope($batch, collect([$package]));
+        $this->assertSame(0, \App\Models\PaymentVoucher::where('order_id', $order->id)->count());
+        config(['cross_border.customer_billing_enabled' => true]);
+        $settlement = app(\App\Services\Orders\ConsignmentSettlement::class);
+        $vn = $this->receiveAtVietnam($package, 5, function ($taxBatch) {
+        $taxBatch->forceFill(['tax_confirmation_required' => true, 'status' => 'exporting',
+            'journey_status' => 'import_customs_processing', 'departed_at' => now()->subHour()])->save();
+        $this->actor->role->update(['permissions' => [...$this->actor->role->permissions,
+            'cn_batches.read', 'cn_batches.journey_read', 'cn_batches.journey_update', 'cn_batches.customs_import', 'cn_batches.tax_read']]);
+        $actor = $this->actor->fresh();
+        $this->actingAs($actor, 'api');
+        $tax = app(\App\Services\Warehouses\China\ImportTaxEstimate::class);
+        $view = $tax->view($taxBatch);
+        $tax->save($taxBatch, $actor, ['request_key' => (string) Str::uuid(), 'version' => $view['version'],
+            'cargo_token' => $view['cargo_token'], 'items' => array_map(fn ($row) => [
+                'id' => $row['id'], 'customs_value' => '100000', 'duty_rate' => '10', 'vat_rate' => '10',
+                'unsupported' => false, 'note' => 'QA synthetic tax basis'], $view['goods'])]);
+        $savedTax = $tax->view($taxBatch);
+        app(\App\Services\Warehouses\China\BatchJourney::class)->transition($taxBatch->id, [
+            'request_key' => (string) Str::uuid(), 'expected_status' => 'import_customs_processing',
+            'next_status' => 'import_customs_cleared', 'occurred_at' => now()->toIso8601String(),
+            'source' => 'partner_notification', 'reference' => 'QA-NO-DEPOSIT-TAX',
+            'return_occurred_at' => now()->toIso8601String()], $actor);
+        $this->assertSame('estimated', $tax->view($taxBatch)['status']);
+        $taxBatch->forceFill(['status' => 'arrived_vn'])->save();
+        $confirmation = [
+            'customs_record_id' => $tax->view($taxBatch)['customs_record_id'], 'request_key' => (string) Str::uuid(),
+            'tax_reconciled' => '1', 'tax_obligation' => 'fulfilled',
+            'tax_version' => $savedTax['version'], 'cargo_token' => $savedTax['cargo_token']];
+        $url = '/api/cn-batches/'.$taxBatch->id.'/import-tax/confirm';
+        $this->postJson($url, $confirmation)->assertOk()->assertJsonPath('status', 'confirmed');
+        $this->postJson($url, $confirmation)->assertOk();
+        $this->postJson($url, [...$confirmation, 'request_key' => (string) Str::uuid()])->assertConflict();
+        });
+        $settlement->assertPackages(collect([$vn]));
+        $this->assertSame(0, $settlement->availableDeposits([$order->id]));
+        $preview = app(\App\Services\Payments\PaymentVoucherService::class)->preview(['package_ids' => [$vn->id]]);
+        $this->assertSame(0.0, (float) $preview['product_total']);
+        $this->assertSame(0.0, (float) $preview['deposit_applied']);
+        $this->assertGreaterThan(0, $preview['import_duty_total']);
+        $this->assertGreaterThan(0, $preview['import_vat_total']);
+        $this->assertGreaterThan(0, $preview['total_amount'] ?? $preview['gross_total']);
+        $voucher = app(\App\Services\Payments\PaymentVoucherService::class)->create([
+            'package_ids' => [$vn->id], 'request_uuid' => (string) Str::uuid(),
+            'delivery_method' => 'pickup_at_warehouse', 'vn_warehouse_id' => $vn->receipt->vn_warehouse_id,
+            'payment_method_expected' => 'cash', 'customs_tax_quote_hash' => $preview['customs_tax_quote_hash'],
+            'storage_quote_hash' => $preview['storage_quote_hash'],
+        ]);
+        $this->assertSame((int) $preview['total_amount'], (int) $voucher->total_amount);
+        $this->assertSame(0, (int) $voucher->deposit_applied);
+        $this->assertSame(0, $voucher->items()->whereIn('item_type', ['order_amount', 'purchase_fee', 'deposit_applied'])->count());
+        $this->assertGreaterThan(0, $voucher->items()->where('item_type', 'import_duty')->sum('amount'));
+        $this->assertGreaterThan(0, $voucher->items()->where('item_type', 'import_vat')->sum('amount'));
+
+        $detail->update(['warehouse_snapshot' => [...$detail->warehouse_snapshot, 'finance_hold' => true]]);
+        try { $dispatch->assertBatchScope($batch, collect([$package])); $this->fail('Finance hold must gate dispatch.'); }
+        catch (\App\Exceptions\CnPackageInputException $e) { $this->assertStringContainsString(\App\Services\Orders\ConsignmentPilot::MESSAGE, $e->getMessage()); }
+        $this->expectException(HttpException::class);
+        $settlement->assertPackages(collect([$vn]));
+    }
+
     private function depositReady(?string $storageConsent = null, ?\Illuminate\Support\Carbon $receivedAt = null): array
     {
         $role = $this->actor->role;
@@ -927,6 +1590,11 @@ class ConsignmentVasFoundationTest extends TestCase
         $input = $this->input();
         if ($storageConsent !== null) $input['storage_fee_consent_hash'] = $storageConsent;
         $order = app(ConsignmentIntake::class)->create($this->customer->id, $this->account->id, $input);
+        $legacy = $order->consignmentDetail;
+        $snapshot = $legacy->warehouse_snapshot;
+        unset($snapshot['payment_policy']);
+        $legacy->update(['warehouse_snapshot' => $snapshot]);
+        $order->unsetRelation('consignmentDetail');
         $package = $this->package($order, array_fill_keys($order->items()->pluck('id')->all(), 5));
         $tracking = $order->orderTrackings()->sole();
         $package->update(['order_tracking_id' => $tracking->id, 'tracking_number' => $tracking->tracking_number,
@@ -1091,7 +1759,7 @@ class ConsignmentVasFoundationTest extends TestCase
     {
         $order = $this->order();
         $input = ['idempotency_key' => (string) Str::uuid(), 'expected_version' => 1, 'reason' => 'Khách sửa số lượng trước khi gửi hàng.', 'accept_change' => true,
-            'items' => $order->items->map(fn ($item) => ['id' => $item->id, 'product_name' => $item->product_name, 'quantity' => 7, 'declared_value' => '800.25', 'declared_currency' => 'CNY'])->all()];
+            'items' => $order->items->map(fn ($item) => ['id' => $item->id, 'product_name' => $item->product_name, 'quantity' => 7, 'unit_cny' => '114.3214', 'unit_vnd' => '38500'])->all()];
         $engine = app(\App\Services\Orders\ConsignmentAmendment::class);
         $engine->amend($order, $input, $this->account->id, null);
         $engine->amend($order, $input, $this->account->id, null);
@@ -1348,7 +2016,7 @@ class ConsignmentVasFoundationTest extends TestCase
         app(\App\Services\Payments\PaymentVoucherService::class)->cancel($voucher->id, 'QA TEST customer requests a corrected declaration before paying.');
         $this->assertSame('cancelled', $intent->fresh()->status);
         $items = $order->items()->get()->map(fn ($item) => ['id' => $item->id, 'product_name' => $item->product_name, 'quantity' => $item->quantity,
-            'declared_value' => '1200', 'declared_currency' => 'CNY'])->all();
+            'unit_cny' => '240', 'unit_vnd' => '38500'])->all();
         app(\App\Services\Orders\ConsignmentAmendment::class)->amend($order, ['idempotency_key' => (string) Str::uuid(),
             'expected_version' => 1, 'reason' => 'Khách sửa giá trị khai báo trước thanh toán.', 'accept_change' => true, 'items' => $items], $this->account->id, null);
         $new = $engine->create($order->id, ['idempotency_key' => (string) Str::uuid(), 'scope_hash' => $engine->quote($order)['scope_hash'], 'quote_hash' => $engine->quote($order)['quote_hash']]);
@@ -1441,6 +2109,9 @@ class ConsignmentVasFoundationTest extends TestCase
             'responsible_party' => 'customer', 'findings' => 'QA pre-dispatch case without performed work or storage obligation.',
             'proposed_by' => $actor->id, 'approved_by' => $reviewer->id, 'approved_at' => now(), 'version' => 2,
             'evidence_attachment_id' => $evidence->id]);
+        DB::table('consignment_item_declarations')->where('order_id', $order->id)->update([
+            'attributes' => DB::raw("JSON_REMOVE(attributes, '$.declared_unit_vnd')"),
+        ]);
         $items = $order->items()->get()->map(fn ($item) => ['id' => $item->id, 'product_name' => $item->product_name,
             'quantity' => $item->quantity, 'declared_value' => '1300', 'declared_currency' => 'CNY'])->all();
         $change = ['operation' => 'amend', 'expected_version' => 1, 'items' => $items];
@@ -1633,7 +2304,7 @@ class ConsignmentVasFoundationTest extends TestCase
         $destination = DB::table('cross_border_routes')->where('id', $this->route)->value('vn_warehouse_id');
         $partner = DB::table('partner_service_offerings')->where('route_id', $this->route)->where('service_id', $this->service)->value('partner_id');
         $batch = new \App\Models\CnBatch;
-        $batch->forceFill(['batch_code' => 'STORAGE-QA-'.Str::random(10), 'warehouse_id' => $this->cn, 'destination_warehouse_id' => $destination,
+        $batch->forceFill(['tax_confirmation_required' => false, 'batch_code' => 'STORAGE-QA-'.Str::random(10), 'warehouse_id' => $this->cn, 'destination_warehouse_id' => $destination,
             'shipping_type' => 'normal', 'status' => 'arrived_vn', 'cross_border_service_id' => $this->service, 'cross_border_route_id' => $this->route,
             'logistics_partner_id' => $partner, 'total_packages' => 1, 'handed_over_at' => now()->subDays(4)])->save();
         $batch->packages()->attach($cn->id);
@@ -1718,7 +2389,7 @@ class ConsignmentVasFoundationTest extends TestCase
         $actor = $this->actor->fresh();
         $this->actingAs($actor, 'api');
         $input = $this->input();
-        $input['items'][] = ['product_name' => 'QA SKU không được shop giao', 'quantity' => 5, 'declared_value' => '140', 'declared_currency' => 'CNY',
+        $input['items'][] = ['product_name' => 'QA SKU không được shop giao', 'quantity' => 5, 'unit_cny' => '28', 'unit_vnd' => '38500',
             'trackings' => [['code' => 'QA-TRACK-'.Str::uuid(), 'quantity' => 5]]];
         $order = app(ConsignmentIntake::class)->create($this->customer->id, $this->account->id, $input);
         $ids = $order->items()->orderBy('id')->pluck('id')->all();
@@ -1808,6 +2479,9 @@ class ConsignmentVasFoundationTest extends TestCase
             'quantity' => 10, 'evidence' => ['qa-count-proof'], 'note' => 'QA đã ghi nhận kiểm đếm đủ.',
         ]);
         $lockedWork = $task->fresh()->getAttributes();
+        DB::table('consignment_item_declarations')->where('order_id', $order->id)->update([
+            'attributes' => DB::raw("JSON_REMOVE(attributes, '$.declared_unit_vnd')"),
+        ]);
         $amendment = ['operation' => 'amend', 'expected_version' => 3, 'items' => $order->items()->where('quantity', '>', 0)->orderBy('id')->get()
             ->map(fn ($item) => $item->only(['id', 'product_name', 'quantity']) + ['declared_value' => '200.50', 'declared_currency' => 'USD'])->all()];
         $unsafe = $amendment;
@@ -1947,16 +2621,17 @@ class ConsignmentVasFoundationTest extends TestCase
         $settlement->assertPackages(collect([$vn]));
     }
 
-    private function receiveAtVietnam(CnPackage $package, int $weight): \App\Models\VnPackage
+    private function receiveAtVietnam(CnPackage $package, int $weight, ?callable $beforeReceipt = null): \App\Models\VnPackage
     {
         $destination = DB::table('cross_border_routes')->where('id', $this->route)->value('vn_warehouse_id');
         $partner = DB::table('partner_service_offerings')->where('route_id', $this->route)->where('service_id', $this->service)->value('partner_id');
         $batch = new \App\Models\CnBatch;
-        $batch->forceFill(['batch_code' => 'KG-VN-'.Str::random(10), 'warehouse_id' => $this->cn, 'destination_warehouse_id' => $destination,
+        $batch->forceFill(['tax_confirmation_required' => false, 'batch_code' => 'KG-VN-'.Str::random(10), 'warehouse_id' => $this->cn, 'destination_warehouse_id' => $destination,
             'shipping_type' => 'normal', 'status' => 'arrived_vn', 'cross_border_service_id' => $this->service, 'cross_border_route_id' => $this->route,
             'logistics_partner_id' => $partner, 'total_packages' => 1])->save();
         $batch->packages()->attach($package->id);
         $package->forceFill(['service_locked_at' => now()])->save();
+        if ($beforeReceipt) $beforeReceipt($batch);
         $receipt = \App\Models\VnBatchReceipt::create(['cn_batch_id' => $batch->id, 'vn_warehouse_id' => $destination, 'batch_code' => $batch->batch_code,
             'status' => 'confirmed', 'received_at' => now(), 'confirmed_at' => now(), 'total_expected_packages' => 1]);
         return \App\Models\VnPackage::create(['vn_batch_receipt_id' => $receipt->id, 'cn_batch_id' => $batch->id, 'cn_package_id' => $package->id,
@@ -2088,6 +2763,7 @@ class ConsignmentVasFoundationTest extends TestCase
         $rate = \App\Models\ShippingRate::create(['name' => 'Partial QA fixed', 'warehouse_id' => $destination->id, 'valid_from' => now()->subDay(), 'valid_to' => now()->addYear(), 'effective_from' => now()->subDay(), 'status' => 'active']);
         \App\Models\ShippingRateDetail::create(['rate_id' => $rate->id, 'shipping_rate_id' => $rate->id, 'weight_from' => 0, 'weight_to' => 99999, 'min_weight' => 0, 'max_weight' => 99999, 'price_per_kg' => 1000, 'price' => 1000, 'price_type' => 'fixed']);
         $batch = \App\Models\CnBatch::create(['batch_code' => 'PARTIAL-'.Str::random(10), 'warehouse_id' => $this->cn, 'destination_warehouse_id' => $destination->id, 'shipping_type' => 'normal', 'status' => 'arrived_vn']);
+        $batch->forceFill(['tax_confirmation_required' => false])->save(); // Historical partial-settlement fixture.
         $receipt = \App\Models\VnBatchReceipt::create(['cn_batch_id' => $batch->id, 'vn_warehouse_id' => $destination->id, 'batch_code' => $batch->batch_code, 'status' => 'confirmed', 'received_at' => now(), 'confirmed_at' => now(), 'total_expected_packages' => 2]);
         $vouchers = [];
         foreach ($packages as $package) {

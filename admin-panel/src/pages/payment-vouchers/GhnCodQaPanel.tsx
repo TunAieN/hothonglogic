@@ -1,3 +1,4 @@
+import { ghnStatusLabel } from "../../shared/ghn";
 import { useCallback, useEffect, useState } from "react";
 import { Alert, Button, Card, Form, Input, InputNumber, Modal, Space, Table, Tag } from "antd";
 import { client, syncGraphqlAuthToken } from "../../providers/graphqlClient";
@@ -25,12 +26,12 @@ type Overview = { enabled: boolean; can_post_payments: boolean; batches: Batch[]
 type Action = { type: "statement" } | { type: "bank" | "approve"; batch: Batch };
 
 const labels: Record<string, string> = {
-  ready_to_pick: "Chờ lấy hàng", delivered: "Đã giao", delivery_fail: "Giao thất bại", returned: "Đã hoàn",
+  pending: "Chờ thu",
   collected: "Đã thu · chờ GHN chuyển", transferred: "GHN báo đã chuyển",
   awaiting_bank: "Chờ chứng từ ngân hàng", awaiting_review: "Đã ghi tiền về · chờ duyệt",
   disputed: "Có chênh lệch", reconciled: "Đối soát QA cũ · chưa tất toán", settled: "Đã tất toán QA",
 };
-const label = (value?: string) => value ? labels[value] ?? value : "—";
+const label = (value?: string) => value ? labels[value] ?? "Chưa cập nhật" : "—";
 const money = (value?: number) => value == null ? "—" : `${value.toLocaleString("vi-VN")} đ`;
 
 export function GhnCodQaPanel() {
@@ -91,7 +92,7 @@ export function GhnCodQaPanel() {
     extra={<Can permission="payments.confirm"><Button onClick={() => open({ type: "statement" })}>Nhập bảng kê</Button></Can>}>
     <Space orientation="vertical" style={{ width: "100%" }}>
       <Alert type="warning" showIcon title="Chỉ dùng trên MySQL QA. Phê duyệt ghi thanh toán thử vào phiếu và giải phóng hạn mức trong cùng giao dịch." />
-      {!data.can_post_payments && <Alert type="info" title="Tất toán chưa được bật trên QA." />}
+      {!data.can_post_payments && <Alert type="info" title="Tất toán chưa được bật trên môi trường kiểm thử." />}
       {error && !action && <Alert type="error" title={error} />}
       <Table<Batch> rowKey="id" size="small" dataSource={data.batches} scroll={{ x: 850 }} pagination={{ pageSize: 8 }}
         expandable={{ expandedRowRender: (batch) => <div>
@@ -119,9 +120,9 @@ export function GhnCodQaPanel() {
         </Space></Can> },
       ]} />
       <Table<Dispatch> rowKey="id" size="small" dataSource={data.dispatches} pagination={{ pageSize: 8 }} columns={[
-        { title: "ID đối soát", dataIndex: "id" },
+        { title: "mã đối soát", dataIndex: "id" },
         { title: "Vận đơn", dataIndex: "order_code" },
-        { title: "Giao nhận", dataIndex: "carrier_status", render: label },
+        { title: "Giao nhận", dataIndex: "carrier_status", render: (value?: string) => ghnStatusLabel(value) ?? "—" },
         { title: "Thu hộ", render: (_, row) => row.carrier_cod_state ? label(row.carrier_cod_state) : "Chưa thu" },
         { title: "COD", dataIndex: "cod_vnd", render: money },
         { title: "Đối soát", dataIndex: "settlement_status", render: label },
@@ -137,12 +138,12 @@ export function GhnCodQaPanel() {
       {error && <Alert type="error" title={error} />}
       <Form form={form} layout="vertical" onFinish={save} disabled={busy} preserve={false}>
         {action?.type === "statement" && <>
-          <Form.Item name="shop_id" label="Shop ID" rules={required}><InputNumber min={1} precision={0} /></Form.Item>
+          <Form.Item name="shop_id" label="Mã cửa hàng" rules={required}><InputNumber min={1} precision={0} /></Form.Item>
           <Form.Item name="statement_reference" label="Mã bảng kê" rules={required}><Input maxLength={100} /></Form.Item>
           <Form.Item name="period_from" label="Từ ngày" rules={required}><Input type="date" /></Form.Item>
           <Form.Item name="period_to" label="Đến ngày" rules={required}><Input type="date" /></Form.Item>
           <Form.Item name="statement_evidence" label="Mã tham chiếu chứng từ GHN" rules={required}><Input maxLength={250} /></Form.Item>
-          <Form.Item name="lines" label="Dòng vận đơn (JSON)" rules={required} extra="Dùng ID đối soát từ bảng vận đơn. Điều chỉnh khác 0 cần ghi adjustment_reason.">
+          <Form.Item name="lines" label="Dòng vận đơn (JSON)" rules={required} extra="Dùng mã đối soát từ bảng vận đơn. Điều chỉnh khác 0 cần ghi adjustment_reason.">
             <Input.TextArea rows={4} placeholder={'[{"dispatch_id":1,"gross_vnd":120000,"fee_vnd":20000,"adjustment_vnd":0}]'} />
           </Form.Item>
         </>}

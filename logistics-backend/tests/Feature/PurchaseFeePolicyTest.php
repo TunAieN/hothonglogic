@@ -211,4 +211,47 @@ return $card;
         $this->assertSame('estimated', app(PurchaseFeeService::class)->forOrder($order)['status']);
         $this->assertSame('disabled', app(PurchaseFeeService::class)->quote(1000000)['status']);
     }
+
+    public function test_progressive_quote_confirmation_and_version_conflict(): void
+    {
+        $service = app(PurchaseFeeService::class);
+        $this->card();
+        $order = $this->order();
+        $order->forceFill(['product_total_vnd'=>5000000, 'product_total_cny'=>2000])->save();
+        $order->items()->update(['price_cny'=>1000,'quantity'=>1,'subtotal_vnd'=>2500000]);
+        $old = $service->forOrder($order);
+        $card = $this->card();
+        DB::table('fee_rate_cards')->where('id',$card->id)->update(['calculation_method'=>'progressive_tier']);
+        $fee = $service->forOrder($order);
+        $this->assertSame(135000, $fee['final_amount_vnd']);
+        $this->postJson('/api/purchase-fees/preview', ['card_id'=>$card->id,'base_amount_vnd'=>5000000])
+            ->assertOk()->assertJsonPath('gross_amount_vnd',135000)->assertJsonPath('tiers.1.portion_vnd',3000000);
+        foreach ([null, $old['quote_token'], $service->quote(5000001)['quote_token']] as $token) {
+            try {
+                $service->confirm($order,$token);
+                $this->fail('Stale quote accepted');
+            } catch (HttpException $e) {
+                $this->assertSame(409,$e->getStatusCode());
+            }
+        }
+        $charge = $service->confirm($order,$fee['quote_token']);
+        $this->assertSame(135000,$charge->final_amount_vnd);
+        $this->assertNull($charge->percentage);
+        $this->assertSame(75000,$charge->calculation_snapshot['tiers'][1]['fee_vnd']);
+        $this->card();
+        $this->assertSame($charge->id,$service->confirm($order,$fee['quote_token'])->id);
+        $this->assertSame(135000,$service->forOrder($order)['final_amount_vnd']);
+        $this->assertSame(135000,(int)$service->forVoucher([$order->id,$order->id],true)['purchase_fee_total']);
+        $date = now('Asia/Bangkok')->toDateString();
+        $this->actor->role->update(['permissions'=>['revenue_report.read']]);
+        $this->actor->unsetRelation('role');
+        $result=$this->getJson('/api/purchase-fees/report?dateFrom='.$date.'&dateTo='.$date.'&customerId='.$order->customer_id)->assertOk();
+        $this->assertSame(135000,(int)$result->json('totals.incurred'));
+    }
+
+    public function test_rejects_reordered_bands(): void
+    {
+        $this->expectException(HttpException::class);
+        app(PurchaseFeeCalculator::class)->calculate(1,array_reverse($this->bands()),'progressive_tier');
+    }
 }

@@ -2,6 +2,7 @@ export const ORDER_FIELDS = {
   list: `
     id
     order_code
+    refund_cancellation
     approved_by
     approved_at
     approver { id name }
@@ -48,6 +49,7 @@ export const ORDER_FIELDS = {
     id
     service_order_kind
     order_code
+    refund_cancellation
     customer_id
     approved_by
     approved_at
@@ -274,6 +276,7 @@ export const ORDER_FIELDS = {
   mutation: `
     id
     order_code
+    refund_cancellation
     customer_id
     approved_by
     approved_at

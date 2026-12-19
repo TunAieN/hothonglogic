@@ -22,6 +22,13 @@ export const PERMISSION_GROUP_LABELS: Record<string, string> = {
 };
 
 const ACTION_LABELS: Record<string, string> = {
+  tax_read: "Xem bản tính thuế",
+  tax_calculate: "Ghi bản tính thuế",
+  journey_read: "Xem hành trình",
+  journey_update: "Cập nhật hành trình",
+  customs_export: "Xác nhận thông quan xuất khẩu",
+  customs_import: "Xác nhận thông quan nhập khẩu",
+  customs_documents: "Xem chứng từ thông quan",
   send: "Gửi",
   read_all: "Xem lịch sử của mọi người gửi",
   send_bulk: "Gửi nhiều khách hàng",

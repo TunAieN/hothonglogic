@@ -98,6 +98,7 @@ type GhnStagingDispatchView {
   order_code: String
   carrier_status: String
   carrier_cod_state: String
+  partial_return_pending: Boolean!
   reconciliation_state: String
   cod_vnd: Float
   shipping_fee_vnd: Float

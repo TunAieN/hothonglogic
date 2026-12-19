@@ -105,6 +105,7 @@ class DeliveryRequestService
 
         return DeliveryRequest::query()
             ->whereIn('payment_voucher_id', array_values(array_unique(array_map('intval', $voucherIds))))
+            ->whereNull('shipping_task_id')
             ->where('status', DeliveryRequest::STATUS_READY_TO_SHIP)
             ->update(['shipping_task_id' => $task->id, 'status' => DeliveryRequest::STATUS_PROCESSING]);
     }

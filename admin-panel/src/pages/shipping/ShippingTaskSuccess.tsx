@@ -8,7 +8,7 @@ import {
 } from "@ant-design/icons";
 import dayjs from "dayjs";
 import { printShippingTaskGhnLabel, shippingErrorMessage, type finishShippingDispatchDraft } from "./api";
-import { formatVnd, formatWeight, taskStatusLabels } from "./helpers";
+import { formatVnd, formatWeight, ghnStatusLabel, taskStatusLabels } from "./helpers";
 import "./dispatch-result.css";
 
 type Result = Awaited<ReturnType<typeof finishShippingDispatchDraft>>;
@@ -64,8 +64,8 @@ export function ShippingTaskSuccess({ result, onCheck }: { result: Result; onChe
   };
 
   const taskPath = `/shipping/tasks/${task.id}`;
-  const status = taskStatusLabels[task.status] || task.status;
-  const isPreparing = task.status === "preparing";
+  const status = taskStatusLabels[task.dispatch_phase || task.status] || task.status;
+  const awaitsHandover = task.dispatch_phase === "awaiting_handover";
   const ghnPending = ghnError ? "Cần xác minh kết quả GHN" : "Chưa được cấp mã";
   const stats = [
     { label: "Số đơn hàng", value: task.order_count ?? "—", icon: <FileTextOutlined />, tone: "blue" },
@@ -80,8 +80,8 @@ export function ShippingTaskSuccess({ result, onCheck }: { result: Result; onChe
     { label: "Người nhận", value: task.delivery_address?.receiver_name },
     { label: "Địa chỉ giao hàng", value: task.delivery_address?.full_address || task.delivery_address?.address_line },
     { label: "Trạng thái GHN", value: <div className="dispatch-result__status">
-      {label?.carrier_status ? <Tag color="blue">{label.carrier_status}</Tag> : <span>{ghnCode ? "Chờ GHN cập nhật" : ghnPending}</span>}
-      {task.ghn?.mode === "test" && <Tag>GHN Staging</Tag>}
+      {label?.carrier_status ? <Tag color="blue">{ghnStatusLabel(label.carrier_status)}</Tag> : <span>{ghnCode ? "Chờ GHN cập nhật" : ghnPending}</span>}
+      {task.ghn?.mode === "test" && <Tag>GHN thử nghiệm</Tag>}
     </div> },
     { label: "Ngày tạo vận đơn", value: label?.created_at && dayjs(label.created_at).isValid() ? dayjs(label.created_at).format("DD/MM/YYYY HH:mm") : undefined },
     { label: "Cước GHN lúc tạo", value: displayNumber(label?.create_fee_vnd, formatVnd) },
@@ -91,7 +91,7 @@ export function ShippingTaskSuccess({ result, onCheck }: { result: Result; onChe
   return <div className="dispatch-result">
     <div className="dispatch-result__hero">
       <span className="dispatch-result__check" aria-hidden="true"><CheckOutlined /></span>
-      <h2>Tạo nhiệm vụ xuất hàng thành công</h2>
+      <h2>{result.message}</h2>
       <p>{status ? <>Nhiệm vụ đã được tạo. Trạng thái hiện tại là <strong>{status}</strong>.</> : "Nhiệm vụ đã được tạo."}</p>
     </div>
 
@@ -123,7 +123,7 @@ export function ShippingTaskSuccess({ result, onCheck }: { result: Result; onChe
         <ol className="dispatch-result__timeline">
           <li data-state="done">
             <span aria-hidden="true"><CheckOutlined /></span>
-            <div><strong>Tạo nhiệm vụ thành công</strong><p>{task.task_code ? `Đã lưu nhiệm vụ xuất hàng ${task.task_code}.` : "Đã lưu nhiệm vụ xuất hàng."}</p></div>
+            <div><strong>{result.recovered ? "Đã xác nhận ở lần gửi trước" : "Tạo nhiệm vụ thành công"}</strong><p>{task.task_code ? `Đã lưu nhiệm vụ xuất hàng ${task.task_code}.` : "Đã lưu nhiệm vụ xuất hàng."}</p></div>
           </li>
           <li data-state={ghnError ? "review" : ghnCode ? "done" : "pending"}>
             <span aria-hidden="true">{ghnError ? <InfoCircleOutlined /> : ghnCode ? <CheckOutlined /> : <EllipsisOutlined />}</span>
@@ -136,8 +136,8 @@ export function ShippingTaskSuccess({ result, onCheck }: { result: Result; onChe
           </li>
           <li data-state="pending">
             <span aria-hidden="true"><EllipsisOutlined /></span>
-            <div><strong>{isPreparing ? "Sẵn sàng theo dõi và xử lý" : "Theo dõi nhiệm vụ"}</strong>
-              <p>{isPreparing ? "Mở chi tiết nhiệm vụ để tiếp tục chuẩn bị xuất hàng." : "Mở chi tiết để xem trạng thái và các thao tác hiện khả dụng."}</p>
+            <div><strong>{awaitsHandover ? "Chờ bàn giao" : "Theo dõi nhiệm vụ"}</strong>
+              <p>{awaitsHandover ? "Mở chi tiết để xác nhận khi đã bàn giao kiện cho đơn vị vận chuyển." : "Mở chi tiết để xem trạng thái và các thao tác hiện khả dụng."}</p>
             </div>
           </li>
         </ol>

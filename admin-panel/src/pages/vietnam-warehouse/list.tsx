@@ -149,6 +149,10 @@ export const VietnamWarehousePage = () => {
   const handleReset = () => { filterForm.resetFields(); setFilters({}); if (activeTab === "stored") void loadPackages("stored", 1, storedPage.perPage, {}); if (activeTab === "errors") void loadPackages("error", 1, errorPage.perPage, {}); };
 
   const lookupBatch = async (batchCode: string) => { const payload = await fetchVietnamWarehouseReceipt(batchCode.trim()); applyReceipt(payload); return payload; };
+  useEffect(() => {
+    const code = new URLSearchParams(window.location.search).get("receive_batch");
+    if (code) receiveForm.setFieldsValue({ batchCode: code });
+  }, [receiveForm]);
   const handleOpenBatch = async ({ batchCode }: { batchCode: string }) => { if (!batchCode.trim()) return message.warning("Vui lòng nhập mã lô hàng."); setLookupLoading(true); try { const payload = await lookupBatch(batchCode); if (payload.receipt?.status === "confirmed") setReceiveOpen(true); else setBatchInfoOpen(true); } catch (error) { message.error(getErrorMessage(error)); } finally { setLookupLoading(false); } };
   const openBatchDetail = async (batchCode: string) => { setLookupLoading(true); try { const payload = await lookupBatch(batchCode); if (payload.receipt && !payload.receipt.warehouseId && payload.receipt.status !== "confirmed") setBatchInfoOpen(true); else setReceiveOpen(true); } catch (error) { message.error(getErrorMessage(error)); } finally { setLookupLoading(false); } };
   const openWarehouseCorrection = async () => {

@@ -78,7 +78,7 @@ return [
 
     'timezone' => 'UTC',
 
-    'business_timezone' => env('BUSINESS_TIMEZONE', 'Asia/Bangkok'),
+    'business_timezone' => env('BUSINESS_TIMEZONE', 'Asia/Ho_Chi_Minh'),
 
     /*
     |--------------------------------------------------------------------------

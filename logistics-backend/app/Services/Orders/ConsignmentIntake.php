@@ -37,8 +37,8 @@ final class ConsignmentIntake
             'items.*.trackings.*.code' => 'required|string|max:100|regex:/^[^\s\p{C}]+$/u',
             'items.*.trackings.*.quantity' => 'required|integer|min:1|max:100000',
             'images' => 'array|max:100', 'images.*' => 'required|image|mimes:jpg,jpeg,png,webp|max:2048|dimensions:max_width=6000,max_height=6000',
-            'items.*.declared_value' => 'nullable|decimal:0,4|min:0|max:9999999999999',
-            'items.*.declared_currency' => 'required_with:items.*.declared_value|nullable|in:CNY,VND,USD',
+            'items.*.unit_cny' => ConsignmentDeclaredMoney::CNY_RULE,
+            'items.*.unit_vnd' => ConsignmentDeclaredMoney::VND_RULE,
             ...ValueAddedService::inputRules(),
         ], [
             'items.*.trackings.required' => 'Nhập mã vận đơn nội địa Trung Quốc cho sản phẩm.',
@@ -131,15 +131,23 @@ final class ConsignmentIntake
                 $offering = app(CrossBorderShipping::class)->offerings()->with('route')->where('service_id', $data['cross_border_service_id'])
                     ->where('route_id', $data['cross_border_route_id'])->whereHas('route', fn ($q) => $q->where('cn_warehouse_id', $warehouse->id))->first();
                 abort_unless($offering, 422, 'Tuyến/phương thức không phù hợp kho ký gửi.');
+                $configuredAddress = ConsignmentWarehouseAddress::configured($warehouse);
+                $localDemo = ConsignmentWarehouseAddress::isLocalDemo($configuredAddress);
+                abort_if($localDemo && ((! $pilot && ! ConsignmentWarehouseAddress::localDemoStandardIntake())
+                    || ! $warehouse->consignment_enabled), 422,
+                    'Kho minh họa không khả dụng cho phiên khai báo này.');
                 if ($pilot) {
                     ConsignmentPilot::assertChoice((int) $warehouse->id, (int) $offering->route_id, (int) $offering->service_id, (int) $offering->route->vn_warehouse_id);
                     abort_unless(collect(app(CrossBorderShipping::class)->customerOptions())->contains(fn ($option) =>
                         (int) $option['route_id'] === (int) $offering->route_id && (int) $option['id'] === (int) $offering->service_id),
                         422, 'Phương thức thử chưa có bảng cước hợp lệ.');
-                    $address = ['finance_hold' => true, 'instructions' => ConsignmentPilot::MESSAGE];
+                    $address = ['finance_hold' => true, 'finance_hold_reason' => ConsignmentPilot::HOLD_REASON,
+                        'instructions' => ConsignmentPilot::MESSAGE];
                 } else {
-                    $address = json_decode($warehouse->getRawOriginal('consignment_address') ?? 'null', true, flags: JSON_THROW_ON_ERROR);
-                    abort_unless($address && filled($address['recipient'] ?? null) && filled($address['phone'] ?? null) && filled($address['address_zh'] ?? null), 422, 'Kho chưa có địa chỉ tiếp nhận đầy đủ.');
+                    $address = $configuredAddress;
+                    abort_unless(filled($customer->code) && filled($address['recipient'] ?? null)
+                        && filled($address['phone'] ?? null) && filled($address['address_zh'] ?? null), 422, 'Kho chưa có địa chỉ tiếp nhận đầy đủ.');
+                    $address['recipient'] = 'VT-'.$customer->code;
                 }
                 $order = Order::create(['order_code' => 'KG-'.Str::upper((string) Str::ulid()), 'customer_id' => $customerId,
                     'creation_source' => $accountId ? Order::SOURCE_CUSTOMER_PORTAL : Order::SOURCE_ADMIN_PORTAL,
@@ -153,6 +161,7 @@ final class ConsignmentIntake
                         + ['price_cny' => 0, 'subtotal_cny' => 0, 'unit_price_vnd' => 0, 'subtotal_vnd' => 0]);
                     $itemIds[$position] = $item->id;
                     $attributes = collect($row)->only(['category', 'sku'])->filter(fn ($value) => filled($value))->all();
+                    $attributes['declared_unit_vnd'] = ConsignmentDeclaredMoney::multiply((string) $row['unit_vnd'], 1);
                     if (isset($images[$position])) {
                         $path = $images[$position]->store('consignment-product-images', 'local');
                         abort_unless($path, 503, 'Chưa thể lưu ảnh sản phẩm. Vui lòng thử lại.');
@@ -160,13 +169,14 @@ final class ConsignmentIntake
                         $attributes['image_path'] = $path;
                     }
                     DB::table('consignment_item_declarations')->insert(['order_id' => $order->id, 'order_item_id' => $item->id,
-                        'declared_value' => $row['declared_value'] ?? null, 'declared_currency' => $row['declared_currency'] ?? null,
+                        'declared_value' => ConsignmentDeclaredMoney::multiply((string) $row['unit_cny'], (int) $row['quantity']), 'declared_currency' => 'CNY',
                         'attributes' => $attributes ? json_encode($attributes, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) : null,
                         'created_at' => now(), 'updated_at' => now()]);
                 }
                 OrderConsignmentDetail::create(['order_id' => $order->id, 'cn_warehouse_id' => $warehouse->id,
                     'vn_warehouse_id' => $offering->route->vn_warehouse_id, 'route_id' => $offering->route_id, 'transport_service_id' => $offering->service_id,
                     'customer_code' => $customer->code, 'warehouse_snapshot' => array_replace($address, [
+                        'payment_policy' => 'settlement_only_v1',
                         'storage_policies' => $storagePolicies, 'storage_fee_consent_hash' => $agreedStorage,
                         ...($deliveryAddress ? ['vn_delivery_address' => $deliveryAddress] : []),
                     ]), 'terms_version' => $data['terms_version'],

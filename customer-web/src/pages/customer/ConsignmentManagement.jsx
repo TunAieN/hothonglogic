@@ -1,3 +1,4 @@
+import { groupVnd, vndTextInput } from './consignmentDeclaredMoney.js';
 import { useRef, useState } from 'react';
 import { Copy, Truck } from 'lucide-react';
 import { amendConsignmentDeclaration, getConsignment, updateConsignmentTrackings } from '../../api/customerPortal.js';
@@ -18,9 +19,12 @@ export default function ConsignmentManagement({ detail, onRefresh, section, onCo
   const change = work => { key.current = crypto.randomUUID(); work(); };
   const start = mode => {
     setEditing(mode); setReason(''); setAccepted(false); setError(''); key.current = crypto.randomUUID();
-    setItems(activeItems.map(item => ({ id: item.id, product_name: item.product_name, quantity: item.quantity,
-      declared_value: detail.declared_items?.find(row => row.order_item_id === item.id)?.declared_value ?? '',
-      declared_currency: detail.declared_items?.find(row => row.order_item_id === item.id)?.declared_currency || 'CNY' })));
+    setItems(activeItems.map(item => {
+      const values = detail.declared_items?.find(row => row.order_item_id === item.id);
+      return { id: item.id, product_name: item.product_name, quantity: item.quantity,
+        declared_value: values?.declared_value ?? '', declared_currency: values?.declared_currency || 'CNY',
+        dual: values?.unit_cny != null && values?.unit_vnd != null, unit_cny: values?.unit_cny ?? '', unit_vnd: values?.unit_vnd ?? '' };
+    }));
     setTrackings((detail.trackings || []).map(row => ({ id: row.id, tracking_number: row.tracking_number, carrier: row.carrier || '',
       items: (row.tracking_items || []).map(item => ({ order_item_id: item.order_item_id, quantity: item.quantity })) })));
   };
@@ -29,7 +33,9 @@ export default function ConsignmentManagement({ detail, onRefresh, section, onCo
     try {
       if (editing === 'declaration') await amendConsignmentDeclaration(detail.order.id, { idempotency_key: key.current,
         expected_version: detail.declaration.declaration_version, reason, accept_change: accepted,
-        items: items.map(item => ({ ...item, quantity: Number(item.quantity), declared_value: item.declared_value === '' ? null : String(item.declared_value) })) });
+        items: items.map(item => ({ id: item.id, product_name: item.product_name, quantity: Number(item.quantity),
+          ...(item.dual ? { unit_cny: item.unit_cny, unit_vnd: item.unit_vnd }
+            : { declared_value: item.declared_value === '' ? null : String(item.declared_value), declared_currency: item.declared_currency }) })) });
       else await updateConsignmentTrackings(detail.order.id, { reason, trackings: trackings.map(row => ({ ...row,
         items: row.items.filter(item => Number(item.quantity) > 0).map(item => ({ order_item_id: Number(item.order_item_id), quantity: Number(item.quantity) })) })) });
       onRefresh(await getConsignment(detail.order.id)); setEditing('');
@@ -63,8 +69,15 @@ export default function ConsignmentManagement({ detail, onRefresh, section, onCo
         {editing === 'declaration' ? items.map((item, index) => <fieldset key={item.id} className={styles.item}><legend>Sản phẩm #{item.id}</legend><div className={styles.grid}>
           <label>Tên sản phẩm<input required maxLength={255} value={item.product_name} onChange={event => change(() => setItems(rows => rows.map((row, i) => i === index ? { ...row, product_name: event.target.value } : row)))} /></label>
           <label>Số lượng<input required type="number" min="1" max="100000" step="1" value={item.quantity} onChange={event => change(() => setItems(rows => rows.map((row, i) => i === index ? { ...row, quantity: event.target.value } : row)))} /></label>
+          {item.dual ? <>
+            <label>Đơn giá (CNY)<input required inputMode="decimal" value={item.unit_cny} onChange={event => change(() => setItems(rows =>
+              rows.map((row, i) => i === index ? { ...row, unit_cny: event.target.value.replace(',', '.') } : row)))} /></label>
+            <label>Đơn giá thực trả (VND)<input required inputMode="numeric" value={groupVnd(item.unit_vnd)} onChange={event => change(() => setItems(rows =>
+              rows.map((row, i) => i === index ? { ...row, unit_vnd: vndTextInput(event, row.unit_vnd) } : row)))} /></label>
+          </> : <>
           <label>Giá trị khai báo<input type="number" min="0" step="0.0001" value={item.declared_value} onChange={event => change(() => setItems(rows => rows.map((row, i) => i === index ? { ...row, declared_value: event.target.value } : row)))} /></label>
           <label>Tiền tệ<select value={item.declared_currency} onChange={event => change(() => setItems(rows => rows.map((row, i) => i === index ? { ...row, declared_currency: event.target.value } : row)))}>{['CNY', 'VND', 'USD'].map(currency => <option key={currency}>{currency}</option>)}</select></label>
+          </>}
         </div></fieldset>) : <>
           {trackings.map((tracking, index) => <fieldset key={tracking.id || `new-${index}`} className={styles.item}><legend>Vận đơn {index + 1}</legend><div className={styles.grid}>
             <label>Mã vận đơn<input required maxLength={100} value={tracking.tracking_number} onChange={event => setTrackings(rows => rows.map((row, i) => i === index ? { ...row, tracking_number: event.target.value } : row))} /></label>
@@ -78,7 +91,17 @@ export default function ConsignmentManagement({ detail, onRefresh, section, onCo
         <div className={styles.actions}><button className={styles.primary} disabled={busy}>{busy ? 'Đang lưu…' : 'Lưu thay đổi'}</button><button type="button" disabled={busy} onClick={() => setEditing('')}>Đóng</button></div>
       </form>}
     </section>}
-    {(!section || section === 'finance') && snapshot && <section className={styles.section}><h2>Cọc vận chuyển</h2><p>Cước quốc tế dự kiến {money(snapshot.shipping_total_vnd)} · Tỷ lệ cọc {snapshot.policy.percent}%</p><p>{snapshot.zero_deposit_confirmed ? 'Không yêu cầu cọc theo chính sách đã khóa.' : deposit?.status === 'cancelled' ? 'Phiếu cọc này đã hủy.' : <>Yêu cầu đặt cọc: <strong>{money(snapshot.deposit_amount_vnd)}</strong></>}</p><p>Cước còn lại dự kiến: {money(snapshot.remaining_shipping_vnd)}</p>{deposit && <p>Đã thanh toán {money(deposit.paid_amount)} · Còn phải thanh toán {money(deposit.remaining_amount)}</p>}{detail.shipping_deposit.shipping_deposit_voucher_id && <a href={`/tai-khoan/thanh-toan-don?voucher=${detail.shipping_deposit.shipping_deposit_voucher_id}`}>Xem phiếu và thanh toán</a>}</section>}
+    {(!section || section === 'finance') && snapshot && detail.deposit_required !== false && <section className={styles.section}>
+      <h2>Cọc vận chuyển</h2>
+      {snapshot.shipping_total_vnd != null && <p>Cước quốc tế dự kiến {money(snapshot.shipping_total_vnd)}
+        {snapshot.policy?.percent != null && <> · Tỷ lệ cọc {snapshot.policy.percent}%</>}</p>}
+      {snapshot.zero_deposit_confirmed ? <p>Không yêu cầu cọc theo chính sách đã khóa.</p>
+        : deposit?.status === 'cancelled' ? <p>Phiếu cọc này đã hủy.</p>
+        : snapshot.deposit_amount_vnd != null && <p>Yêu cầu đặt cọc <strong>{money(snapshot.deposit_amount_vnd)}</strong></p>}
+      {snapshot.remaining_shipping_vnd != null && <p>Cước còn lại dự kiến {money(snapshot.remaining_shipping_vnd)}</p>}
+      {deposit && <p>Đã thanh toán {money(deposit.paid_amount)} · Còn phải thanh toán {money(deposit.remaining_amount)}</p>}
+      {detail.shipping_deposit.shipping_deposit_voucher_id && <a href={`/tai-khoan/thanh-toan-don?voucher=${detail.shipping_deposit.shipping_deposit_voucher_id}`}>Xem phiếu và thanh toán</a>}
+    </section>}
     {(!section || section === 'storage') && <section className={styles.section}><h2>Theo dõi lưu kho</h2>{!detail.storage?.length && <p>Chưa có kiện lưu kho.</p>}{detail.storage?.map(row => <div key={`${row.site}:${row.vn_package_id ?? row.cn_package_id}`} className={styles.service}><strong>Kiện #{row.cn_package_id} · Kho {row.site === 'cn' ? 'Trung Quốc' : 'Việt Nam'}</strong><p>{new Date(row.received_at).toLocaleDateString('vi-VN')} · {row.storage_days} ngày lưu kho · {({ free: 'Trong thời gian miễn phí', due_soon: 'Sắp hết miễn phí', overdue: 'Quá thời gian miễn phí', departed: 'Đã rời kho', unconfigured: 'Chưa có chính sách thời gian miễn phí' })[row.state]}</p>{row.free_until && <p>Miễn phí đến {row.free_until}</p>}{row.fee_vnd != null && <p>{row.billable_days} ngày tính phí đến {row.fee_calculated_through} · <strong>{money(row.fee_vnd)}</strong></p>}<p>{row.fee_notice}</p></div>)}</section>}
   </>;
 }

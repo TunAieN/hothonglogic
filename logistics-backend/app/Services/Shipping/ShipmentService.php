@@ -15,15 +15,17 @@ class ShipmentService
     {
         BusinessWriteGuard::assertEnabled(__METHOD__);
 
-        if (! $request->shipping_task_id || ! in_array($request->status, [DeliveryRequest::STATUS_PROCESSING, DeliveryRequest::STATUS_READY_TO_SHIP], true)) {
-            throw new HttpException(422, 'Yêu cầu giao hàng chưa gắn với nhiệm vụ xuất hợp lệ.');
-        }
         $carrier = strtoupper(trim((string) ($input['carrier_code'] ?? $request->preferred_carrier ?? '')));
         if ($carrier === '') {
             throw new HttpException(422, 'Vui lòng chọn hãng vận chuyển.');
         }
 
         return DB::transaction(function () use ($request, $input, $carrier) {
+            $current = DeliveryRequest::query()->lockForUpdate()->findOrFail($request->id);
+            if (! $current->shipping_task_id || $current->shipping_task_id !== $request->shipping_task_id
+                || ! in_array($current->status, [DeliveryRequest::STATUS_PROCESSING, DeliveryRequest::STATUS_READY_TO_SHIP], true)) {
+                throw new HttpException(422, 'Yêu cầu giao hàng chưa gắn với nhiệm vụ xuất hợp lệ.');
+            }
             $shipment = Shipment::query()->create([
                 'delivery_request_id' => $request->id,
                 'carrier_code' => $carrier,
@@ -35,7 +37,7 @@ class ShipmentService
                 'width' => $input['width'] ?? null,
                 'height' => $input['height'] ?? null,
                 'status' => Shipment::STATUS_PENDING,
-                'raw_response' => $input['raw_response'] ?? null,
+                'raw_response' => ['shipping_task_id' => $current->shipping_task_id] + (array) ($input['raw_response'] ?? []),
             ]);
             ShipmentTrackingEvent::query()->create([
                 'shipment_id' => $shipment->id,

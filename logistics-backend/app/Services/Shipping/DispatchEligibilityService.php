@@ -32,9 +32,13 @@ final class DispatchEligibilityService
             $codMethods = [];
         }
         $checkoutApprovals = $installed ? $this->checkoutApprovals() : [];
-        $packages->whereDoesntHave('exportItem')->where(function (Builder $eligible) use ($installed, $settledVoucherRequired, $allowLegacyWithoutVoucher, $codMethods, $checkoutApprovals) {
+        $packages->whereDoesntHave('paymentVoucher.deliveryRequest', fn ($r) => $r->where('delivery_method', DeliveryRequest::METHOD_PICKUP))
+            ->whereDoesntHave('exportItem')->where(function (Builder $eligible) use ($installed, $settledVoucherRequired, $allowLegacyWithoutVoucher, $codMethods, $checkoutApprovals) {
             $eligible->where(function (Builder $paid) use ($settledVoucherRequired, $allowLegacyWithoutVoucher, $installed) {
                 $paid->where('payment_status', 'paid')->where('delivery_status', 'ready_for_delivery');
+                $paid->where(fn (Builder $inspection) => $inspection->whereNull('inspection_status')->orWhere('inspection_status', VnPackage::STATUS_INSPECTED))
+                    ->where(fn (Builder $resolution) => $resolution->whereNull('error_resolution_status')->orWhere('error_resolution_status', 'resolved'));
+                $paid->whereDoesntHave('paymentVoucher.deliveryRequest', fn (Builder $request) => $request->whereNotNull('shipping_task_id'));
                 if ($settledVoucherRequired) {
                     $paid->where(function (Builder $payment) use ($allowLegacyWithoutVoucher) {
                         if ($allowLegacyWithoutVoucher) {
@@ -165,7 +169,9 @@ final class DispatchEligibilityService
             || (float) $voucher->remaining_amount <= 0 || (float) $voucher->remaining_amount > (int) $case->approved_vnd
             || $request?->delivery_method !== DeliveryRequest::METHOD_DELIVERY || $request->shipping_task_id
             || $request->status !== DeliveryRequest::STATUS_AWAITING_PAYMENT
-            || VnPackage::query()->where('payment_voucher_id', $voucher->id)->count() !== $packages->count()) {
+            || VnPackage::query()->where('payment_voucher_id', $voucher->id)
+                ->where(fn (Builder $state) => $state->whereNull('delivery_status')->orWhere('delivery_status', '!=', 'delivered'))
+                ->count() !== $packages->count()) {
             throw new HttpException(422, 'Quyền xuất trả sau đã thay đổi hoặc chưa chọn đủ kiện trong phiếu.');
         }
         if ($this->isCod($case)) {
@@ -187,11 +193,18 @@ final class DispatchEligibilityService
 
     public function queueCodReason(PaymentCollectionAuthorization $case, PaymentVoucher $voucher): ?string
     {
+        if (in_array($case->status, ['approved', 'requested'], true)
+            && $case->approval_expires_at && ! $case->approval_expires_at->isFuture()) {
+            return 'Phê duyệt COD trước đó đã hết hạn. Cần xét duyệt lại COD.';
+        }
+        if ($case->vip_cod_released_at && $case->status === 'requested') {
+            return 'Quyền COD trước đó đã được giải phóng. Cần xét duyệt lại COD.';
+        }
         if ($case->status === 'requested') {
             $reasons = $this->collection->codBlockReasons($voucher, $case);
 
             return $this->collection->canRecheckCheckout($voucher, $case)
-                ? ($reasons !== [] ? implode(' ', $reasons) : null) : $case->decision_reason;
+                ? ($reasons !== [] ? implode(' ', $reasons) : 'COD đang chờ xét duyệt.') : $case->decision_reason;
         }
         if ($case->status === 'approved') {
             try {
@@ -203,6 +216,39 @@ final class DispatchEligibilityService
         }
 
         return $case->decision_reason;
+    }
+
+    public function releasedPackageBlockReason(VnPackage $package): string
+    {
+        if (! $package->received_at || ! in_array($package->inspection_status, [null, VnPackage::STATUS_INSPECTED], true)
+            || ! in_array($package->error_resolution_status, [null, 'resolved'], true)) {
+            return 'Kiện chưa hoàn tất nhận kho, kiểm tra hoặc xử lý ngoại lệ.';
+        }
+        $voucher = $package->paymentVoucher;
+        $request = $voucher?->deliveryRequest;
+        if ($request?->shipping_task_id) {
+            return 'Yêu cầu giao hàng đang gắn với nhiệm vụ khác.';
+        }
+        if ($request?->delivery_method === DeliveryRequest::METHOD_PICKUP) {
+            return 'Khách nhận hàng tại kho. Xử lý trong luồng nhận tại kho.';
+        }
+        $case = $voucher?->relationLoaded('collectionAuthorization') ? $voucher->collectionAuthorization : null;
+        if ($package->payment_status !== 'paid' && $case?->method === 'postpaid') {
+            return match (true) {
+                $case->status !== 'approved' => 'Quyền trả sau chưa được duyệt.',
+                ! $case->approval_expires_at?->isFuture() => 'Quyền trả sau đã hết hạn.',
+                (float) $case->approved_vnd < (float) $voucher->remaining_amount => 'Hạn mức trả sau không đủ cho số tiền còn phải trả.',
+                default => 'Phiếu trả sau chưa đáp ứng điều kiện xuất. Kiểm tra phiếu và yêu cầu giao hàng.',
+            };
+        }
+        if ($package->payment_status !== 'paid' && $this->isCod($case)) {
+            return $this->queueCodReason($case, $voucher) ?? 'Phiếu COD chưa đáp ứng điều kiện xuất. Kiểm tra phê duyệt và yêu cầu giao hàng.';
+        }
+        if ($package->payment_status !== 'paid' || ($voucher && $voucher->status !== PaymentVoucher::STATUS_PAID)) {
+            return 'Kiện hoặc phiếu thanh toán chưa tất toán.';
+        }
+
+        return 'Kiện chưa đáp ứng điều kiện chờ xuất. Kiểm tra tình trạng kiện và phiếu thanh toán.';
     }
 
     public function voucherReadiness(PaymentVoucher $voucher, ?PaymentCollectionAuthorization $case): string
@@ -285,7 +331,7 @@ final class DispatchEligibilityService
 
     public function reserve(ShippingTask $task, PaymentCollectionAuthorization $case): void
     {
-        $case->update(['shipping_task_id' => $task->id, ...($this->isCod($case) ? ['returned_at' => null] : [])]);
+        $case->update(['shipping_task_id' => $task->id, 'returned_at' => null, 'failed_at' => null]);
         if ($case->vip_cod_snapshot) {
             $assessment = $this->vipCod->authorize($case->voucher, (int) $case->approved_vnd, lock: true,
                 requireCarrier: ! $this->collection->usesInternalCod($case->voucher, $case->method));
@@ -332,7 +378,7 @@ final class DispatchEligibilityService
             $this->collection->audit($case, 'dispatch_handover', ['task_id' => $task->id]);
         }
         if ($status === ShippingTask::STATUS_COMPLETED) {
-            $case->update(['delivered_at' => now(), 'due_at' => now()->addDays((int) $case->payment_term_days)]);
+            $case->update(['delivered_at' => $case->delivered_at ?? now(), 'due_at' => $case->due_at ?? now()->addDays((int) $case->payment_term_days)]);
             $this->collection->audit($case, 'dispatch_delivered', ['task_id' => $task->id]);
         }
         if ($status === ShippingTask::STATUS_CANCELLED) {
@@ -343,11 +389,7 @@ final class DispatchEligibilityService
             if ($this->isCod($case) && Schema::hasTable('ghn_staging_dispatches')) {
                 GhnStagingDispatch::query()->where('shipping_task_id', $task->id)->where('state', 'retryable')->update(['state' => 'released']);
             }
-            $case->forceFill(['shipping_task_id' => null, ...($case->vip_cod_snapshot ? [
-                'status' => 'requested', 'vip_cod_released_at' => now(), 'approved_vnd' => null,
-                'decision_reason' => 'Đã hủy nhiệm vụ trước bàn giao. Cần xét duyệt lại COD.',
-            ] : [])])->save();
-            $this->collection->audit($case, 'dispatch_released', ['task_id' => $task->id]);
+            $this->detachCancelledDispatch($task, $case);
 
             return $voucher->status === PaymentVoucher::STATUS_PAID ? 'ready_for_delivery' : 'waiting_payment';
         }
@@ -355,9 +397,43 @@ final class DispatchEligibilityService
         return null;
     }
 
-    public function archiveExportReservation(ShippingTask $task): void
+    public function detachCancelledDispatch(ShippingTask $task, PaymentCollectionAuthorization $case): void
     {
-        foreach ($task->exportSlip?->items ?? [] as $item) {
+        // The approval already accounts for this voucher in the customer's exposure.
+        // Releasing an export must only remove the task association.
+        $case->update(['shipping_task_id' => null]);
+        $this->collection->audit($case, 'dispatch_released', [
+            'task_id' => $task->id,
+            'approved_vnd' => $case->approved_vnd,
+            'approval_expires_at' => $case->approval_expires_at?->toIso8601String(),
+        ]);
+    }
+
+    public function recordPartialDelivery(ShippingTask $task): void
+    {
+        if (! $this->collection->installed()) {
+            return;
+        }
+        $case = PaymentCollectionAuthorization::query()->where('shipping_task_id', $task->id)->lockForUpdate()->first();
+        if ($case?->method === 'postpaid' && ! $case->due_at) {
+            $case->update(['due_at' => now()->addDays((int) $case->payment_term_days)]);
+            $this->collection->audit($case, 'dispatch_partially_delivered', ['task_id' => $task->id]);
+        }
+    }
+
+    public function markDeliveryFailure(ShippingTask $task, bool $failed): void
+    {
+        if ($this->collection->installed()) {
+            PaymentCollectionAuthorization::query()->where('shipping_task_id', $task->id)->where('method', 'postpaid')
+                ->update(['failed_at' => $failed ? now() : null]);
+        }
+    }
+
+    public function archiveExportReservation(ShippingTask $task, ?Collection $packageIds = null): void
+    {
+        $items = $task->exportSlip?->items()->when($packageIds !== null, fn ($query) => $query->whereIn('vn_package_id', $packageIds))
+            ->orderBy('vn_package_id')->lockForUpdate()->get() ?? collect();
+        foreach ($items as $item) {
             DB::table('collection_released_exports')->insert([
                 'source_export_item_id' => $item->id,
                 'export_id' => $item->export_id, 'vn_package_id' => $item->vn_package_id, 'released_at' => now(),
@@ -365,5 +441,23 @@ final class DispatchEligibilityService
             ]);
             $item->delete();
         }
+    }
+
+    public function finishReturnedDispatch(ShippingTask $task, bool $hasDeliveredPackages): void
+    {
+        if (! $this->collection->installed()) {
+            return;
+        }
+        $case = PaymentCollectionAuthorization::query()->where('shipping_task_id', $task->id)->lockForUpdate()->first();
+        if (! $case || $case->method !== 'postpaid') {
+            return;
+        }
+        $case->update([
+            'shipping_task_id' => null, 'handed_over_at' => null, 'failed_at' => null,
+            // Keep the credit exposure represented by any delivered goods.
+            'returned_at' => ($hasDeliveredPackages || $case->due_at || $case->delivered_at) ? null : now(),
+            'due_at' => $case->due_at ?? ($hasDeliveredPackages ? now()->addDays((int) $case->payment_term_days) : null),
+        ]);
+        $this->collection->audit($case, 'dispatch_released', ['task_id' => $task->id]);
     }
 }

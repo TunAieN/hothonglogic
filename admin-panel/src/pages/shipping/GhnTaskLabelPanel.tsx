@@ -3,6 +3,7 @@ import { Alert, Button, Card, Collapse, Descriptions, Modal, Skeleton, Space, Ta
 import { CarOutlined, PrinterOutlined, SyncOutlined } from "@ant-design/icons";
 import { client, syncGraphqlAuthToken } from "../../providers/graphqlClient";
 import { shippingErrorMessage } from "./api";
+import { ghnStatusLabel } from "./helpers";
 import { Link } from "react-router";
 
 export type GhnDetailMetrics = {
@@ -26,8 +27,8 @@ const fields = "enabled attempted order_code carrier_status created_at expected_
 const money = (value?: number | null) => value == null ? "—" : `${value.toLocaleString("vi-VN")} đ`;
 const date = (value?: string) => value ? new Date(value).toLocaleString("vi-VN") : "—";
 
-export function GhnTaskLabelPanel({ taskId, canSend, management = false, onMetrics }: {
-  taskId: string; canSend: boolean; management?: boolean; onMetrics?: (data: GhnDetailMetrics) => void;
+export function GhnTaskLabelPanel({ taskId, canSend, management = false, onMetrics, onSynced }: {
+  taskId: string; canSend: boolean; management?: boolean; onMetrics?: (data: GhnDetailMetrics) => void; onSynced?: () => void;
 }) {
   const [data, setData] = useState<Label>();
   const [error, setError] = useState("");
@@ -60,6 +61,7 @@ export function GhnTaskLabelPanel({ taskId, canSend, management = false, onMetri
         }`, { id: taskId, action, confirmed: action === "create", companyPays: companyPaysDifference },
       );
       setData(result[operation]);
+      if (action === "sync") onSynced?.();
     } catch (failure) {
       setError(shippingErrorMessage(failure));
     } finally {
@@ -69,17 +71,17 @@ export function GhnTaskLabelPanel({ taskId, canSend, management = false, onMetri
   };
 
   if (data && !data.enabled && !data.order_code) return null;
-  return <Card className="shipping-panel shipping-ghn-detail" title={<><CarOutlined />Vận đơn GHN</>} extra={<Tag color="blue">GHN Staging</Tag>}>
+  return <Card className="shipping-panel shipping-ghn-detail" title={<><CarOutlined />Vận đơn GHN</>} extra={<Tag color="blue">GHN thử nghiệm</Tag>}>
       {error && <Alert type="error" showIcon title={error} />}
       {!data && !error && <Skeleton active title={false} paragraph={{ rows: 2 }} />}
       <div className="shipping-ghn-detail__body">
       {data && (data.quoted_fee_vnd != null || data.order_code) ? <Descriptions size="small" column={{ xs: 1, sm: 2, xl: 3 }} items={[
         { key: "destination", label: "Mã địa bàn giao hàng", children: data.district_id && data.ward_code ? `${data.district_id} / ${data.ward_code}` : "—" },
-        { key: "code", label: "Mã GHN Staging", children: data.order_code || "Chưa cấp mã" },
+        { key: "code", label: "Mã GHN thử nghiệm", children: data.order_code || "Chưa cấp mã" },
         { key: "cod", label: "COD của vận đơn", children: money(data.cod_vnd) },
         { key: "fee", label: "Báo giá", children: money(data.quoted_fee_vnd) },
-        { key: "socFee", label: "Cước tra cứu SOC", children: money(data.soc_fee_vnd) },
-        { key: "status", label: "Trạng thái API", children: data.carrier_status || "—" },
+        { key: "socFee", label: "Cước đối soát GHN", children: money(data.soc_fee_vnd) },
+        { key: "status", label: "Trạng thái GHN", children: ghnStatusLabel(data.carrier_status) || "—" },
         { key: "creationFee", label: "Cước lúc tạo", children: money(data.create_fee_vnd) },
         { key: "created", label: "Thời điểm tạo", children: date(data.created_at) },
         { key: "expected", label: "Dự kiến giao", children: date(data.expected_delivery_at) },
@@ -88,23 +90,23 @@ export function GhnTaskLabelPanel({ taskId, canSend, management = false, onMetri
       {canSend && data?.enabled && <Space orientation={data.order_code ? "vertical" : "horizontal"} wrap={!data.order_code} className="shipping-ghn-detail__actions">
         {data.order_code
           ? <>
-            <Button block type="primary" icon={<SyncOutlined />} loading={busy} onClick={() => void run("sync")}>Đồng bộ tracking</Button>
+            <Button block type="primary" icon={<SyncOutlined />} loading={busy} onClick={() => void run("sync")}>Đồng bộ hành trình</Button>
             <Button block icon={<PrinterOutlined />} loading={busy} onClick={() => void run("print")}>Lấy nhãn in GHN</Button>
             {data.print_url && <Button href={data.print_url} target="_blank" rel="noopener noreferrer">Mở nhãn in A5</Button>}
           </>
           : management ? <>
             <Button loading={busy} onClick={() => void run("quote")}>Báo giá theo địa chỉ đã chốt</Button>
             <Button type="primary" loading={busy} disabled={data.quoted_fee_vnd == null} onClick={() => Modal.confirm({
-              title: "Xác nhận tạo nhãn GHN Staging",
-              content: `GHN Staging sẽ nhận địa chỉ đã chốt và COD ${money(data.cod_vnd)}.${(data.fee_difference_vnd ?? 0) > 0 ? ` Doanh nghiệp chịu chênh lệch ${money(data.fee_difference_vnd)}. Nếu khách chịu phần chênh lệch, hãy quay lại xử lý phiếu trước.` : ""}`,
-              okText: (data.fee_difference_vnd ?? 0) > 0 ? "Chấp nhận chênh lệch và gửi" : "Gửi đến GHN Staging",
+              title: "Xác nhận tạo nhãn GHN thử nghiệm",
+              content: `GHN thử nghiệm sẽ nhận địa chỉ đã chốt và COD ${money(data.cod_vnd)}.${(data.fee_difference_vnd ?? 0) > 0 ? ` Doanh nghiệp chịu chênh lệch ${money(data.fee_difference_vnd)}. Nếu khách chịu phần chênh lệch, hãy quay lại xử lý phiếu trước.` : ""}`,
+              okText: (data.fee_difference_vnd ?? 0) > 0 ? "Chấp nhận chênh lệch và gửi" : "Gửi đến GHN thử nghiệm",
               cancelText: "Quay lại", onOk: () => run("create", (data.fee_difference_vnd ?? 0) > 0),
-            })}>{data.attempted ? "Đối chiếu yêu cầu Staging" : "Tạo vận đơn GHN Staging"}</Button>
+            })}>{data.attempted ? "Đối chiếu yêu cầu thử nghiệm" : "Tạo vận đơn GHN thử nghiệm"}</Button>
           </> : <Link to={`/shipping/create?task=${taskId}`}>Mở quản lý vận đơn GHN</Link>}
       </Space>}
       </div>
-      {!!data?.timeline.length && <Collapse ghost size="small" items={[{ key: "tracking", label: "Lịch sử tracking GHN", children: <Timeline items={data.timeline.map((event) => ({
-        content: `${event.status}${event.time ? " · " + new Date(event.time).toLocaleString("vi-VN") : ""}`,
+      {!!data?.timeline.length && <Collapse ghost size="small" items={[{ key: "tracking", label: "Lịch sử vận đơn GHN", children: <Timeline items={data.timeline.map((event) => ({
+        content: `${ghnStatusLabel(event.status)}${event.time ? " · " + new Date(event.time).toLocaleString("vi-VN") : ""}`,
       }))} /> }]} />}
   </Card>;
 }

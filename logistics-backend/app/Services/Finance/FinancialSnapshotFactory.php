@@ -16,6 +16,9 @@ final class FinancialSnapshotFactory
         }
         $orderIds=$voucher->voucher_type === 'deposit' ? [$voucher->order_id]
             : $voucher->packages->map(fn ($p) => $p->order_id ?: $p->vnPackage?->cnPackage?->order_id)->filter()->unique()->values()->all();
+        $taxOrderIds = $voucher->items->whereIn('item_type', \App\Services\Payments\VoucherImportTax::TYPES)
+            ->map(fn ($line) => (int) $line->metadata['order_id'])->all();
+        $orderIds = array_values(array_unique([...$orderIds, ...$taxOrderIds]));
         // An order-only settlement has no warehouse packages. Multi-order
         // shipment identity always comes from the package/order links above.
         if ($orderIds === [] && $voucher->order_id) {
@@ -102,7 +105,7 @@ final class FinancialSnapshotFactory
                 foreach ($shares as $oid => $share) {
                     abort_unless(isset($orderSnapshots[(string) $oid]), 422, 'Nguồn cấu phần không thuộc tập đơn của phiếu.');
                     $key=$line->item_type === 'purchase_fee' ? self::feeKey($oid, $line->service_charge_id) : 'order:'.$oid.':'.$line->item_type.':line:'.$line->id;
-                    $components[$key]=['key' => $key, 'order_id' => (int) $oid, 'order_item_id' => null, 'component_type' => $line->item_type,
+                    $components[$key]=['key' => $key, 'order_id' => (int) $oid, 'order_item_id' => $line->metadata['order_item_id'] ?? null, 'component_type' => $line->item_type,
                         'payment_voucher_item_id' => $line->id, 'service_charge_id' => $sourceChargeId,
                         'amount_vnd' => $share, 'description' => $line->description,
                         'shared_cost_basis' => count($shares) > 1 ? ['method' => 'largest_remainder_locked_goods', 'weights' => $weights] : null];

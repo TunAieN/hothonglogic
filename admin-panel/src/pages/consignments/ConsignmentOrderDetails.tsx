@@ -2,7 +2,7 @@ import { ConsignmentPackageModal } from '../china-warehouse/components/Consignme
 import { packageStatus } from '../china-warehouse/components/consignmentPackageStatus';
 import { useEffect, useRef, useState } from 'react';
 import { useGetIdentity } from '@refinedev/core';
-import { Alert, Button, Card, Collapse, Descriptions, Progress, Form, Input, Modal, Select, Table, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Collapse, Progress, Form, Input, Modal, Select, Table, Tag, Typography } from 'antd';
 import { DollarCircleOutlined, InboxOutlined, TruckOutlined } from '@ant-design/icons';
 import { Link } from 'react-router';
 import dayjs from 'dayjs';
@@ -11,13 +11,17 @@ import { hasPermission } from '../../shared/auth/permissions';
 import { OrderDetailWorkspace } from '../orders/components/OrderDetailWorkspace';
 import type { HistoryEntry, ProductRow } from '../orders/components/OrderDetailWorkspace';
 import { consignmentApi, consignmentEvidence, consignmentProductImage } from './api';
-import type { ConsignmentItemDetails, DepositQuote, Detail, StorageRow } from './api';
+import type { ConsignmentItemDetails, Detail, StorageRow } from './api';
 import { ConsignmentTrackingDialog } from './ConsignmentTrackingDialog';
 import { ConsignmentThumbnail } from './ConsignmentThumbnail';
-import { declarationLineAmount, formatDeclarationAmount } from './declarationAmount';
+import { formatDeclarationAmount } from './declarationAmount';
 import { consignmentJourney, consignmentStep, historyLabels } from './consignmentProgress';
 
 const money = (value: number) => `${value.toLocaleString('vi-VN')} ₫`;
+const amounts = (cny?: string | null, vnd?: string | null) => <>
+  <div>{cny == null ? 'Chưa khai CNY' : formatDeclarationAmount(cny, 'CNY')}</div>
+  <div>{vnd == null ? 'Chưa khai VND' : formatDeclarationAmount(vnd, 'VND')}</div>
+</>;
 const date = (value?: string) => value ? dayjs(value).format('DD/MM/YYYY HH:mm') : '—';
 
 export function ConsignmentOrderDetails({ order, onRefresh }: { order: Order; onRefresh: () => void }) {
@@ -27,8 +31,6 @@ export function ConsignmentOrderDetails({ order, onRefresh }: { order: Order; on
   const [refresh, setRefresh] = useState(0);
   const [packageOpen, setPackageOpen] = useState<number>();
   const [trackingOpen, setTrackingOpen] = useState(false);
-  const [quote, setQuote] = useState<DepositQuote>();
-  const [note, setNote] = useState('');
   const [photo, setPhoto] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -36,7 +38,6 @@ export function ConsignmentOrderDetails({ order, onRefresh }: { order: Order; on
   const [storageContact, setStorageContact] = useState<StorageRow>();
   const [storageForm] = Form.useForm();
   const storageContactKey = useRef('');
-  const depositKey = useRef('');
 
   useEffect(() => () => { if (photo) URL.revokeObjectURL(photo); }, [photo]);
   useEffect(() => {
@@ -60,9 +61,8 @@ export function ConsignmentOrderDetails({ order, onRefresh }: { order: Order; on
 
   const cancelled = detail.order.status === 'cancelled';
   const registeredServices = detail.services.filter(service => service.status !== 'cancelled');
-  const canDeposit = !cancelled && !detail.finance_hold && detail.readiness?.ready_for_deposit && hasPermission(identity, 'payment_vouchers.create');
   const deposit = detail.financial?.vouchers.find(voucher => voucher.voucher_type === 'shipping_deposit' && !voucher.cancelled_at);
-  const journey = consignmentJourney(registeredServices.length > 0);
+  const journey = consignmentJourney(registeredServices.length > 0, detail.deposit_required !== false);
   const step = consignmentStep(detail);
   const history: HistoryEntry[] = (detail.history || []).map(entry => ({
     key: String(entry.id), title: historyLabels[entry.action] || entry.action, createdAt: entry.at,
@@ -90,44 +90,45 @@ export function ConsignmentOrderDetails({ order, onRefresh }: { order: Order; on
       productName: item.product_name, sku: metadata?.sku ?? '', shop: item.seller || '',
       variant: [metadata?.category, item.color, item.size].filter(Boolean).join(' · '), orderedQuantity: item.quantity,
       assignedQuantity: allocations.reduce((sum, line) => sum + line.quantity, 0), remainingQuantity: 0, unitPrice: 0, subtotal: 0,
-      unitPriceLabel: declarationLineAmount(metadata?.declared_value, metadata?.declared_currency, item.quantity),
-      subtotalLabel: metadata?.declared_value != null && metadata.declared_currency
-        ? formatDeclarationAmount(metadata.declared_value, metadata.declared_currency) : 'Chưa khai',
+      unitPriceLabel: amounts(metadata?.unit_cny, metadata?.unit_vnd),
+      subtotalLabel: metadata?.declared_currency === 'USD' && metadata.declared_value != null
+        ? formatDeclarationAmount(metadata.declared_value, 'USD') : amounts(metadata?.total_cny, metadata?.total_vnd),
       extras: <>
         {allocations.map(line => <div key={line.code}>{line.code} · SL {line.quantity}</div>)}
         {services.map(service => <Tag key={service.id}>{service.price_snapshot.name}</Tag>)}
       </>,
     };
   });
-  const openDeposit = () => void run(async () => {
-    const result = await consignmentApi<DepositQuote>(`/orders/${detail.order.id}/deposit-preview`, {});
-    depositKey.current = crypto.randomUUID();
-    setNote('');
-    setQuote(result);
-  });
+  const completedFees = registeredServices.flatMap(service => service.tasks).filter(task => task.status === 'completed' && task.amount_vnd != null);
+  const previewFreight = detail.freight_preview?.status === 'estimated' ? detail.freight_preview.quote?.shipping_total_vnd : null;
   const summary = <>
-    <div className="order-workspace__summary-row"><span>Giá trị khai báo</span><strong>
-      {(detail.declared_totals || []).map(total => formatDeclarationAmount(total.amount, total.currency)).join(' · ') || 'Chưa khai'}
-    </strong></div>
+    {['CNY', 'VND'].map(currency => {
+      const value = detail.declared_totals?.find(total => total.currency === currency)?.amount;
+      return <div key={currency} className="order-workspace__summary-row"><span>Tổng giá trị khai báo {currency}</span>
+        <strong>{value == null ? 'Chưa khai' : formatDeclarationAmount(value, currency)}
+          {value != null && detail.declared_items?.some(row => (currency === 'CNY' ? row.total_cny : row.total_vnd) == null) && ' · Khai một phần'}</strong></div>;
+    })}
+    <div className="order-workspace__summary-row"><span>Phí dịch vụ gia tăng</span>
+      <strong>{completedFees.length ? money(completedFees.reduce((total, task) => total + Number(task.amount_vnd), 0))
+        : registeredServices.length ? 'Chưa chốt' : 'Không đăng ký'}</strong></div>
     <div className="order-workspace__summary-row"><span>Tiền hàng phải thu</span><strong>{money(Number(order.product_total_vnd ?? 0))}</strong></div>
-    <div className="order-workspace__summary-row"><span>Cước vận chuyển</span><strong>{detail.financial?.shipping_total_vnd == null ? 'Chưa chốt' : money(Number(detail.financial.shipping_total_vnd))}</strong></div>
-    <div className="order-workspace__summary-deposit"><span><DollarCircleOutlined /> Cọc vận chuyển</span><div className="order-workspace__deposit-value">
+    <div className="order-workspace__summary-row"><span>Cước vận chuyển</span><strong>{detail.financial?.shipping_total_vnd != null ? money(Number(detail.financial.shipping_total_vnd)) : previewFreight != null ? money(previewFreight) + ' (dự kiến)' : 'Chưa chốt'}</strong></div>
+    {deposit && <div className="order-workspace__summary-deposit"><span><DollarCircleOutlined /> Cọc vận chuyển</span><div className="order-workspace__deposit-value">
       <strong>{deposit ? money(Number(deposit.total_amount)) : detail.financial?.zero_deposit ? 'Không yêu cầu cọc' : 'Chưa lập phiếu'}</strong>
       {detail.finance_hold && <Tag>Đang khóa</Tag>}
-    </div></div>
+    </div></div>}
   </>;
   const payment = <section className="order-workspace__tab-main">
-    <div className="order-workspace__section-heading"><DollarCircleOutlined /><Typography.Title level={4}>Cọc vận chuyển và quyết toán</Typography.Title></div>
-    {detail.finance_hold ? <Alert type="info" title="Chưa mở lập cọc, tính phí dịch vụ và quyết toán cho đơn này." />
+    <div className="order-workspace__section-heading"><DollarCircleOutlined /><Typography.Title level={4}>Thanh toán đơn hàng</Typography.Title></div>
+    {detail.finance_hold ? <Alert type="info" title="Đơn đang giữ khóa tài chính." />
       : detail.financial ? <>
         {detail.financial.zero_deposit && <p>Đã xác nhận không yêu cầu cọc vận chuyển.</p>}
         {detail.financial.vouchers.map(voucher => <p key={voucher.id}>
-          <Link to={`/payment-vouchers/${voucher.id}`}>{voucher.voucher_code}</Link> · {voucher.voucher_type === 'shipping_deposit' ? 'Cọc vận chuyển' : 'Quyết toán'} · Tổng phiếu {money(Number(voucher.total_amount))} · Đã thu {money(Number(voucher.paid_amount))} <Tag>{voucher.status}</Tag>
+          <Link to={`/payment-vouchers/${voucher.id}`}>{voucher.voucher_code}</Link> · {voucher.voucher_type === 'shipping_deposit' ? 'Cọc vận chuyển lịch sử' : 'Thanh toán đơn hàng'} · Tổng phiếu {money(Number(voucher.total_amount))} · Đã thu {money(Number(voucher.paid_amount))} <Tag>{voucher.status}</Tag>
         </p>)}
         {!detail.financial.vouchers.length && !detail.financial.zero_deposit && <p>Chưa lập phiếu.</p>}
-        {canDeposit && <Button type="primary" onClick={openDeposit}>Xem dự toán và lập cọc vận chuyển</Button>}
       </> : <p>Chi tiết phiếu theo quyền tài chính.</p>}
-    {!cancelled && !!detail.readiness?.reasons.length && <Alert type="info" showIcon title="Điều kiện cọc và xuất lô"
+    {!cancelled && !!detail.readiness?.reasons.length && <Alert type="info" showIcon title="Điều kiện xử lý và xuất lô"
       description={<ul>{detail.readiness.reasons.map(reason => <li key={reason}>{reason}</li>)}</ul>} />}
   </section>;
   const assembly = detail.readiness?.assembly;
@@ -219,13 +220,13 @@ export function ConsignmentOrderDetails({ order, onRefresh }: { order: Order; on
       color: cancelled ? 'red' : step.key === 'completed' ? 'green' : 'blue',
     }} currentStep={cancelled ? -1 : journey.findIndex(item => item.key === step.key)}
       journeySteps={journey.map(item => ({ ...item, icon: <TruckOutlined /> }))}
-      primaryAction={canDeposit ? { label: 'Lập cọc vận chuyển', enabled: true } : { label: 'Quản lý mã vận đơn', enabled: true }}
+      primaryAction={{ label: 'Quản lý mã vận đơn', enabled: true }}
       updating={busy} productRows={products} trackingRows={[]} historyEntries={history}
       itemsSubtotal={0} depositPercent={0} depositAmount={0} depositRemainingAmount={0} hasDepositRequest={false} hasPaidDeposit={false}
       sourceLabel={order.creation_source === 'customer_portal' ? 'Khách khai báo' : 'Admin'} creatorLabel={order.customer?.name || '—'}
-      formatDateTime={date} onPrimaryAction={canDeposit ? openDeposit : () => setTrackingOpen(true)}
+      formatDateTime={date} onPrimaryAction={() => setTrackingOpen(true)}
       onManageTracking={() => setTrackingOpen(true)} onRefresh={() => { onRefresh(); setRefresh(value => value + 1); }}
-      onOpenDeposit={openDeposit} onOpenTaobaoPurchases={() => undefined}
+      onOpenDeposit={() => setTrackingOpen(true)} onOpenTaobaoPurchases={() => undefined}
       consignment={{ summary, payment, shipping, services, deliveryAddress: detail.delivery_address, archivedNotice: cancelled
         ? <Alert type="warning" showIcon title={detail.archive_notice ? 'Khai báo thử đã đóng' : 'Đã hủy'}
           description={detail.archive_notice ? `${date(detail.order.created_at)} · ${detail.archive_notice}`
@@ -265,9 +266,6 @@ export function ConsignmentOrderDetails({ order, onRefresh }: { order: Order; on
         <Form.Item name="note" label="Nội dung liên hệ đã thực hiện" rules={[{ required: true, min: 10 }]}><Input.TextArea maxLength={2000} /></Form.Item>
       </Form>
     </Modal>
-    <Modal title="Tạo phiếu đặt cọc vận chuyển" open={!!quote} width={1000} onCancel={() => !busy && setQuote(undefined)} confirmLoading={busy} okText={quote?.deposit_amount_vnd === 0 ? 'Xác nhận chính sách không yêu cầu cọc' : 'Tạo phiếu cọc toàn bộ đơn'} onOk={() => void run(async () => { const result = await consignmentApi<{ id?: number; deposit_required?: boolean }>(`/orders/${detail?.order.id}/shipping-deposit`, { idempotency_key: depositKey.current, scope_hash: quote?.scope_hash, quote_hash: quote?.quote_hash, note, confirm_zero_deposit: quote?.deposit_amount_vnd === 0 }); setQuote(undefined); setFeedback(result.deposit_required === false ? 'Đã khóa chính sách không yêu cầu cọc. Không tạo phiếu tiền 0.' : `Đã tạo phiếu #${result.id}. Xem và thanh toán trong danh sách phiếu thanh toán.`); if (detail) await refreshDetail(detail.order.id); })} styles={{ body: { maxHeight: '70vh', overflow: 'auto' } }}>
-      {error && <Alert type="error" showIcon title={error} />}
-      {quote && <>{quote.deposit_amount_vnd === 0 && <Alert type="info" showIcon title="Chính sách hiện hành không yêu cầu cọc" description="Xác nhận toàn bộ phạm vi hàng theo chính sách này. Cước và các phí thực tế được thu khi quyết toán." />}<Descriptions bordered size="small" items={[{ key: 'order', label: 'Đơn ký gửi', children: quote.order_code }, { key: 'customer', label: 'Khách hàng', children: `${quote.customer_code} · ${quote.customer_name}` }, { key: 'route', label: 'Tuyến / phương thức', children: `${quote.route_name} · ${quote.transport_service_name}` }, { key: 'warehouse', label: 'Kho tiếp nhận / đến', children: `${quote.cn_warehouse_name} → ${quote.vn_warehouse_name}` }, { key: 'vip', label: 'Hạng VIP', children: `${quote.policy.vip_name || 'Theo chính sách hiện hành'} · cọc ${quote.policy.percent}%` }]} /><Typography.Paragraph style={{ marginTop: 18 }}>Phiếu áp dụng cho toàn bộ kiện đã nhận đủ. Cơ sở cọc chỉ gồm cước quốc tế theo giá khách hàng.</Typography.Paragraph><Table rowKey="cn_package_id" pagination={false} scroll={{ x: 700 }} dataSource={quote.packages} columns={[{ title: 'Vận đơn', dataIndex: 'tracking_number' }, { title: 'Kg thực tế', dataIndex: 'actual_kg' }, { title: 'Kg quy đổi', dataIndex: 'volumetric_kg' }, { title: 'Kg tính cước', dataIndex: 'chargeable_kg' }, { title: 'Đơn giá / kg', render: (_, row) => money(Number(row.unit_price_vnd)) }, { title: 'Cước dự kiến', render: (_, row) => money(row.shipping_fee_vnd) }]} /><Descriptions style={{ marginTop: 20 }} items={[{ key: 'total', label: 'Tổng cước dự kiến', children: money(quote.shipping_total_vnd) }, { key: 'deposit', label: 'Cọc cần thanh toán', children: <strong>{money(quote.deposit_amount_vnd)}</strong> }, { key: 'remaining', label: 'Cước dự kiến còn lại', children: money(quote.remaining_shipping_vnd) }]} /><Input.TextArea value={note} onChange={event => setNote(event.target.value)} placeholder="Ghi chú cho phiếu cọc" maxLength={2000} /></>}
-    </Modal>
+
   </>;
 }

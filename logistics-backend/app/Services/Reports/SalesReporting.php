@@ -34,21 +34,43 @@ final class SalesReporting
         return DB::query()->fromSub($original->unionAll($adjustments),'d');
     }
 
+    /** Count each order once per customer across vouchers with service components in the period. */
+    public function serviceOrderCounts(FinancialReportScope $scope)
+    {
+        $selected = $this->items($scope)->whereIn('d.item_type', self::SERVICE_TYPES)
+            ->select('d.payment_voucher_id')->distinct();
+        $vouchers = DB::table('payment_vouchers as v')
+            ->joinSub($selected, 'service_vouchers', 'service_vouchers.payment_voucher_id', '=', 'v.id');
+        $orders = (clone $vouchers)->whereNotNull('v.order_id')->select('v.customer_id', 'v.order_id')
+            ->union($vouchers->join('payment_voucher_packages as p', 'p.payment_voucher_id', '=', 'v.id')
+                ->whereNotNull('p.order_id')->select('v.customer_id', 'p.order_id'));
+
+        return DB::query()->fromSub($orders, 'linked_orders')->join('orders as o', function ($join) {
+            $join->on('o.id', '=', 'linked_orders.order_id')->on('o.customer_id', '=', 'linked_orders.customer_id');
+        })->selectRaw('linked_orders.customer_id, COUNT(*) AS total')->groupBy('linked_orders.customer_id');
+    }
+
     public function totals(FinancialReportScope $s): array
     {
         $net=\App\Models\PaymentVoucher::netObligationSql('v');
         $v = $this->vouchers($s)->selectRaw('COALESCE(SUM('.$net.'),0) payable, COUNT(*) vouchers')->first();
         $i = $this->items($s)->selectRaw("COALESCE(SUM(CASE WHEN d.amount>0 AND d.is_financial_adjustment=0 THEN d.amount ELSE 0 END),0) positive,
-            COALESCE(SUM(CASE WHEN d.amount<0 OR d.is_financial_adjustment=1 THEN d.amount ELSE 0 END),0) adjustments,
-            COALESCE(SUM(CASE WHEN d.item_type IN ('shipping_fee','weight_fee','surcharge','purchase_fee','vas_fee','storage_fee') THEN d.amount ELSE 0 END),0) services")->first();
+            COALESCE(SUM(CASE WHEN d.amount<0 OR d.is_financial_adjustment=1 THEN d.amount ELSE 0 END),0) adjustments")
+            ->selectRaw('COALESCE(SUM(CASE WHEN d.item_type IN ('.implode(',', array_fill(0, count(self::SERVICE_TYPES), '?')).') THEN d.amount ELSE 0 END),0) services', self::SERVICE_TYPES)->first();
         $p = DB::table('payment_voucher_packages as p')->joinSub($s->vouchers()->select('v.id'), 'selected', 'selected.id', '=', 'p.payment_voucher_id');
         $orders = DB::query()->fromSub((clone $p)->whereNotNull('p.order_id')->select('p.order_id')
             ->union($s->vouchers()->whereNotNull('v.order_id')->select('v.order_id')), 'order_ids')->distinct()->count('order_id');
-        $incomplete = $s->vouchers()->whereNotExists(fn ($q) => $q->selectRaw('1')->from('payment_voucher_items as missing')->whereColumn('missing.payment_voucher_id', 'v.id'))->exists();
+        $incomplete = $this->missingComponents($s);
 
         return ['sales' => $incomplete ? null : FinancialReportScope::money($i->positive), 'adjustments' => $incomplete ? null : FinancialReportScope::money($i->adjustments),
             'payable' => FinancialReportScope::money($v->payable), 'services' => $incomplete ? null : FinancialReportScope::money($i->services),
             'vouchers' => (int) $v->vouchers, 'orders' => $orders, 'packages' => (clone $p)->distinct()->count('p.vn_package_id')];
+    }
+
+    public function missingComponents(FinancialReportScope $s): bool
+    {
+        return $s->vouchers()->whereNotExists(fn ($q) => $q->selectRaw('1')
+            ->from('payment_voucher_items as missing')->whereColumn('missing.payment_voucher_id', 'v.id'))->exists();
     }
 
     public function groups(FinancialReportScope $s): array

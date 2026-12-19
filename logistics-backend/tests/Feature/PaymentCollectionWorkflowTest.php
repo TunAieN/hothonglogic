@@ -43,7 +43,7 @@ final class PaymentCollectionWorkflowTest extends TestCase
             CREATE TABLE users (id INTEGER PRIMARY KEY);
             CREATE TABLE shipping_tasks (id INTEGER PRIMARY KEY, status TEXT, created_at TEXT, updated_at TEXT);
             CREATE TABLE exports (id INTEGER PRIMARY KEY, shipping_task_id INTEGER, status TEXT, created_at TEXT, updated_at TEXT);
-            CREATE TABLE export_items (id INTEGER PRIMARY KEY, export_id INTEGER, vn_package_id INTEGER UNIQUE, created_at TEXT, updated_at TEXT);
+            CREATE TABLE export_items (id INTEGER PRIMARY KEY AUTOINCREMENT, export_id INTEGER, vn_package_id INTEGER UNIQUE, created_at TEXT, updated_at TEXT);
             CREATE TABLE payment_vouchers (id INTEGER PRIMARY KEY, customer_id INTEGER, voucher_type TEXT, voucher_code TEXT, status TEXT, paid_amount NUMERIC, total_amount NUMERIC, created_at TEXT, updated_at TEXT);
             CREATE TABLE payment_voucher_items (id INTEGER PRIMARY KEY, payment_voucher_id INTEGER, item_type TEXT, amount NUMERIC);
             CREATE TABLE vn_packages (id INTEGER PRIMARY KEY, payment_voucher_id INTEGER, received_at TEXT, inspection_status TEXT, error_resolution_status TEXT, delivery_status TEXT, payment_status TEXT, created_at TEXT, updated_at TEXT);
@@ -163,6 +163,53 @@ final class PaymentCollectionWorkflowTest extends TestCase
         $this->assertSame('cod_blocked', $dispatch->voucherReadiness($voucher, $case));
         $this->expectExceptionMessage('tiền đặt cọc');
         $dispatch->assertCodAmount($case, $voucher, requireCarrier: false);
+    }
+
+    public function test_cancelling_and_reassigning_vip_cod_preserves_the_single_approval_and_exposure(): void
+    {
+        $this->configureVipCod();
+        DB::statement('ALTER TABLE ghn_staging_dispatches ADD COLUMN updated_at TEXT');
+        $this->codVoucher(1, 423_400);
+        $voucher = PaymentVoucher::query()->findOrFail(1);
+        $this->service()->inheritCheckout($voucher, 'cod');
+        $case = $voucher->collectionAuthorization;
+        $dispatch = app(DispatchEligibilityService::class);
+        $policy = app(VipCodPolicy::class);
+        $approvalFields = ['status', 'approved_vnd', 'approved_by', 'approved_at', 'approval_expires_at', 'vip_cod_released_at', 'decision_reason'];
+        $approval = $case->only($approvalFields);
+        $financial = $voucher->fresh()->getRawOriginal();
+        $package = VnPackage::query()->findOrFail(1);
+        $package->setRelation('cnPackage', (new CnPackage)->setRelation('order', Order::query()->findOrFail(1)));
+        for ($attempt = 1; $attempt <= 3; $attempt++) {
+            DB::table('shipping_tasks')->insert(['id' => $attempt, 'status' => $attempt === 2 ? 'preparing' : 'created']);
+            DB::table('exports')->insert(['id' => $attempt, 'shipping_task_id' => $attempt]);
+            $task = ShippingTask::query()->findOrFail($attempt);
+            DB::transaction(function () use ($dispatch, $task, $package) {
+                $dispatch->reserve($task, $dispatch->allocation($package->newCollection([$package])));
+                DB::table('export_items')->insert(['export_id' => $task->id, 'vn_package_id' => $package->id]);
+            });
+            $this->assertSame(423_400, $policy->assess(1)['exposure_vnd']);
+            DB::transaction(function () use ($dispatch, $task) {
+                $this->assertSame('waiting_payment', $dispatch->transition($task->fresh('exportSlip.items'), ShippingTask::STATUS_CANCELLED));
+                DB::table('delivery_requests')->update(['shipping_task_id' => null, 'status' => 'awaiting_payment']);
+            });
+            $this->assertEquals($approval, $case->fresh()->only($approvalFields));
+            $this->assertNull($case->fresh()->shipping_task_id);
+            $this->assertSame([1], $this->eligible());
+            $this->assertSame(423_400, $policy->assess(1)['exposure_vnd']);
+        }
+        $this->assertDatabaseCount('export_items', 0);
+        $this->assertDatabaseCount('collection_released_exports', 3);
+        $this->assertDatabaseCount('payment_collection_authorizations', 1);
+        $this->assertDatabaseCount('payment_transactions', 0);
+        $this->assertSame($financial, $voucher->fresh()->getRawOriginal());
+        $expiresAt = $case->approval_expires_at;
+        $case->update(['approval_expires_at' => now()->subMinute()]);
+        $this->assertSame([], $this->eligible());
+        $this->assertSame(0, $policy->assess(1)['exposure_vnd']);
+        $case->update(['approval_expires_at' => $expiresAt, 'status' => 'revoked']);
+        $this->assertSame([], $this->eligible());
+        $this->assertSame(0, $policy->assess(1)['exposure_vnd']);
     }
 
     public function test_existing_checkout_request_requires_a_valid_recipient_phone_without_otp(): void
@@ -536,9 +583,16 @@ final class PaymentCollectionWorkflowTest extends TestCase
         $this->assertSame('waiting_payment', DB::transaction(fn () => $dispatch->transition($task->fresh('exportSlip.items'), ShippingTask::STATUS_CANCELLED)));
         $this->assertDatabaseHas('collection_released_exports', ['export_id' => 1, 'vn_package_id' => 1]);
         $this->assertSame([1], $this->eligible());
-
         // ShippingTaskService restores the linked delivery request before a retry.
         DB::table('delivery_requests')->update(['shipping_task_id' => null, 'status' => 'awaiting_payment']);
+        $case = \App\Models\PaymentCollectionAuthorization::query()->where('payment_voucher_id', 1)->firstOrFail();
+        $expiresAt = $case->approval_expires_at;
+        $case->update(['approval_expires_at' => now()->subMinute()]);
+        $this->assertSame([], $this->eligible());
+        $package = VnPackage::query()->with(['paymentVoucher.collectionAuthorization', 'paymentVoucher.deliveryRequest'])->findOrFail(1);
+        $this->assertSame('Quyền trả sau đã hết hạn.', $dispatch->releasedPackageBlockReason($package));
+        $case->update(['approval_expires_at' => $expiresAt]);
+
         DB::table('shipping_tasks')->insert(['id' => 2]);
         DB::table('exports')->insert(['id' => 2, 'shipping_task_id' => 2]);
         $task = ShippingTask::query()->findOrFail(2);

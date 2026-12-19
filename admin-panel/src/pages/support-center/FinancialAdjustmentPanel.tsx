@@ -18,6 +18,9 @@ export function FinancialAdjustmentPanel({ value: c, permissions, actorId, busy,
   const [preview, setPreview] = useState<Preview>();
   const [notes, setNotes] = useState<Record<number, string>>({});
   const [proofs, setProofs] = useState<Record<number, number>>({});
+  useEffect(() => {
+    if (c.wallet_cancellation) setNotes(Object.fromEntries((c.financial_adjustments || []).map(document => [document.id, document.reason])));
+  }, [c.wallet_cancellation, c.financial_adjustments]);
   const [form] = Form.useForm();
   const [confirmation, confirmationContext] = Modal.useModal();
   const policy = Form.useWatch('policy_reason', form) || 'shop_missing';
@@ -42,7 +45,7 @@ export function FinancialAdjustmentPanel({ value: c, permissions, actorId, busy,
     await reload();
     });
     if(action==='approve' && doc.created_by===actorId){
-      confirmation.confirm({title:'Xác nhận tự duyệt khoản điều chỉnh theo quyền Super Admin',content:`Chứng từ ${doc.adjustment_code} · ${money(doc.total_amount_vnd)}. Căn cứ: ${notes[doc.id]}. Ngoại lệ tự duyệt và người thực hiện sẽ được lưu; người ghi sổ vẫn phải độc lập.`,okText:'Xác nhận duyệt khoản điều chỉnh',cancelText:'Quay lại',onOk:commit});
+      confirmation.confirm({title:'Xác nhận tự duyệt khoản điều chỉnh theo quyền Super Admin',content:`Chứng từ ${doc.adjustment_code} · ${money(doc.total_amount_vnd)}. Căn cứ: ${notes[doc.id]}. Ngoại lệ tự duyệt và người thực hiện sẽ được lưu; ${c.wallet_cancellation_single_actor && !doc.reversal_of_id ? 'Super Admin có thể ghi sổ. Thao tác được lưu trong nhật ký.' : 'Người ghi sổ vẫn phải độc lập.'}`,okText:'Xác nhận duyệt khoản điều chỉnh',cancelText:'Quay lại',onOk:commit});
       return;
     }
     return commit();
@@ -58,11 +61,11 @@ export function FinancialAdjustmentPanel({ value: c, permissions, actorId, busy,
     {(workspace?.documents || c.financial_adjustments || []).map(doc => <Card key={doc.id} size="small" style={{ marginTop: 12 }} title={`${doc.adjustment_code} · ${doc.adjustment_type === 'credit' ? 'Giảm nghĩa vụ' : 'Đảo khoản giảm'} · ${money(doc.total_amount_vnd)}`} extra={<Tag>{states[doc.status] || doc.status}</Tag>}>
       <p>{doc.reason}</p>{doc.reversal_of_id && <p>Đảo chứng từ #{doc.reversal_of_id}</p>}
       <Space wrap>{doc.items.map(line => <Tag key={line.id}>{({ purchase_fee: 'Phí mua hộ', order_amount: 'Tiền hàng', vas_fee: 'Dịch vụ gia tăng', international_freight: 'Cước quốc tế' } as Record<string, string>)[line.component_type] || line.component_type}: {money(line.amount_vnd)}</Tag>)}</Space>
-      {!terminal && <><Input.TextArea aria-label={`Căn cứ chứng từ ${doc.adjustment_code}`} placeholder="Căn cứ xử lý (tối thiểu 10 ký tự)" value={notes[doc.id] || ''} onChange={e => setNotes(v => ({ ...v, [doc.id]: e.target.value }))} />
+      {!terminal && (!c.wallet_cancellation || ['draft', 'pending_approval', 'approved'].includes(doc.status)) && <><Input.TextArea hidden={c.wallet_cancellation} aria-label={`Căn cứ chứng từ ${doc.adjustment_code}`} placeholder="Căn cứ xử lý (tối thiểu 10 ký tự)" value={notes[doc.id] || ''} onChange={e => setNotes(v => ({ ...v, [doc.id]: e.target.value }))} />
         <Space wrap style={{ marginTop: 8 }}>
           {(doc.reversal_of_id ? ['draft', 'rejected', 'cancelled'] : ['draft', 'rejected']).includes(doc.status) && permissions.includes('refund.propose') && <Button loading={busy} disabled={(notes[doc.id] || '').trim().length < 10} onClick={() => act(doc, 'submit')}>Gửi duyệt chứng từ</Button>}
-          {doc.status === 'pending_approval' && permissions.includes('refund.approve') && (doc.created_by !== actorId || c.can_self_approve_refund) && <Button loading={busy} disabled={(notes[doc.id] || '').trim().length < 10} onClick={() => act(doc, 'approve')}>Duyệt khoản điều chỉnh</Button>}
-          {doc.status === 'approved' && permissions.includes('refund.execute') && doc.approved_by !== actorId && <Button type="primary" loading={busy} disabled={(notes[doc.id] || '').trim().length < 10} onClick={() => act(doc, 'post')}>Ghi sổ chứng từ đã duyệt</Button>}
+          {doc.status === 'pending_approval' && permissions.includes('refund.approve') && (doc.created_by !== actorId || c.can_self_approve_refund || (c.wallet_cancellation_single_actor && !doc.reversal_of_id)) && <Button loading={busy} disabled={(notes[doc.id] || '').trim().length < 10} onClick={() => act(doc, 'approve')}>Duyệt khoản điều chỉnh</Button>}
+          {doc.status === 'approved' && permissions.includes('refund.execute') && (doc.approved_by !== actorId || (c.wallet_cancellation_single_actor && !doc.reversal_of_id)) && <Button type="primary" loading={busy} disabled={(notes[doc.id] || '').trim().length < 10} onClick={() => act(doc, 'post')}>Ghi sổ chứng từ đã duyệt</Button>}
           {['draft', 'pending_approval', 'approved'].includes(doc.status) && permissions.includes('refund.reject') && <Button danger loading={busy} disabled={(notes[doc.id] || '').trim().length < 10} onClick={() => act(doc, 'cancel')}>Hủy chứng từ chưa ghi sổ</Button>}
         </Space>
         {doc.status === 'posted' && doc.adjustment_type === 'credit' && permissions.includes('refund.propose') && <div style={{ marginTop: 12 }}>
@@ -73,7 +76,7 @@ export function FinancialAdjustmentPanel({ value: c, permissions, actorId, busy,
         </div>}
       </>}
     </Card>)}
-    {!terminal && workspace?.installed && workspace.order && permissions.includes('refund.propose') && <Form name={`financial-adjustment-${c.id}`} form={form} layout="vertical" initialValues={{ policy_reason: 'shop_missing', goods: [{}] }} disabled={busy} onValuesChange={() => setPreview(undefined)} style={{ marginTop: 16 }}>
+    {!c.wallet_cancellation && !terminal && workspace?.installed && workspace.order && permissions.includes('refund.propose') && <Form name={`financial-adjustment-${c.id}`} form={form} layout="vertical" initialValues={{ policy_reason: 'shop_missing', goods: [{}] }} disabled={busy} onValuesChange={() => setPreview(undefined)} style={{ marginTop: 16 }}>
       <Form.Item name="policy_reason" label="Căn cứ chính sách" rules={[{ required: true }]}><Select options={Object.entries(reasons).map(([value, label]) => ({ value, label }))} /></Form.Item>
       {policy === 'logistics_fee_reduction' ? <Form.List name="logistics">{(fields, { add, remove }) => <>
         {fields.map(field => <Card key={field.key} size="small" style={{ marginBottom: 8 }}>

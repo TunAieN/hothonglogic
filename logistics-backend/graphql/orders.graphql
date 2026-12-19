@@ -8,7 +8,10 @@ type ConsignmentDeclaredTotal {
     amount: String!
 }
 
+scalar RefundCancellationJSON @scalar(class: "App\\GraphQL\\Scalars\\RefundCancellationJSON")
+
 type Order {
+    refund_cancellation: RefundCancellationJSON
     edit_context(items: [OrderItemInput!]): String! @field(resolver: "App\\GraphQL\\Resolvers\\OrderResolver@editContext")
     id: ID!
     order_code: String!
@@ -122,6 +125,7 @@ input CreateOrderInput {
 }
 
 input UpdateOrderInput {
+    purchase_fee_token: String
     expected_revision: String
     confirmation_key: String
     customer_id: ID

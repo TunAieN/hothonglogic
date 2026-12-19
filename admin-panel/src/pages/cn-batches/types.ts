@@ -10,6 +10,7 @@ export type BatchViewModel = {
   receivingWarehouseName: string;
   receivingWarehouseId?: string;
   status: CnBatchStatus;
+  journeyStatus?: string | null;
   shippingType: BatchShippingType;
   crossBorder?: { route?: string; partner?: string; creator?: string; packingBy?: string; handoverBy?: string };
   totalPackages: number;
@@ -93,6 +94,7 @@ export type BatchFilters = {
   batchCode?: string;
   receivingWarehouseName?: string;
   status?: CnBatchStatus;
+  journeyStatus?: string;
   shippingType?: BatchShippingType;
   departedFrom?: Dayjs;
   departedTo?: Dayjs;
@@ -124,6 +126,7 @@ export type BatchPackageRow = {
 };
 
 export type BatchApiRecord = CnBatch & {
+  journey_status?: string | null;
   destination_warehouse_id?: string | null;
   destination_warehouse?: { id: string; name: string } | null;
   cross_border_service_id?: string | null;

@@ -1,3 +1,5 @@
+import { PickupWizard } from "./PickupWizard";
+import { ghnModeLabel } from "../../shared/ghn";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import dayjs from "dayjs";
@@ -18,7 +20,7 @@ import { Link, useNavigate } from "react-router";
 import { finishShippingDispatchDraft, issueShippingDispatchDraft, fetchShippingDispatchDraft, cancelShippingDispatchDraft, fetchShippingTaskCreationResult, fetchShippingQueueOptions, fetchShippingTaskContext, fetchShippingTaskGhnPreview, shippingErrorMessage } from "./api";
 import type { ShippingDispatchDraft } from "./api";
 import { GhnTaskLabelPanel } from "./GhnTaskLabelPanel";
-import { formatWeight } from "./helpers";
+import { formatWeight, ghnStatusLabel } from "./helpers";
 import { ShippingTaskSuccess } from "./ShippingTaskSuccess";
 import type { CreateShippingTaskInput, ShippingQueueOrder, ShippingTaskContext, ShippingTaskGhnPreview } from "./types";
 import "./shipping.css";
@@ -38,15 +40,48 @@ export const ManageShippingTaskLabel = ({ taskId }: { taskId: string }) => (
   </div>
 );
 
-export const ShippingDispatchWizard = ({ requestedIds, onClose }: { requestedIds: string[]; onClose: (created: boolean) => void }) => {
+export const ShippingDispatchWizard = ({ requestedIds, selection, onClose }: {
+  requestedIds: string[]; selection?: ShippingQueueOrder[]; onClose: (created: boolean) => void;
+}) => {
   const { data: identity, isLoading, isError } = useGetIdentity<User>();
-  // A different signed-in account must not retain the prior account's draft or form state.
-  return <ShippingDispatchWizardContent key={identity?.id ?? "unknown-session"} requestedIds={requestedIds} onClose={onClose}
+  const navigate = useNavigate();
+  const [orders, setOrders] = useState<ShippingQueueOrder[]>();
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let active = true;
+    setOrders(undefined);
+    setError("");
+    fetchShippingQueueOptions(requestedIds).then(rows => {
+      if (!active) return;
+      const chosen = selection?.flatMap(o => o.packages.filter(p => p.can_dispatch));
+      const fresh = rows.map(o => ({ ...o, packages: o.packages.filter(p =>
+        (!chosen || chosen.some(q => q.id === p.id && q.receive_method === p.receive_method)) && p.can_dispatch
+      ) }));
+      const packages = fresh.flatMap(o => o.packages);
+      if (!requestedIds.length || requestedIds.some(id => !fresh.some(o => o.id === id && o.packages.length))
+          || (chosen && chosen.length !== packages.length)) {
+        setError(rows.flatMap(o => o.packages).find(p => !p.can_dispatch)?.dispatch_reason || "Điều kiện xuất đã thay đổi. Vui lòng tải lại hàng chờ.");
+      } else if (!packages.every(p => p.receive_method === "pickup") && !packages.every(p => p.receive_method === "delivery")) {
+        setError("Chọn các kiện có cùng hình thức nhận hàng đã xác minh.");
+      } else setOrders(fresh);
+    }).catch(e => { if (active) setError(shippingErrorMessage(e)); });
+    return () => { active = false; };
+  }, [requestedIds, selection, identity?.id]);
+  if (!orders) return <Modal open title="Kiểm tra đơn hàng" footer={null} onCancel={() => onClose(false)}>
+    {error ? <Alert type="warning" showIcon title={error}/> : <Skeleton active/>}
+  </Modal>;
+  if (orders[0].packages[0].receive_method === "pickup") {
+    return <PickupWizard key={identity?.id} orders={orders} close={id => {
+      onClose(!!id);
+      if (id) { message.success("Đã tạo nhiệm vụ nhận tại kho"); navigate("/shipping/tasks/" + id); }
+    }}/>;
+  }
+  return <ShippingDispatchWizardContent key={identity?.id ?? "unknown-session"} orders={orders} requestedIds={requestedIds} onClose={onClose}
     identity={identity} identityLoading={isLoading} identityError={isError} />;
 };
 
-const ShippingDispatchWizardContent = ({ requestedIds, onClose, identity, identityLoading, identityError }: {
-  requestedIds: string[]; onClose: (created: boolean) => void; identity?: User; identityLoading: boolean; identityError: boolean;
+const ShippingDispatchWizardContent = ({ requestedIds, orders, onClose, identity, identityLoading, identityError }: {
+  requestedIds: string[]; orders: ShippingQueueOrder[]; onClose: (created: boolean) => void; identity?: User; identityLoading: boolean; identityError: boolean;
 }) => {
   const navigate = useNavigate();
   const actorReady = !identityLoading && !identityError && Boolean(identity?.id) && identity?.status === "active"
@@ -58,7 +93,6 @@ const ShippingDispatchWizardContent = ({ requestedIds, onClose, identity, identi
   const [form] = Form.useForm<DeliveryForm>();
   const bodyRef = useRef<HTMLDivElement>(null);
   const [step, setStep] = useState(0);
-  const [orders, setOrders] = useState<ShippingQueueOrder[]>([]);
   const [feeChoice, setFeeChoice] = useState<"company" | "customer" | null>(null);
   const [ghnPreview, setGhnPreview] = useState<ShippingTaskGhnPreview | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
@@ -66,7 +100,6 @@ const ShippingDispatchWizardContent = ({ requestedIds, onClose, identity, identi
   const [context, setContext] = useState<ShippingTaskContext | null>(null);
   const [contextLoading, setContextLoading] = useState(true);
   const [contextError, setContextError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [created, setCreated] = useState<Awaited<ReturnType<typeof finishShippingDispatchDraft>> | null>(null);
@@ -75,18 +108,6 @@ const ShippingDispatchWizardContent = ({ requestedIds, onClose, identity, identi
   const [newPlanDate, setNewPlanDate] = useState<dayjs.Dayjs | null>(null);
   const [checks, setChecks] = useState<ShippingTaskGhnPreview | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    fetchShippingQueueOptions(requestedIds)
-      .then((queueOrders) => {
-        if (!active) return;
-        setOrders(queueOrders);
-      })
-      .catch((error) => message.error(shippingErrorMessage(error)))
-      .finally(() => active && setLoading(false));
-    return () => { active = false; };
-  }, [form, requestedIds]);
 
   useEffect(() => {
     let active = true;
@@ -103,14 +124,12 @@ const ShippingDispatchWizardContent = ({ requestedIds, onClose, identity, identi
   useEffect(() => {
     let active = true;
     if (!requestedIds.length) return;
-    void fetchShippingDispatchDraft(requestedIds).then(async (record) => {
-      if (!active || !record) return;
+    void fetchShippingDispatchDraft(requestedIds).then((record) => {
+      if (!active || !record || record.task_id || record.state === "confirmed") return;
       setDraft(record);
       const input = JSON.parse(record.input) as CreateShippingTaskInput;
       form.setFieldsValue({ ...input, scheduledDate: dayjs(input.scheduled_delivery_date) });
       setStep(2);
-      const result = await fetchShippingTaskCreationResult(record.id);
-      if (active && result) setCreated(result);
     }).catch((error) => { if (active) setSubmitError(shippingErrorMessage(error)); });
     return () => { active = false; };
   }, [form, requestedIds]);
@@ -194,13 +213,13 @@ const ShippingDispatchWizardContent = ({ requestedIds, onClose, identity, identi
   };
   const submit = async () => {
     if (!actorReady) { setSubmitError(actorMessage); return; }
-    if (submission.current || draft?.order_code || (draft?.state !== "unknown" && (!readyToCreate || !ghnPreview))) return;
+    if (submission.current || draft?.order_code || (!draftNeedsReview && (!readyToCreate || !ghnPreview))) return;
     submission.current = true;
     setSubmitError(null);
     setSubmitting(true);
     try {
-      if (draft?.state === "unknown") {
-        setDraft(await issueShippingDispatchDraft(JSON.parse(draft.input) as CreateShippingTaskInput));
+      if (draft && draftNeedsReview) {
+        setDraft(await issueShippingDispatchDraft(JSON.parse(draft.input) as CreateShippingTaskInput, draft.state === "retry_ready"));
         return;
       }
       if (!ghnPreview) return;
@@ -235,10 +254,19 @@ const ShippingDispatchWizardContent = ({ requestedIds, onClose, identity, identi
     setSubmitting(true);
     setSubmitError(null);
     try {
-      setCreated(await finishShippingDispatchDraft(draft.id, newPlanDate?.format("YYYY-MM-DD")));
-      setDirty(false);
-      message.success("Tạo nhiệm vụ xuất hàng thành công");
-    } catch (error) { setSubmitError(shippingErrorMessage(error)); }
+      const result = await finishShippingDispatchDraft(draft.id, newPlanDate?.format("YYYY-MM-DD"));
+      showCreationResult(result, draft);
+      if (!result.recovered) message.success(result.message);
+    } catch (error) {
+      try {
+        const result = await fetchShippingTaskCreationResult(draft.id);
+        if (result) { showCreationResult(result, draft); return; }
+      } catch (recoveryError) {
+        setSubmitError(shippingErrorMessage(recoveryError));
+        return;
+      }
+      setSubmitError(shippingErrorMessage(error));
+    }
     finally { submission.current = false; setSubmitting(false); }
   };
 
@@ -263,15 +291,27 @@ const ShippingDispatchWizardContent = ({ requestedIds, onClose, identity, identi
     });
   };
 
+  const showCreationResult = (result: NonNullable<typeof created>, current: ShippingDispatchDraft) => {
+    if (result.task.status === "cancelled") {
+      throw new Error("Nhiệm vụ của lần xác nhận này đã hủy. Hãy chọn lại kiện từ danh sách chờ xuất.");
+    }
+    if (result.ghn_order_code !== current.order_code) {
+      throw new Error("Mã GHN trong kết quả khác với hồ sơ đang xác nhận. Vui lòng đối chiếu nhiệm vụ.");
+    }
+    setCreated(result);
+    setDirty(false);
+  };
+
   const checkCreationResult = async () => {
     if (!draft) return;
     try {
       const result = await fetchShippingTaskCreationResult(draft.id);
-      if (result) setCreated(result);
+      if (result) showCreationResult(result, draft);
     } catch (error) { message.error(shippingErrorMessage(error)); }
   };
 
   const preparedInput = draft ? JSON.parse(draft.input) as CreateShippingTaskInput : null;
+  const draftNeedsReview = draft?.state === "unknown" || draft?.state === "retry_ready";
   const finalErrors = submitError || draft?.error;
 
   const canEnterDelivery = allOrdersEligible && paymentReady && !pickupAtWarehouse;
@@ -284,12 +324,12 @@ const ShippingDispatchWizardContent = ({ requestedIds, onClose, identity, identi
   };
 
   const footer = created ? <div className="dispatch-wizard__actions dispatch-wizard__actions--result">
-    <Button icon={<UnorderedListOutlined />} onClick={() => navigate("/shipping/tasks")}>Quay về danh sách</Button>
+    <Button icon={<UnorderedListOutlined />} onClick={leaveToList}>Về danh sách chờ xuất</Button>
     <Button type="primary" icon={<ExportOutlined />} onClick={() => navigate(`/shipping/tasks/${created.task.id}`)}>Xem chi tiết nhiệm vụ</Button>
   </div> : <div className="dispatch-wizard__actions">
     {step === 0 && <>
       <Button onClick={leaveToList}>Hủy</Button>
-      <Button type="primary" icon={<ArrowRightOutlined />} disabled={!actorReady || loading || !canEnterDelivery} onClick={enterDeliveryStep}>Tiếp tục</Button>
+      <Button type="primary" icon={<ArrowRightOutlined />} disabled={!actorReady || !canEnterDelivery} onClick={enterDeliveryStep}>Tiếp tục</Button>
     </>}
     {step === 1 && <>
       <Button icon={<ArrowLeftOutlined />} onClick={previousDeliveryStep}>Quay lại</Button>
@@ -300,8 +340,8 @@ const ShippingDispatchWizardContent = ({ requestedIds, onClose, identity, identi
       {draft?.order_code
         ? <Button type="primary" icon={<ArrowRightOutlined />} disabled={!actorReady || draft.state !== "issued"} onClick={() => setStep(3)}>Tiếp tục</Button>
         : <Button type="primary" icon={<CheckOutlined />} loading={submitting}
-        disabled={!actorReady || (!readyToCreate && draft?.state !== "unknown")} onClick={() => void submit()}>
-        {draft?.state === "unknown" ? "Đối chiếu mã đã gửi" : "Tạo mã vận đơn GHN"}
+        disabled={!actorReady || (!readyToCreate && !draftNeedsReview)} onClick={() => void submit()}>
+        {draft?.state === "retry_ready" ? "Gửi lại cùng mã tham chiếu" : draftNeedsReview ? "Đối chiếu mã đã gửi" : "Tạo mã vận đơn GHN"}
       </Button>}
     </>}
     {step === 3 && draft && preparedInput && <>
@@ -335,7 +375,7 @@ const ShippingDispatchWizardContent = ({ requestedIds, onClose, identity, identi
     <div ref={bodyRef} className="dispatch-wizard__body-content">
       {!actorReady && <Alert showIcon type={identityLoading ? "info" : "error"} message={actorMessage} />}
       {created ? <ShippingTaskSuccess result={created} onCheck={checkCreationResult} />
-        : loading ? <div className="dispatch-wizard__layout"><Skeleton active paragraph={{ rows: 9 }} /><Skeleton active paragraph={{ rows: 6 }} /></div> : <>
+        : <>
         {!allOrdersEligible && <Alert type="error" showIcon message="Có đơn hàng chưa đủ điều kiện xuất" description="Kiểm tra tình trạng phiếu thanh toán, phê duyệt COD và các kiện đang chờ xuất." />}
 
         {step === 0 && <>
@@ -365,7 +405,7 @@ const ShippingDispatchWizardContent = ({ requestedIds, onClose, identity, identi
                     </Form.Item>
                     <div className="dispatch-wizard__rows">
                       <ReadOnlyField label="Kho xuất hàng" value={context?.warehouse?.name ?? "Chưa xác định kho"} subtext={context?.warehouse?.address} loading={contextLoading} />
-                      <ReadOnlyField label="Shop GHN Staging" value={context?.shop_id ?? "Chưa cấu hình"} />
+                      <ReadOnlyField label="Cửa hàng GHN thử nghiệm" value={context?.shop_id ?? "Chưa cấu hình"} />
                       <ReadOnlyField label="Xác minh điểm lấy hàng" value={draft?.order_code ? "Đã cấp mã từ điểm lấy hàng đã lưu" : hasValidGhnResponse && checks?.can_create_ghn_order ? "Đã kiểm tra với GHN" : "Chưa xác minh đầy đủ"} />
                     </div>
                     {context?.warehouse_error && <Alert type="error" showIcon message={context.warehouse_error}
@@ -427,7 +467,7 @@ const ShippingDispatchWizardContent = ({ requestedIds, onClose, identity, identi
                       <ReadOnlyField label="Cước GHN đã báo giá" value={formatSettledVnd(preparedInput.estimated_shipping_fee)} />
                       <ReadOnlyField label="Chênh lệch đã ghi nhận" value={draft.fee_difference_vnd == null ? undefined : formatSignedVnd(draft.fee_difference_vnd)} />
                       <ReadOnlyField label="COD đã gửi GHN" value={draft.cod_vnd == null ? undefined : formatSettledVnd(draft.cod_vnd)} />
-                      <ReadOnlyField label="Bên chịu cước" value={preparedInput.company_pays_ghn_difference ? "Shop GHN · Doanh nghiệp chịu chênh lệch" : "Shop GHN"} />
+                      <ReadOnlyField label="Bên chịu cước" value={preparedInput.company_pays_ghn_difference ? "Cửa hàng GHN · Doanh nghiệp chịu chênh lệch" : "Cửa hàng GHN"} />
                     </div> : <Typography.Text type="secondary">Báo giá GHN để đối chiếu với cước trên phiếu.</Typography.Text>}
                     {feeIncrease && <Radio.Group aria-label="Bên chịu chênh lệch cước" value={feeChoice} disabled={submitting} onChange={(event) => setFeeChoice(event.target.value)}>
                       <Radio value="company">Doanh nghiệp chịu chênh lệch {formatSettledVnd(ghnPreview?.fee_difference)}, giữ nguyên COD</Radio>
@@ -449,10 +489,10 @@ const ShippingDispatchWizardContent = ({ requestedIds, onClose, identity, identi
                 <aside className="dispatch-wizard__stack">
                   <DispatchCard icon={<InfoCircleOutlined />} title="Tóm tắt vận chuyển">
                     <div className="dispatch-wizard__rows">
-                      <ReadOnlyField label="Shop GHN Staging" value={draft?.shop_id ?? context?.shop_id} />
+                      <ReadOnlyField label="Cửa hàng GHN thử nghiệm" value={draft?.shop_id ?? context?.shop_id} />
                       <ReadOnlyField label="Kho lấy hàng" value={ghnPreview?.warehouse.name ?? context?.warehouse?.name} />
-                      {draft?.order_code && <ReadOnlyField label="Mã vận đơn GHN" value={draft.order_code} subtext={draft.carrier_status} />}
-                      {draft?.state === "unknown" && <ReadOnlyField label="Mã tham chiếu chờ đối chiếu" value={draft.client_order_code} />}
+                      {draft?.order_code && <ReadOnlyField label="Mã vận đơn GHN" value={draft.order_code} subtext={ghnStatusLabel(draft.carrier_status)} />}
+                      {draftNeedsReview && <ReadOnlyField label="Mã tham chiếu GHN" value={draft?.client_order_code} />}
                     </div>
                     <GhnExportSummary totals={totals} preview={ghnPreview} />
                     {paymentSummary}
@@ -486,14 +526,14 @@ const ShippingDispatchWizardContent = ({ requestedIds, onClose, identity, identi
             <DispatchCard icon={<CarOutlined />} title="Vận chuyển GHN">
               <div className="dispatch-wizard__metrics">
                 <ReadOnlyField label="Dịch vụ" value={preparedInput.service_type} />
-                <ReadOnlyField label="Shop GHN Staging" value={draft.shop_id} />
+                <ReadOnlyField label="Cửa hàng GHN thử nghiệm" value={draft.shop_id} />
                 <ReadOnlyField label="Kho lấy hàng" value={context?.warehouse?.name} />
                 <ReadOnlyField label="Cước báo giá" value={formatSettledVnd(preparedInput.estimated_shipping_fee)} />
                 <ReadOnlyField label="COD gửi GHN" value={draft.cod_vnd == null ? undefined : formatSettledVnd(draft.cod_vnd)} />
                 <ReadOnlyField label="Dự kiến giao" value={formatGhnDate(draft.expected_delivery_at)} />
               </div>
               <div className="dispatch-wizard__rows">
-                <ReadOnlyField label="Bên chịu cước" value={preparedInput.company_pays_ghn_difference ? "Shop GHN · Doanh nghiệp chịu chênh lệch" : "Shop GHN"} />
+                <ReadOnlyField label="Bên chịu cước" value={preparedInput.company_pays_ghn_difference ? "Cửa hàng GHN · Doanh nghiệp chịu chênh lệch" : "Cửa hàng GHN"} />
               </div>
             </DispatchCard>
             <DispatchDraftSummary draft={draft} />
@@ -503,7 +543,7 @@ const ShippingDispatchWizardContent = ({ requestedIds, onClose, identity, identi
               <div className="dispatch-wizard__rows">
                 <ReadOnlyField label="Nhiệm vụ xuất hàng" value="Chưa lưu nhiệm vụ" />
                 <ReadOnlyField label="Mã GHN đã cấp" value={draft.order_code} />
-                <ReadOnlyField label="Trạng thái GHN" value={draft.carrier_status ?? "Chưa có phản hồi trạng thái"} />
+                <ReadOnlyField label="Trạng thái GHN" value={ghnStatusLabel(draft.carrier_status) ?? "Chưa có phản hồi trạng thái"} />
               </div>
               {paymentSummary}
             </DispatchCard>
@@ -558,10 +598,10 @@ function DispatchDraftSummary({ draft }: { draft: ShippingDispatchDraft }) {
   return <DispatchCard icon={<CarOutlined />} title="Vận đơn GHN đã cấp"><div className="dispatch-wizard__metrics">
     <ReadOnlyField label="Mã vận đơn GHN" value={draft.order_code} />
     <ReadOnlyField label="Mã tham chiếu" value={draft.client_order_code} />
-    <ReadOnlyField label="Trạng thái" value={draft.state === "cancellation_pending" ? "Chờ GHN xác nhận hủy" : draft.carrier_status ?? "Đã cấp mã"} />
+    <ReadOnlyField label="Trạng thái" value={draft.state === "cancellation_pending" ? "Chờ GHN xác nhận hủy" : ghnStatusLabel(draft.carrier_status) ?? "Đã cấp mã"} />
     <ReadOnlyField label="Thời điểm cấp mã" value={draft.created_at ? dayjs(draft.created_at).format("DD/MM/YYYY HH:mm") : undefined} />
     <ReadOnlyField label="Cước tạo vận đơn" value={draft.create_fee_vnd == null ? undefined : formatSettledVnd(draft.create_fee_vnd)} />
-    <ReadOnlyField label="Cước tra cứu SOC" value={draft.soc_fee_vnd == null ? "GHN chưa cung cấp" : formatSettledVnd(draft.soc_fee_vnd)} />
+    <ReadOnlyField label="Cước đối soát GHN" value={draft.soc_fee_vnd == null ? "GHN chưa cung cấp" : formatSettledVnd(draft.soc_fee_vnd)} />
     <ReadOnlyField label="Chênh lệch báo giá so với cước đã chốt" value={draft.fee_difference_vnd == null ? undefined : formatSettledVnd(draft.fee_difference_vnd)} />
     <ReadOnlyField label="COD gửi GHN" value={draft.cod_vnd == null ? undefined : formatSettledVnd(draft.cod_vnd)} />
     <ReadOnlyField label="Thông số gửi GHN" value={[draft.weight != null ? `${draft.weight} g` : undefined, formatDraftDimensions(draft)].filter(Boolean).join(" · ")} />
@@ -601,7 +641,7 @@ const FeeComparison = ({ preview }: { preview: ShippingTaskGhnPreview }) => <>
     <ReadOnlyField label="Cước GHN hiện tại" value={formatSettledVnd(preview.current_fee)} />
     <ReadOnlyField label="Chênh lệch" value={formatSignedVnd(preview.fee_difference)} />
     <ReadOnlyField label="Thu hộ COD" value={formatSettledVnd(preview.cod_amount)} subtext={preview.cod_amount ? "Theo số tiền duyệt trên phiếu" : undefined} />
-    <ReadOnlyField label="Bên thanh toán cước hãng" value="Shop GHN" />
+    <ReadOnlyField label="Bên thanh toán cước hãng" value="Cửa hàng GHN" />
   </div>
   <Alert className="shipping-ghn-fee-status" type={preview.fee_status === "increased" ? "warning" : preview.fee_status === "decreased" ? "info" : "success"} showIcon message={preview.fee_status === "matched" ? "Cước vận chuyển khớp" : preview.fee_status === "increased" ? `Cước GHN tăng ${formatSignedVnd(preview.fee_difference)}` : `Cước GHN giảm ${formatSignedVnd(preview.fee_difference)}`} description="Cước hãng được theo dõi riêng với số tiền trên phiếu và COD đã duyệt." />
 </>;
@@ -615,7 +655,7 @@ const GhnExportSummary = ({ totals, preview }: { totals: Totals; preview?: Shipp
     <div><span>Cước GHN đã thu</span><strong>{formatSettledVnd(preview.collected_fee)}</strong></div>
     <div><span>Cước GHN hiện tại</span><strong>{formatSettledVnd(preview.current_fee)}</strong></div>
     <div><span>Chênh lệch</span><strong>{formatSignedVnd(preview.fee_difference)}</strong></div>
-    <div><span>Trạng thái GHN</span><strong>{`Đã kiểm tra / ${preview.mode === "preview" ? "Preview" : preview.mode}`}</strong></div>
+    <div><span>Trạng thái GHN</span><strong>{`Đã kiểm tra / ${ghnModeLabel(preview.mode)}`}</strong></div>
   </>}
 </div>;
 const paymentLabels: Record<string, string> = {

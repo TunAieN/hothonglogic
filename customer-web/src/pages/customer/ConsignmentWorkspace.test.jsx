@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ConsignmentWorkspace from './ConsignmentWorkspace.jsx';
 import { createConsignment, getConsignmentOptions, getConsignments, getConsignment, getCustomerAddresses } from '../../api/customerPortal.js';
 
-vi.mock('../../api/customerPortal.js', () => ({ createConsignment: vi.fn(), getConsignmentOptions: vi.fn(), getConsignments: vi.fn(), getConsignment: vi.fn(), getCustomerAddresses: vi.fn() }));
+vi.mock('../../api/customerPortal.js', () => ({ getPickupPasses: async () => ({passes: []}), createConsignment: vi.fn(), getConsignmentOptions: vi.fn(), getConsignments: vi.fn(), getConsignment: vi.fn(), getCustomerAddresses: vi.fn(), valueAddedEvidenceUrl: url => url }));
 const routes = { consignments: '/tai-khoan/ky-gui', consignmentCreate: '/tai-khoan/ky-gui/tao' };
 const service = { service_id: 9, name: 'Đóng gỗ', version: 3, rules: { combination: 'max', minimum_fee_vnd: '30000', components: [
   { basis_unit: 'actual_kg', method: 'flat_tier', bands: [{ from: '0', to: null, unit_price_vnd: '10000' }] },
@@ -58,7 +58,7 @@ describe('Consignment workspace', () => {
     getConsignment.mockResolvedValue({ order: { order_code: 'KG-42', items: [] }, readiness: { received_all: false, package_count: 1, items: [{ id: 1, name: 'Sản phẩm C', expected: 5, verified: 0 }], reasons: ['Sản phẩm C: đã xác minh 0/5.'] }, services: [], measurements: [] });
     render(<ConsignmentWorkspace routes={routes} />);
     expect(await screen.findByText('Sản phẩm C: đã xác minh 0/5.')).toBeTruthy();
-    expect(screen.getByText('Đơn hàng không đăng ký dịch vụ gia tăng.')).toBeTruthy();
+    expect(screen.queryByRole('region', {name:'Dịch vụ gia tăng'})).toBeNull();
     expect(screen.getByText('Chưa có kết quả cân đo.')).toBeTruthy();
     await waitFor(() => expect(getConsignment).toHaveBeenCalledWith('42'));
   });
@@ -67,6 +67,25 @@ describe('Consignment workspace', () => {
     getConsignmentOptions.mockRejectedValue(new Error('Dịch vụ ký gửi đang được chuẩn bị.'));
     render(<ConsignmentWorkspace routes={routes} />);
     expect(await screen.findByRole('alert')).toHaveTextContent('Dịch vụ ký gửi đang được chuẩn bị.');
+  });
+
+  it('shows confirmed warehouse work separately from its pending cost', async () => {
+    window.history.replaceState({}, '', `${routes.consignments}?order=42`);
+    getConsignment.mockResolvedValue({ order: { id: 42, order_code: 'KG-42', items: [] },
+      readiness: { received_all: true, items: [], reasons: [] }, progress: { packages: [{ id: 9, has_final_measurement: false }] },
+      measurements: [], services: [{ id: 2, name: 'Đóng gỗ', tasks: [{ id: 8, cn_package_id: 9, status: 'in_progress',
+        amount_vnd: null, pricing: { status: 'blocked', reasons: ['Bảng giá #3 phiên bản 1 chưa được công bố/phê duyệt.'] }, evidence_urls: ['/customer-portal/value-added-tasks/8/evidence/0'],
+        calculation_snapshot: { work_confirmed_at: '2026-12-15T10:00:00Z', warehouse_only_finance_pending: true },
+      }] }] });
+    render(<ConsignmentWorkspace routes={routes} />);
+    expect(await screen.findByText(/Đã thực hiện — Chưa đủ điều kiện tính phí/)).toBeVisible();
+    expect(screen.getByText('Bảng giá #3 phiên bản 1 chưa được công bố/phê duyệt.')).toBeVisible();
+    expect(screen.getByText('Chờ cân đo cuối.')).toBeVisible();
+    HTMLDialogElement.prototype.showModal = function(){ this.open=true; };
+    HTMLDialogElement.prototype.close = function(){ this.open=false; };
+    fireEvent.click(screen.getByText('Xem ảnh'));
+    expect(screen.getByRole('link', { name: /Mở ảnh 1/ })).toHaveAttribute('href', '/customer-portal/value-added-tasks/8/evidence/0');
+    expect(screen.queryByText(/Kiện #9.*0\s*[₫đ]/)).not.toBeInTheDocument();
   });
 
   it('uses the default address, allows another to be confirmed, and preserves declaration inputs', async () => {

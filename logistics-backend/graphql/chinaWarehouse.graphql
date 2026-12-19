@@ -38,6 +38,7 @@ type CnPackage {
   created_at: DateTime
   warehouse: CnWarehouse! @belongsTo
   order: Order @belongsTo
+  recorded_order_kind: String @field(resolver: "App\\GraphQL\\Resolvers\\CnPackageResolver@recordedOrderKind")
   order_tracking: OrderTracking @belongsTo(relation: "orderTracking")
   receiver: User @belongsTo
   current_batch_package: CnBatchPackage @hasOne(relation: "currentBatchPackage")
@@ -61,7 +62,8 @@ input CreateCnPackageInput {
     warehouse_code: String
     warehouse_name: String
     receiver_name: String
-    receiver_user_id: ID!
+    "Legacy input. The authenticated account is always recorded as the receiver."
+    receiver_user_id: ID
     tracking_number: String!
     declared_value: Float
     carrier: String
@@ -200,6 +202,7 @@ type CnTrackingConsignment {
 
 type CnReceivingOptions {
   warehouses: [CnWarehouse!]!
+  receiving_warehouses: [CnWarehouse!]!
   receivers: [CnWarehouseReceiverOption!]!
 }
 
@@ -286,6 +289,7 @@ type CnExpectedInboundConnection {
 # =========================
 
 type CnBatch {
+  journey_status: String
   id: ID!
   batch_code: String!
   warehouse_id: ID!

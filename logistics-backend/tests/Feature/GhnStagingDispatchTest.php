@@ -57,7 +57,7 @@ final class GhnStagingDispatchTest extends TestCase
             CREATE TABLE shipping_tasks (id INTEGER PRIMARY KEY, task_code TEXT, status TEXT, vn_warehouse_id INTEGER, delivery_staff_id INTEGER, carrier_code TEXT, carrier_name TEXT, scheduled_delivery_date TEXT, service_type TEXT, delivery_method TEXT, estimated_shipping_fee NUMERIC, cod_amount NUMERIC, note TEXT, transport_note TEXT, created_by INTEGER, created_at TEXT, updated_at TEXT);
             CREATE TABLE shipping_task_orders (id INTEGER PRIMARY KEY, shipping_task_id INTEGER, order_id INTEGER, package_count INTEGER, total_weight NUMERIC, total_value NUMERIC, created_at TEXT, updated_at TEXT);
             CREATE TABLE exports (id INTEGER PRIMARY KEY, export_code TEXT, shipping_task_id INTEGER, invoice_id INTEGER, customer_id INTEGER, delivery_address TEXT, delivery_staff_id INTEGER, created_by INTEGER, scheduled_delivery_date TEXT, status TEXT, note TEXT, created_at TEXT, updated_at TEXT);
-            CREATE TABLE export_items (id INTEGER PRIMARY KEY, export_id INTEGER, vn_package_id INTEGER UNIQUE, created_at TEXT, updated_at TEXT);
+            CREATE TABLE export_items (id INTEGER PRIMARY KEY AUTOINCREMENT, export_id INTEGER, vn_package_id INTEGER UNIQUE, created_at TEXT, updated_at TEXT);
             CREATE TABLE payment_vouchers (id INTEGER PRIMARY KEY, customer_id INTEGER, vn_warehouse_id INTEGER, status TEXT, paid_amount NUMERIC, total_amount NUMERIC);
             CREATE TABLE payment_voucher_packages (id INTEGER PRIMARY KEY, vn_package_id INTEGER, total_amount NUMERIC);
             CREATE TABLE payment_voucher_items (id INTEGER PRIMARY KEY, payment_voucher_id INTEGER, item_type TEXT, amount NUMERIC);
@@ -174,7 +174,8 @@ final class GhnStagingDispatchTest extends TestCase
 
     public static function wizardScenarios(): array
     {
-        return ['confirm' => ['confirm'], 'timeout recovery' => ['timeout'], 'carrier cancellation' => ['cancel']];
+        return ['confirm' => ['confirm'], 'timeout recovery' => ['timeout'], 'carrier cancellation' => ['cancel'],
+            'redispatch after two cancellations' => ['redispatch'], 'verified prepaid tracking' => ['prepaid_sync']];
     }
 
     #[DataProvider('wizardScenarios')]
@@ -184,6 +185,13 @@ final class GhnStagingDispatchTest extends TestCase
         $actor->setRelation('role', new Role(['permissions' => ['all']]));
         Auth::setUser($actor);
         DB::table('payment_collection_authorizations')->update(['status' => 'approved']);
+        $prepaid = in_array($scenario, ['redispatch', 'prepaid_sync'], true);
+        if ($prepaid) {
+            DB::table('payment_collection_authorizations')->update(['status' => 'cancelled']);
+            DB::table('payment_vouchers')->update(['status' => 'paid', 'paid_amount' => 70000]);
+            DB::table('vn_packages')->update(['payment_status' => 'paid', 'delivery_status' => 'ready_for_delivery']);
+            DB::table('delivery_requests')->update(['status' => 'ready_to_ship']);
+        }
         config(['services.ghn.staging_task_label_enabled' => true, 'services.ghn.staging_recipient_account_ids' => [1],
             'services.ghn.staging_warehouse_pickups' => [1 => ['shop_id' => 242498, 'province_id' => 235,
                 'district_id' => 10, 'ward_code' => 'W10', 'phone' => '0900000000']]]);
@@ -194,16 +202,38 @@ final class GhnStagingDispatchTest extends TestCase
             $reference = null;
             $detailAvailable = false;
             $canCancel = false;
-            Http::fake(function (Request $request) use (&$reference, &$detailAvailable, &$canCancel, $scenario) {
+            $count = 0;
+            $carrierStatus = 'ready_to_pick';
+            $commonOnRedispatch = false;
+            $ambiguousLookup = false;
+            $attemptReferences = [];
+            Http::fake(function (Request $request) use (&$reference, &$detailAvailable, &$canCancel, &$count, &$carrierStatus,
+                &$commonOnRedispatch, &$ambiguousLookup, &$attemptReferences, $scenario, $prepaid) {
                 $endpoint = basename(parse_url($request->url(), PHP_URL_PATH));
                 if ($endpoint === 'create') {
                     $reference = $request['client_order_code'];
+                    $attemptReferences[] = $reference;
+                    if ($commonOnRedispatch) {
+                        $commonOnRedispatch = false;
+                        return Http::response(['code' => 400, 'code_message' => 'SERVER_ERR_COMMON'], 400);
+                    }
+                    $count++;
+                    $carrierStatus = 'ready_to_pick';
                     if ($scenario === 'timeout') {
                         return Http::response(['code' => 504], 504);
                     }
                 }
+                $code = 'FAKE-GHN-'.$count;
                 if ($endpoint === 'detail-by-client-code' && ! $detailAvailable) {
+                    if ($scenario === 'redispatch') {
+                        return Http::response(['code' => 400, 'code_message' => 'SERVER_ERR_COMMON',
+                            'message' => $ambiguousLookup ? 'GHN đang gặp lỗi' : 'Lỗi gọi API: fixture - Đơn hàng không tồn tại'], 400);
+                    }
                     return Http::response(['code' => 400, 'code_message' => 'ORDER_NOT_FOUND'], 400);
+                }
+                if ($endpoint === 'cancel' && $scenario === 'redispatch') {
+                    $carrierStatus = 'cancel';
+                    $canCancel = true;
                 }
 
                 return match ($endpoint) {
@@ -216,9 +246,12 @@ final class GhnStagingDispatchTest extends TestCase
                         ['DistrictID' => 10, 'WardCode' => 'W10', 'WardName' => 'Pickup ward'],
                         ['DistrictID' => 12, 'WardCode' => 'W12', 'WardName' => 'Recipient ward'],
                     ]]),
-                    'detail', 'detail-by-client-code' => Http::response(['code' => 200, 'data' => ['order_code' => 'FAKE-GHN-1', 'client_order_code' => $reference,
-                        'shop_id' => 242498, 'cod_amount' => 60000, 'payment_type_id' => 1, 'status' => 'ready_to_pick']]),
-                    'cancel' => Http::response(['code' => 200, 'data' => [['order_code' => 'FAKE-GHN-1', 'result' => $canCancel]]]),
+                    'create', 'soc' => $this->ghnResponse($request, overrides: ['order_code' => $code]),
+                    'detail', 'detail-by-client-code' => Http::response(['code' => 200, 'data' => ['order_code' => $code,
+                        'client_order_code' => $carrierStatus === 'cancel' ? '' : $reference,
+                        'shop_id' => 242498, 'cod_amount' => $prepaid ? 0 : 60000,
+                        'payment_type_id' => 1, 'status' => $carrierStatus]]),
+                    'cancel' => Http::response(['code' => 200, 'data' => [['order_code' => $code, 'result' => $canCancel]]]),
                     default => $this->ghnResponse($request),
                 };
             });
@@ -259,14 +292,101 @@ final class GhnStagingDispatchTest extends TestCase
             DB::table('vn_packages')->update(['actual_length' => 11]);
             $this->reject(fn () => $drafts->finish($draft['id'], 1, $ship), 409);
             DB::table('vn_packages')->update(['actual_length' => 10]);
-            $task = $drafts->finish($draft['id'], 1, $ship);
-            $this->assertSame($task->id, $drafts->finish($draft['id'], 1, $ship)->id);
+            ['task' => $task, 'recovered' => $recovered] = $drafts->finish($draft['id'], 1, $ship);
+            $this->assertFalse($recovered);
+            $retry = $drafts->finish($draft['id'], 1, $ship);
+            $this->assertTrue($retry['recovered']);
+            $this->assertSame($task->id, $retry['task']->id);
             $this->assertSame($draft['order_code'], app(GhnTaskStagingLabel::class)->view($task)['order_code']);
             $this->assertDatabaseCount('shipping_tasks', 1);
             $this->assertDatabaseCount('payment_transactions', 0);
             $this->assertSame(1, Http::recorded(fn (Request $r) => str_ends_with($r->url(), '/create'))->count());
             $this->reject(fn () => $drafts->cancel($draft['id'], 1, $ship), 409);
             Http::assertNotSent(fn (Request $r) => str_ends_with($r->url(), '/cancel'));
+            if ($scenario === 'prepaid_sync') {
+                $labels = app(GhnTaskStagingLabel::class);
+                $carrierStatus = 'cancel';
+                $this->reject(fn () => $ship->updateStatus($task->id, 'in_transit', warehouseConfirmed: true), 409);
+                $carrierStatus = 'ready_to_pick';
+                $this->assertSame('handed_over', $ship->updateStatus($task->id, 'in_transit', warehouseConfirmed: true)['dispatch_phase']);
+                $this->reject(fn () => $ship->updateStatus($task->id, 'cancelled', null, true, 'created_by_mistake'), 422);
+                $this->reject(fn () => $ship->updateStatus($task->id, 'completed'), 409);
+                $this->reject(fn () => $ship->updatePackages($task->id, 'failure', [1], 'Thử sửa tay'), 409);
+                foreach (['delivering' => 'in_transit', 'delivery_fail' => 'delivery_failed', 'transporting' => 'in_transit',
+                    'returning' => 'returning', 'returned' => 'returned'] as $remote => $internal) {
+                    $carrierStatus = $remote;
+                    $labels->manage($task, 'sync', false, 1);
+                    $this->assertSame($internal, $task->fresh()->status);
+                    $this->assertDatabaseCount('export_items', 1);
+                }
+                $ship->updatePackages($task->id, 'receive_return', [1], 'Kho đã nhận và kiểm tra kiện', true);
+                $this->assertDatabaseCount('export_items', 0);
+                $this->assertDatabaseHas('collection_released_exports', ['export_id' => $task->exportSlip->id, 'vn_package_id' => 1]);
+                $this->assertDatabaseHas('payment_vouchers', ['id' => 1, 'paid_amount' => 70000, 'status' => 'paid']);
+                $this->assertDatabaseCount('payment_transactions', 0);
+            }
+            if ($scenario === 'redispatch') {
+                $draftFile = $directory.'/app/private/ghn-dispatch-drafts/'.$draft['id'].'.json';
+                $interrupted = json_decode(file_get_contents($draftFile), true, flags: JSON_THROW_ON_ERROR);
+                unset($interrupted['task_id']);
+                $interrupted['state'] = 'issued';
+                file_put_contents($draftFile, json_encode($interrupted, JSON_THROW_ON_ERROR));
+                $previous = $task;
+                for ($attempt = 2; $attempt <= 3; $attempt++) {
+                    $this->assertNull($drafts->find([1], 1));
+                    $this->reject(fn () => $drafts->issue($input, 1), 422);
+                    $slipId = $previous->exportSlip->id;
+                    if ($attempt === 3) {
+                        $ship->updateStatus($previous->id, 'preparing');
+                    }
+                    $ship->updateStatus($previous->id, 'cancelled', null, true, 'created_by_mistake');
+                    $this->assertDatabaseHas('exports', ['id' => $slipId, 'status' => 'cancelled']);
+                    $this->assertDatabaseHas('collection_released_exports', ['export_id' => $slipId, 'vn_package_id' => 1]);
+                    $this->reject(fn () => $drafts->finish($draft['id'], 1, $ship), 409);
+                    $this->assertNull($drafts->find([1], 1));
+                    if ($attempt === 2) {
+                        $commonOnRedispatch = true;
+                        $unknown = $drafts->issue($input, 1);
+                        $this->assertSame('unknown', $unknown['state']);
+                        $this->assertStringContainsString('SERVER_ERR_COMMON', $unknown['error']);
+                        // Main already stored this response as failed before the fix.
+                        $file = $directory.'/app/private/ghn-dispatch-drafts/'.$unknown['id'].'.json';
+                        $legacy = json_decode(file_get_contents($file), true, flags: JSON_THROW_ON_ERROR);
+                        $legacy['state'] = 'failed';
+                        file_put_contents($file, json_encode($legacy, JSON_THROW_ON_ERROR));
+                        $this->assertSame('unknown', $drafts->find([1], 1)['state']);
+                        $this->reject(fn () => $drafts->cancel($unknown['id'], 1, $ship), 409);
+                        $ambiguousLookup = true;
+                        $this->reject(fn () => $drafts->issue($input, 1), 422);
+                        $ambiguousLookup = false;
+                        $this->assertSame('retry_ready', $drafts->issue($input, 1)['state']);
+                        $this->assertSame('retry_ready', $drafts->issue($input, 1)['state']);
+                        $this->assertCount(2, $attemptReferences);
+                        $next = $drafts->issue($input, 1, retry: true);
+                        $this->assertSame($unknown['id'], $next['id']);
+                        $this->assertSame($attemptReferences[1], $attemptReferences[2]);
+                    } else {
+                        $next = $drafts->issue($input, 1);
+                    }
+                    $this->assertNotSame($draft['id'], $next['id']);
+                    $this->assertNotSame($draft['client_order_code'], $next['client_order_code']);
+                    $this->assertSame('FAKE-GHN-'.$attempt, $next['order_code']);
+                    $this->assertSame($next['id'], $drafts->issue($input, 1)['id']);
+                    $previousId = $previous->id;
+                    $previous = $drafts->finish($next['id'], 1, $ship)['task'];
+                    $this->assertNotSame($previousId, $previous->id);
+                    $this->assertNotSame($slipId, $previous->exportSlip->id);
+                    $this->assertSame($previous->id, $drafts->finish($next['id'], 1, $ship)['task']->id);
+                    $draft = $next;
+                }
+                $this->assertDatabaseCount('shipping_tasks', 3);
+                $this->assertDatabaseCount('exports', 3);
+                $this->assertDatabaseCount('export_items', 1);
+                $this->assertDatabaseCount('collection_released_exports', 2);
+                $this->assertDatabaseCount('payment_transactions', 0);
+                $this->assertDatabaseHas('payment_vouchers', ['id' => 1, 'paid_amount' => 70000, 'status' => 'paid']);
+                $this->assertSame(3, $count);
+            }
         } finally {
             app()->useStoragePath($originalStorage);
             app(Filesystem::class)->deleteDirectory($directory);
@@ -429,6 +549,69 @@ final class GhnStagingDispatchTest extends TestCase
         $this->assertDatabaseCount('customer_balance_ledgers', 0);
     }
 
+    #[DataProvider('partialReturnCallbacks')]
+    public function test_partial_return_webhook_holds_every_package_and_rejects_later_full_release(array $signal): void
+    {
+        $this->prepareTask();
+        $second = VnPackage::query()->findOrFail(1)->replicate();
+        $second->save();
+        DB::table('export_items')->insert(['export_id' => 1, 'vn_package_id' => $second->id]);
+        config(['services.ghn.staging_webhook_enabled' => true, 'services.ghn.staging_webhook_secret' => str_repeat('s', 40)]);
+        Http::fake(fn (Request $request) => str_ends_with(parse_url($request->url(), PHP_URL_PATH), '/available-services')
+            ? Http::response(['code' => 200, 'data' => [['service_id' => 5, 'service_type_id' => 5]]])
+            : $this->ghnResponse($request));
+        $service = app(GhnStagingDispatchService::class);
+        $view = $service->submit(1);
+        $event = ['OrderCode' => $view['order_code'], 'ClientOrderCode' => $view['client_order_code'], 'ShopID' => 242498,
+            'Status' => 'returned', 'Type' => 'switch_status', 'Time' => now()->toISOString()];
+        $headers = ['X-VietTrung-GHN-Staging' => str_repeat('s', 40)];
+        $partial = array_replace($event, $signal);
+        $this->postJson('/api/webhooks/ghn-staging', $partial, $headers)->assertNoContent();
+        $this->postJson('/api/webhooks/ghn-staging', $partial, $headers)->assertNoContent();
+        $this->postJson('/api/webhooks/ghn-staging', $event, $headers)->assertNoContent();
+        $this->reject(fn () => $service->receiveReturned(1, 'Kho đã kiểm'), 409);
+        $this->assertTrue($service->view(1)['partial_return_pending']);
+        $this->assertSame(1, DB::table('shipment_tracking_events')->where('internal_status', GhnStagingDispatch::PARTIAL_RETURN_REVIEW)->count());
+        $this->assertDatabaseHas('shipping_tasks', ['id' => 1, 'status' => 'created']);
+        $this->assertDatabaseHas('exports', ['id' => 1, 'status' => 'pending']);
+        $this->assertDatabaseHas('shipments', ['id' => 1, 'status' => 'created']);
+        $this->assertDatabaseHas('delivery_requests', ['id' => 1, 'shipping_task_id' => 1, 'status' => 'processing']);
+        $this->assertDatabaseCount('export_items', 2);
+        $this->assertDatabaseCount('collection_released_exports', 0);
+        $this->assertDatabaseCount('payment_transactions', 0);
+        $this->assertDatabaseHas('payment_vouchers', ['id' => 1, 'status' => 'partial_paid', 'paid_amount' => 10000]);
+    }
+
+    public static function partialReturnCallbacks(): array
+    {
+        return [
+            'provider flag' => [['IsPartialReturn' => true]],
+            'partial return code' => [['PartialReturnCode' => 'QA411-RETURN']],
+            'partial return event type' => [['Type' => 'update_partial_return']],
+        ];
+    }
+
+    public function test_partial_return_detected_during_release_blocks_even_if_later_detail_omits_it(): void
+    {
+        $this->prepareTask();
+        $partial = false;
+        $carrierStatus = 'ready_to_pick';
+        Http::fake(function (Request $request) use (&$partial, &$carrierStatus) {
+            return $this->ghnResponse($request, $carrierStatus, $partial
+                ? ['is_partial_return' => true, 'cod_amount' => 20000, 'updated_date' => null] : []);
+        });
+        $service = app(GhnStagingDispatchService::class);
+        $service->submit(1);
+        $carrierStatus = 'returned';
+        $partial = true;
+        $this->reject(fn () => $service->receiveReturned(1, 'Kho đã kiểm'), 409);
+        $partial = false;
+        $this->assertTrue($service->synchronize(1)['partial_return_pending']);
+        $this->reject(fn () => $service->receiveReturned(1, 'Kho đã kiểm'), 409);
+        $this->assertDatabaseCount('export_items', 1);
+        $this->assertDatabaseCount('collection_released_exports', 0);
+    }
+
     public function test_demo_finishes_without_financial_writes_and_rejects_out_of_sequence_actions(): void
     {
         $this->prepareTask();
@@ -479,11 +662,62 @@ final class GhnStagingDispatchTest extends TestCase
         $this->assertTrue(GhnStagingDispatch::paymentHeld(1));
         $carrierStatus = 'returned';
         $this->assertSame('returned', $service->synchronize(1)['carrier_status']);
+        $this->reject(fn () => $service->receiveReturned(1, ' '), 422);
         $this->assertSame([], $this->eligiblePackages());
         $this->assertSame('released', $service->receiveReturned(1, 'Đã kiểm lại hàng hoàn')['state']);
         $this->assertDatabaseHas('collection_released_exports', ['export_id' => 1, 'vn_package_id' => 1]);
         $this->assertSame([1], $this->eligiblePackages());
         $this->assertFalse(GhnStagingDispatch::paymentHeld(1));
+        $released = $service->view(1);
+        $service->acceptWebhook([
+            'ShopID' => 242498, 'OrderCode' => $released['order_code'], 'ClientOrderCode' => $released['client_order_code'],
+            'Type' => 'update_partial_return', 'Status' => 'returned', 'Time' => now()->toISOString(),
+        ]);
+        $this->assertTrue($service->view(1)['partial_return_pending']);
+        $this->assertDatabaseCount('collection_released_exports', 1);
+        $this->assertDatabaseCount('export_items', 0);
+    }
+
+    public function test_active_cod_shipment_cancels_from_the_task_and_keeps_financial_records(): void
+    {
+        $this->prepareTask();
+        DB::table('vn_packages')->update(['delivery_status' => 'export_task_created']);
+        $operator = User::query()->findOrFail(1);
+        Auth::login($operator);
+        $status = 'ready_to_pick';
+        Http::fake(function (Request $request) use (&$status) {
+            if (str_ends_with($request->url(), '/v2/switch-status/cancel')) {
+                $status = 'cancel';
+
+                return Http::response(['code' => 200, 'data' => [['order_code' => 'FAKE-GHN-1', 'result' => true]]]);
+            }
+
+            return $this->ghnResponse($request, $status, $status === 'cancel' ? ['client_order_code' => ''] : []);
+        });
+        app(GhnStagingDispatchService::class)->submit(1);
+        DB::statement('ALTER TABLE payment_collection_authorizations ADD COLUMN vip_cod_snapshot TEXT');
+        DB::statement('ALTER TABLE payment_collection_authorizations ADD COLUMN vip_cod_released_at TEXT');
+        DB::table('payment_collection_authorizations')->update([
+            'vip_cod_snapshot' => json_encode(['approved_vnd' => 60000]),
+            'decision_reason' => 'Phê duyệt thử nghiệm',
+        ]);
+        $before = DB::table('payment_collection_authorizations')->first();
+        $task = app(ShippingTaskService::class)->updateStatus(1, 'cancelled', null, true, 'created_by_mistake');
+        $this->assertSame('cancelled', $task['status']);
+        $this->assertDatabaseHas('exports', ['id' => 1, 'status' => 'cancelled']);
+        $this->assertDatabaseHas('shipments', ['id' => 1, 'status' => 'cancelled', 'carrier_order_id' => 'FAKE-GHN-1']);
+        $this->assertDatabaseHas('delivery_requests', ['id' => 1, 'status' => 'awaiting_payment', 'shipping_task_id' => null]);
+        $this->assertDatabaseHas('vn_packages', ['id' => 1, 'delivery_status' => 'waiting_payment']);
+        $this->assertDatabaseHas('collection_released_exports', ['export_id' => 1, 'vn_package_id' => 1]);
+        $this->assertDatabaseMissing('export_items', ['vn_package_id' => 1]);
+        $this->assertDatabaseHas('payment_vouchers', ['id' => 1, 'status' => 'partial_paid', 'paid_amount' => 10000]);
+        $this->assertDatabaseCount('payment_transactions', 0);
+        $this->assertFalse(GhnStagingDispatch::paymentHeld(1));
+        $after = DB::table('payment_collection_authorizations')->first();
+        $before->shipping_task_id = null;
+        $before->updated_at = $after->updated_at;
+        $this->assertEquals($before, $after);
+        $this->assertNull($after->returned_at);
     }
 
     public function test_create_validation_failure_does_not_mark_order_delivered_or_paid(): void

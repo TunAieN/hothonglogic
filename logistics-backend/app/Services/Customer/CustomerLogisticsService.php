@@ -32,7 +32,7 @@ class CustomerLogisticsService
             'warehouse', 'order.items', 'order.shippingTasks',
             'orderTracking.order.shippingTasks', 'orderTracking.trackingItems.orderItem',
             'packageItems.orderItem.order.shippingTasks',
-            'currentBatchPackage.batch.vnBatchReceipt.warehouse',
+            'currentBatchPackage.batch.vnBatchReceipt.warehouse', ...CustomerCustomsJourney::relation('currentBatchPackage.batch'),
             'vnPackages.receipt.warehouse',
         ];
         if (app(PaymentCollectionService::class)->installed()) {
@@ -94,6 +94,10 @@ class CustomerLogisticsService
         $status = $this->presentStatus($package, $batch, $vnPackages);
         $latestEvent = collect([$tracking?->created_at, $tracking?->dispatched_at, $package->received_at, $batchLink?->created_at, $batch?->departed_at, $batch?->arrived_at])
             ->merge($vnPackages->flatMap(fn ($entry) => [$entry->scanned_at, $entry->received_at]))->filter()->sortDesc()->first();
+        $transport = app(CustomerCustomsJourney::class)->package($package);
+        if (isset(CustomerCustomsJourney::LABELS[$transport['key']]) && $status['key'] === 'in_transit' && ! $latestVn?->scanned_at) {
+            $status['label'] = $transport['label'];
+        }
         $weight = $latestVn?->actual_weight ?? $package->weight;
 
         $payload = [
@@ -102,7 +106,7 @@ class CustomerLogisticsService
             'tracking_number' => Utf8ValueNormalizer::string($package->tracking_number ?: $tracking?->tracking_number, 'cn_packages', (int) $package->id, 'tracking_number'),
             'carrier' => Utf8ValueNormalizer::string($package->carrier ?: $tracking?->carrier, 'cn_packages', (int) $package->id, 'carrier'),
             'order' => $order ? ['id' => (int) $order->id, 'code' => Utf8ValueNormalizer::string($order->order_code, 'orders', (int) $order->id, 'order_code')] : null,
-            'status' => $status,
+            'status' => $status, 'transport' => $transport,
             'warehouse' => $this->warehousePayload($package, $batch, $latestVn),
             'weight_kg' => $weight === null ? null : (float) $weight,
             'received_cn_at' => $package->received_at?->toISOString(),
@@ -181,7 +185,7 @@ class CustomerLogisticsService
             $packages->whereNull('order_tracking_id')->map(fn (CnPackage $package) => [
                 'key' => 'package-'.$package->id,
                 'tracking' => null,
-                'order' => ($order = $this->resolveOrder($package)) ? ['id' => (int) $order->id, 'code' => $order->order_code] : null,
+                'order' => ($order = $this->resolveOrder($package)) ? ['id' => (int) $order->id, 'code' => $order->order_code, 'kind' => $order->service_order_kind] : null,
                 'packages' => [$this->packagePayload($package, true)],
             ])
         )->values();
@@ -197,7 +201,7 @@ class CustomerLogisticsService
             ->get();
 
         return $order->orderTrackings->map(fn (OrderTracking $tracking) => $this->trackingGroupPayload($tracking, $packages->where('order_tracking_id', $tracking->id)->values()))
-            ->concat($packages->whereNull('order_tracking_id')->map(fn (CnPackage $package) => ['key' => 'package-'.$package->id, 'tracking' => null, 'order' => ['id' => (int) $order->id, 'code' => $order->order_code], 'packages' => [$this->packagePayload($package, true)]]))->values();
+            ->concat($packages->whereNull('order_tracking_id')->map(fn (CnPackage $package) => ['key' => 'package-'.$package->id, 'tracking' => null, 'order' => ['id' => (int) $order->id, 'code' => $order->order_code, 'kind' => $order->service_order_kind], 'packages' => [$this->packagePayload($package, true)]]))->values();
     }
 
     private function trackingGroupPayload(OrderTracking $tracking, Collection $packages): array
@@ -212,7 +216,7 @@ class CustomerLogisticsService
                 'recorded_at' => $tracking->created_at?->toISOString(),
                 'dispatched_at' => $tracking->dispatched_at?->toISOString(),
             ],
-            'order' => ['id' => (int) $tracking->order->id, 'code' => Utf8ValueNormalizer::string($tracking->order->order_code, 'orders', (int) $tracking->order->id, 'order_code')],
+            'order' => ['id' => (int) $tracking->order->id, 'code' => Utf8ValueNormalizer::string($tracking->order->order_code, 'orders', (int) $tracking->order->id, 'order_code'), 'kind' => $tracking->order->service_order_kind],
             'packages' => $packages->map(fn (CnPackage $package) => $this->packagePayload($package, true))->values(),
             'timeline' => $packages->isEmpty() ? array_values(array_filter([
                 $tracking->created_at ? ['key' => 'tracking_recorded', 'label' => 'Nhân viên ghi nhận mã vận đơn', 'occurred_at' => $tracking->created_at->toISOString(), 'location' => null, 'kind' => 'event'] : null,
@@ -228,8 +232,13 @@ class CustomerLogisticsService
 
     private function presentStatus(CnPackage $package, $batch, Collection $vnPackages): array
     {
-        if ($vnPackages->contains(fn ($entry) => $entry->delivery_status === 'delivered')) {
+        if ($vnPackages->isNotEmpty() && $vnPackages->every(fn ($entry) => $entry->delivery_status === 'delivered')) {
             return ['key' => 'delivered', 'label' => 'Đã giao'];
+        }
+        foreach (['delivery_failed' => 'Giao thất bại', 'returning' => 'Đang hoàn hàng', 'returned' => 'Chờ kho xác nhận hàng hoàn', 'in_delivery' => 'Đang giao nội địa'] as $key => $label) {
+            if ($vnPackages->contains('delivery_status', $key)) {
+                return ['key' => $key, 'label' => $label];
+            }
         }
         if ($vnPackages->contains(fn ($entry) => $entry->received_at || $entry->scanned_at)) {
             return ['key' => 'vn_received', 'label' => 'Đã đến kho Việt Nam'];
@@ -278,7 +287,9 @@ class CustomerLogisticsService
         if (! $task) {
             return null;
         }
-        $labels = ['created' => 'Đã tạo nhiệm vụ giao hàng', 'preparing' => 'Đang chuẩn bị giao', 'in_transit' => 'Đang giao nội địa', 'completed' => 'Đã giao', 'cancelled' => 'Đã hủy giao'];
+        $labels = ['created' => 'Đã tạo nhiệm vụ giao hàng', 'preparing' => 'Đang chuẩn bị giao', 'in_transit' => 'Đang giao nội địa',
+            'completed' => 'Đã giao', 'cancelled' => 'Đã hủy giao', 'delivery_failed' => 'Giao thất bại',
+            'returning' => 'Đang hoàn hàng', 'returned' => 'Hoàn hàng', 'partially_delivered' => 'Đã giao một phần'];
 
         return ['task_code' => $task->task_code, 'status' => $task->status, 'label' => $labels[$task->status] ?? $task->status, 'carrier' => $task->carrier_name];
     }
@@ -316,6 +327,11 @@ class CustomerLogisticsService
             }
         }
 
+        foreach (CustomerCustomsJourney::events($batch) as $event) {
+            $events->push(['key' => $event->event_code, 'label' => CustomerCustomsJourney::LABELS[$event->event_code],
+                'occurred_at' => $event->occurred_at->toISOString(), 'location' => null, 'kind' => 'event']);
+        }
+
         return $events->sortBy('occurred_at')->values()->all();
     }
 
@@ -333,7 +349,8 @@ class CustomerLogisticsService
     private function applyStatusFilter(Builder $query, string $status): void
     {
         if ($status === 'delivered') {
-            $query->whereHas('vnPackages', fn (Builder $vn) => $vn->where('delivery_status', 'delivered'));
+            $query->whereHas('vnPackages', fn (Builder $vn) => $vn->where('delivery_status', 'delivered'))
+                ->whereDoesntHave('vnPackages', fn (Builder $vn) => $vn->whereNull('delivery_status')->orWhere('delivery_status', '!=', 'delivered'));
         } elseif ($status === 'vn_received') {
             $query->whereHas('vnPackages', fn (Builder $vn) => $vn->where(fn (Builder $time) => $time->whereNotNull('scanned_at')->orWhereNotNull('received_at')))->whereDoesntHave('vnPackages', fn (Builder $vn) => $vn->where('delivery_status', 'delivered'));
         } elseif ($status === 'in_transit') {

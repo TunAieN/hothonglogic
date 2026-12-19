@@ -43,6 +43,8 @@ Route::prefix('customer-portal/public-pricing')->middleware('throttle:60,1')->gr
 Route::prefix('customer-portal')->middleware(['auth:customer', 'customer.session.current', 'throttle:120,1'])->group(function () {
     Route::get('orders/{order}/value-added-services', [\App\Http\Controllers\CustomerValueAddedController::class, 'index'])->whereNumber('order');
     Route::get('value-added-tasks/{task}/evidence/{index}', [\App\Http\Controllers\CustomerValueAddedController::class, 'evidence'])->whereNumber(['task', 'index']);
+    Route::post('value-added-tasks/{task}/fee-consent', [\App\Http\Controllers\CustomerValueAddedController::class, 'decideFeeConsent'])
+        ->whereNumber('task')->middleware(['business.writes', 'throttle:20,1']);
     Route::post('value-added-tasks/{task}/parcel-consent', [\App\Http\Controllers\CustomerValueAddedController::class, 'acceptParcelScope'])
         ->whereNumber('task')->middleware(['business.writes', 'throttle:20,1,vas-parcel-consent:']);
     Route::prefix('consignments')->controller(\App\Http\Controllers\ConsignmentController::class)->group(function () {

@@ -24,6 +24,7 @@ import type { Key } from "react";
 import {
   calculateBatchTotals,
   calculatePackageVolume,
+  formatVolumeNumber,
   getBatchStatusTag,
   mapBatchToEditFormValues,
 } from "./helpers";
@@ -80,7 +81,7 @@ export const EditBatchModal = ({
 
     form.setFieldsValue({
       totalWeight: Number(totals.totalWeight.toFixed(2)),
-      totalVolume: Number(totals.totalVolume.toFixed(4)),
+      totalVolume: totals.totalVolume,
     });
   }, [batch, form, totals.totalVolume, totals.totalWeight]);
 
@@ -208,7 +209,7 @@ export const EditBatchModal = ({
               <div className="batch-edit-field">
                 <span className="batch-edit-field-icon" aria-hidden><InboxOutlined /></span>
                 <Form.Item label="Thể tích" name="totalVolume" rules={[{ required: true }]}>
-                  <Input readOnly value={totals.totalVolume.toFixed(4)} suffix={<span className="batch-edit-unit">m³</span>} />
+                  <Input readOnly value={formatVolumeNumber(totals.totalVolume)} suffix={<span className="batch-edit-unit">m³</span>} />
                 </Form.Item>
               </div>
               {!batch?.crossBorder && <div className="batch-edit-field">
@@ -282,7 +283,7 @@ export const EditBatchModal = ({
                   key: "volume",
                   width: 112,
                   align: "center",
-                  render: (_, item) => <Text>{calculatePackageVolume(item.row).toFixed(4)}</Text>,
+                  render: (_, item) => <Text>{formatVolumeNumber(calculatePackageVolume(item.row))}</Text>,
                 },
                 {
                   title: "Hành động",
@@ -364,7 +365,7 @@ export const EditBatchModal = ({
                         <Table.Summary.Cell index={3} />
                         <Table.Summary.Cell index={4} />
                         <Table.Summary.Cell index={5} />
-                        <Table.Summary.Cell index={6} align="center"><Text strong>{totals.totalVolume.toFixed(4)} m³</Text></Table.Summary.Cell>
+                        <Table.Summary.Cell index={6} align="center"><Text strong>{formatVolumeNumber(totals.totalVolume)} m³</Text></Table.Summary.Cell>
                         <Table.Summary.Cell index={7} />
                       </Table.Summary.Row>
                     )}

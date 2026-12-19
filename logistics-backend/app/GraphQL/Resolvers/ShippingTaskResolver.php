@@ -111,16 +111,18 @@ class ShippingTaskResolver
         return $this->runDraft(function () use ($args) {
             $this->permissions->authorize(Auth::user(), 'ghn_staging.simulate');
 
-            return $this->drafts->issue($args['input'], (int) Auth::id());
+            return $this->drafts->issue($args['input'], (int) Auth::id(), $args['retry'] ?? false);
         });
     }
 
     public function finishDispatchDraft($_, array $args): array
     {
         return $this->runDraft(function () use ($args) {
-            $task = $this->drafts->finish($args['id'], (int) Auth::id(), $this->service, $args['planned_date'] ?? null);
+            ['task' => $task, 'recovered' => $recovered] = $this->drafts->finish(
+                $args['id'], (int) Auth::id(), $this->service, $args['planned_date'] ?? null,
+            );
 
-            return $this->creationResult($task, $this->labels->view($task));
+            return $this->creationResult($task, $this->labels->view($task), recovered: $recovered);
         });
     }
 
@@ -158,22 +160,41 @@ class ShippingTaskResolver
     {
         $task = $this->service->creationTask($args['confirmation_key']);
 
-        return $task ? $this->creationResult($task, $this->labels->view($task)) : null;
+        return $task ? $this->creationResult($task, $this->labels->view($task), recovered: true) : null;
     }
 
-    private function creationResult(ShippingTask $task, ?array $label, ?string $error = null): array
+    private function creationResult(ShippingTask $task, ?array $label, bool $recovered = false): array
     {
         return [
-            'task' => $this->service->presentTask($task, withDetails: $label !== null || $error !== null),
-            'message' => 'Tạo nhiệm vụ xuất hàng thành công',
+            'task' => $this->service->presentTask($task, withDetails: $label !== null),
+            'message' => $task->status === ShippingTask::STATUS_CANCELLED ? 'Nhiệm vụ xuất hàng đã hủy'
+                : ($recovered ? 'Đã khôi phục kết quả xác nhận' : 'Tạo nhiệm vụ xuất hàng thành công'),
+            'recovered' => $recovered,
             'ghn_order_code' => $label['order_code'] ?? null,
-            'ghn_error' => $error,
+            'ghn_error' => null,
             'ghn_label' => $label,
         ];
     }
 
     public function updateStatus($_, array $args): array
     {
-        return $this->service->updateStatus($args['id'], $args['status']);
+        return $this->runDraft(function () use ($args) {
+            $task = $this->service->updateStatus(
+                $args['id'], $args['status'], $args['note'] ?? $args['evidence'] ?? null,
+                $args['warehouse_confirmed'] ?? false, $args['reason'] ?? null,
+            );
+            if ($task['status'] === 'cancelled') {
+                $task['dispatch_outcome'] = $this->service->cancellationOutcome((int) $task['id']);
+            }
+
+            return $task;
+        });
+    }
+
+    public function updatePackages($_, array $args): array
+    {
+        return $this->runDraft(fn () => $this->service->updatePackages(
+            (int) $args['id'], $args['action'], $args['package_ids'], $args['evidence'] ?? '', $args['inspection_passed'] ?? false,
+        ));
     }
 }

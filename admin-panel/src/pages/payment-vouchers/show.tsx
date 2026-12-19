@@ -1,5 +1,7 @@
+import { formatVietnamDate, formatVietnamDateTime } from "../../../../config/vietnam-time.mjs";
 import { consignmentOrdersPath } from '../orders/orderPaths';
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useGetIdentity } from "@refinedev/core";
 import type { User } from "../../shared/types";
 import { hasPermission } from "../../shared/auth/permissions";
@@ -12,6 +14,7 @@ import type { ColumnsType } from "antd/es/table";
 import { cancelPaymentVoucher, confirmPaymentTransaction, fetchPaymentVoucher, getPaymentErrorMessage } from "./api";
 import { PaymentCollectionPanel } from "./PaymentCollectionPanel";
 import { FinancialPositionCard } from './FinancialPositionCard';
+import { getVoucherTypeLabel } from "./voucherTypeLabels";
 import { completeReceipt, pendingReceipt, readReceipt, receiptIntent } from "./manualReceiptIntent";
 import type { PaymentTransaction, PaymentVoucher, PaymentVoucherRelatedOrder } from "./types";
 import "./payment-vouchers.css";
@@ -28,16 +31,6 @@ const statusLabels: Record<string, { text: string; tone: "warning" | "info" | "s
   cancelled: { text: "Đã hủy", tone: "danger" },
 };
 
-const voucherTypeLabels: Record<string, string> = {
-  deposit: "Đặt cọc đơn hàng",
-  shipping_deposit: "Đặt cọc vận chuyển ký gửi",
-  shipment: "Thanh toán vận đơn",
-  shipping: "Thanh toán vận đơn",
-  shipment_payment: "Thanh toán vận đơn",
-  order_payment: "Thanh toán đơn hàng",
-  financial_settlement: "Quyết toán tài chính khi hủy đơn",
-};
-
 type VoucherPackage = PaymentVoucher["packages"][number];
 type DetailRow = {
   label: string;
@@ -45,8 +38,10 @@ type DetailRow = {
   full?: boolean;
 };
 
-const formatDateTime = (value?: string | null) => (value ? dayjs(value).format("DD/MM/YYYY HH:mm") : EMPTY_VALUE);
-const formatDate = (value?: string | null) => (value ? dayjs(value).format("DD/MM/YYYY") : EMPTY_VALUE);
+const customsTaxTypes = ["import_duty", "import_vat"];
+
+const formatDateTime = (value?: string | null) => formatVietnamDateTime(value, EMPTY_VALUE);
+const formatDate = (value?: string | null) => formatVietnamDate(value, EMPTY_VALUE);
 const formatPercent = (value?: number | null) => (value === null || value === undefined ? undefined : Number(value).toLocaleString("vi-VN", { maximumFractionDigits: 2 }) + "%");
 
 const paymentMethodLabel = (value?: string | null) => {
@@ -57,7 +52,6 @@ const paymentMethodLabel = (value?: string | null) => {
   return value || EMPTY_VALUE;
 };
 
-const getVoucherTypeLabel = (voucher: PaymentVoucher) => voucherTypeLabels[voucher.voucher_type] ?? "Khác";
 const isOrderDepositVoucher = (voucher: PaymentVoucher) => ['deposit', 'shipping_deposit'].includes(voucher.voucher_type);
 const itemTotal = (voucher: PaymentVoucher, itemType: string) => voucher.items
   .filter((item) => item.item_type === itemType)
@@ -177,7 +171,7 @@ const VoucherHeader = ({ voucher, isDeposit, canPay, canCancel, onBack, onConfir
         <Button icon={<ArrowLeftOutlined />} onClick={onBack}>Quay lại</Button>
         {canPay ? <Button type="primary" icon={<CheckCircleOutlined />} onClick={onConfirmPayment}>Xác nhận thanh toán</Button> : null}
         {canPay ? <Button icon={<SendOutlined />}>Gửi phiếu</Button> : null}
-        <Button icon={<PrinterOutlined />}>In phiếu</Button>
+        <Button icon={<PrinterOutlined />} onClick={() => window.print()}>In phiếu</Button>
         {canCancel ? <Button danger icon={<CloseCircleOutlined />} onClick={onCancelVoucher}>Hủy phiếu</Button> : null}
       </Space>
     </div>
@@ -195,7 +189,7 @@ const VoucherInfoCard = ({ voucher, isDeposit }: { voucher: PaymentVoucher; isDe
           { label: "Mã phiếu", value: <span className="payment-vouchers__code">{voucher.voucher_code}</span> },
           { label: "Ngày tạo", value: formatDateTime(voucher.created_at) },
           { label: "Ngày thanh toán", value: formatDateTime(confirmedTransaction?.received_at) },
-          { label: "Loại phiếu", value: getVoucherTypeLabel(voucher) },
+          { label: "Loại phiếu", value: getVoucherTypeLabel(voucher.voucher_type) },
           ...(voucher.deliveryRequest?.checkout_method === "cod" ? [
             { label: "Phương án thu tiền", value: "COD khi giao tận nơi" },
             { label: "Thanh toán bổ sung dự kiến", value: paymentMethodLabel(voucher.payment_method_expected) },
@@ -263,6 +257,7 @@ const ShipmentPaymentSummaryCard = ({ voucher }: { voucher: PaymentVoucher }) =>
         <SummaryLine label="Phí cân nặng / vận chuyển" value={money(weightShippingTotal)} />
         <SummaryLine label="Phí vận chuyển nội địa Việt Nam" value={money(deliveryFeeTotal)} />
         <SummaryLine label="Phụ phí khác" value={money(additionalChargeTotal)} />
+        <VoucherTaxRows voucher={voucher} />
         <SummaryLine label="Tổng trước khấu trừ" value={money(voucher.subtotal)} />
         <SummaryLine label="Tiền cọc được khấu trừ" value={money(voucher.deposit_applied)} danger />
         <SummaryLine label="Tiền dư áp dụng" value={money(voucher.customer_credit_applied)} danger />
@@ -273,6 +268,37 @@ const ShipmentPaymentSummaryCard = ({ voucher }: { voucher: PaymentVoucher }) =>
     </DetailCard>
   );
 };
+
+const VoucherTaxRows = ({ voucher }: { voucher: PaymentVoucher }) => {
+  const taxes = voucher.items.filter(item => customsTaxTypes.includes(item.item_type));
+  if (!taxes.length) return null;
+  const duty = itemTotal(voucher, "import_duty");
+  const vat = itemTotal(voucher, "import_vat");
+  return <>
+    <SummaryLine label="Thuế nhập khẩu" value={money(duty)} />
+    <SummaryLine label="VAT nhập khẩu" value={money(vat)} />
+    <SummaryLine label="Tổng tiền thuế" value={money(duty + vat)} />
+    <SummaryLine label="Nguồn thuế" value={[...new Set(taxes.map(item => item.customs_batch_code).filter(Boolean))].join(", ")} />
+  </>;
+};
+
+const VoucherPrint = ({ voucher }: { voucher: PaymentVoucher }) => createPortal(
+  <article className="payment-voucher-print">
+    <h1>{isOrderDepositVoucher(voucher) ? 'Phiếu đặt cọc' : 'Phiếu thanh toán'} {voucher.voucher_code}</h1>
+    <p>{voucher.customer?.name} · {formatDateTime(voucher.created_at)}</p>
+    <table><thead><tr><th>Khoản thanh toán</th><th>Số tiền</th></tr></thead><tbody>
+      {voucher.items.map(item => <tr key={item.id}><td>{item.description}</td><td>{money(item.amount)}</td></tr>)}
+    </tbody></table>
+    <div className="payment-vouchers-show__summary-list">
+      <VoucherTaxRows voucher={voucher} />
+      <SummaryLine label="Tổng trước khấu trừ" value={money(voucher.subtotal)} />
+      <SummaryLine label="Tiền cọc được khấu trừ" value={money(voucher.deposit_applied)} />
+      <SummaryLine label="Tiền dư áp dụng" value={money(voucher.customer_credit_applied)} />
+      <SummaryLine label="Đã thanh toán" value={money(voucher.paid_amount)} />
+      <SummaryLine label="Còn phải trả" value={money(voucher.remaining_amount)} strong />
+    </div>
+  </article>, document.body,
+);
 
 const DepositOrdersSection = ({ order, voucher }: { order?: PaymentVoucherRelatedOrder | null; voucher: PaymentVoucher }) => {
   const columns: ColumnsType<PaymentVoucherRelatedOrder> = [
@@ -376,14 +402,6 @@ const NotesCard = ({ voucher }: { voucher: PaymentVoucher }) => (
   </DetailCard>
 );
 
-const formatSepayDateTime = (value?: string | null) => {
-  if (!value) return EMPTY_VALUE;
-  // Lighthouse serializes UTC database dates without an offset.
-  const iso = /(?:Z|[+-]\d{2}:?\d{2})$/.test(value) ? value : value.replace(" ", "T") + "Z";
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? EMPTY_VALUE : date.toLocaleString("vi-VN", { timeZone: "Asia/Bangkok" });
-};
-
 export const SepayAutomationCard = ({ voucher, onRefresh }: { voucher: PaymentVoucher; onRefresh: () => void }) => {
   const automation = voucher.paymentAutomation;
   const intent = automation?.intent;
@@ -402,10 +420,10 @@ export const SepayAutomationCard = ({ voucher, onRefresh }: { voucher: PaymentVo
         { key: "amount", label: "Số tiền cần thanh toán", children: money(voucher.status === "paid" || intent?.status === "completed" ? voucher.remaining_amount : intent?.amount_vnd ?? voucher.remaining_amount) },
         { key: "reference", label: "Mã thanh toán", children: intent ? <Text copyable>{intent.reference}</Text> : "Khách tạo VietQR trên Customer Web để nhận mã" },
         { key: "bank", label: "Ngân hàng nhận", children: intent ? `${intent.bank_name ?? ""} · ${intent.account_number ?? ""} · ${intent.account_holder ?? ""}` : EMPTY_VALUE },
-        { key: "expiry", label: "Hiệu lực đến", children: formatSepayDateTime(intent?.expires_at) },
+        { key: "expiry", label: "Hiệu lực đến", children: formatDateTime(intent?.expires_at) },
         { key: "provider", label: "Mã giao dịch SePay", children: event?.provider_transaction_id ?? EMPTY_VALUE },
         { key: "received", label: "Số tiền thực nhận", children: event ? money(event.amount_vnd) : EMPTY_VALUE },
-        { key: "time", label: "Thời điểm nhận tiền", children: formatSepayDateTime(event?.occurred_at) },
+        { key: "time", label: "Thời điểm nhận tiền", children: formatDateTime(event?.occurred_at) },
         { key: "source", label: "Nguồn xác nhận", children: voucher.transactions.some((row) => row.confirmation_source === "sepay_auto") ? "SePay tự động" : "Chưa xác nhận qua SePay" },
       ]} />
       {review && <Link to={`/sepay-reconciliation?reference=${encodeURIComponent(event?.provider_transaction_id ?? "")}`}>Xem chi tiết đối soát · {event?.reconciliation_reason}</Link>}
@@ -554,6 +572,7 @@ export const PaymentVoucherShow = () => {
 
   return (
     <div className="payment-vouchers-show">
+      <VoucherPrint voucher={voucher} />
       <VoucherHeader
         voucher={voucher}
         isDeposit={isDeposit}

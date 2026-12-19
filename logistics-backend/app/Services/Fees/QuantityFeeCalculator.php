@@ -17,7 +17,7 @@ final class QuantityFeeCalculator
             || ! in_array($rules['rounding_method'] ?? null, ['HALF_UP', 'CEILING'], true)
             || $this->number($rules['rounding_step'] ?? null)->isLessThan(1)
             || $this->number($rules['rounding_step'])->stripTrailingZeros()->getScale() > 0
-            || ! in_array($rules['measurement_basis'] ?? null, ['initial', 'before_service', 'final'], true)
+            || ! in_array($rules['measurement_basis'] ?? null, ['initial', 'before_service', 'before_each_service', 'final'], true)
             || $this->number($rules['volumetric_divisor'] ?? null)->isLessThanOrEqualTo(0)
             || ! isset($rules['components']) || ! is_array($rules['components'])) {
             throw new DomainException('Thiếu cấu hình công thức, cân đo hoặc làm tròn.');
@@ -27,11 +27,18 @@ final class QuantityFeeCalculator
         if ($rules['components'] === [] && ! $this->number($rules['fixed_fee_vnd'])->isPositive() && ! $this->number($rules['minimum_fee_vnd'])->isPositive()) {
             throw new DomainException('Phí cố định cần số tiền hoặc phí tối thiểu lớn hơn 0.');
         }
+        if (collect($rules['components'])->contains(fn ($component) => ($component['method'] ?? null) === 'base_increment')
+            && count($rules['components']) !== 1 && ! (($rules['pricing_policy'] ?? null) === 'wood_max_kg_m3_v1'
+                && $rules['combination'] === 'max' && count($rules['components']) === 2
+                && collect($rules['components'])->pluck('basis_unit')->sort()->values()->all() === ['actual_kg', 'm3']
+                && collect($rules['components'])->every(fn ($c) => ($c['method'] ?? null) === 'base_increment'))) {
+            throw new DomainException('Bảng giá phí cơ sở chọn đúng một phương pháp tính.');
+        }
         $seen = [];
         foreach ($rules['components'] as $component) {
             $basis = $component['basis_unit'] ?? '';
             if (! in_array($basis, self::BASES, true) || isset($seen[$basis])
-                || ! in_array($component['method'] ?? null, ['flat_tier', 'progressive'], true)
+                || ! in_array($component['method'] ?? null, ['flat_tier', 'progressive', 'base_increment'], true)
                 || empty($component['bands'])) {
                 throw new DomainException('Cơ sở tính phí hoặc phương pháp bậc giá không hợp lệ.');
             }
@@ -41,6 +48,16 @@ final class QuantityFeeCalculator
                 $from = $this->number($band['from'] ?? null);
                 $to = isset($band['to']) ? $this->number($band['to']) : null;
                 $this->number($band['unit_price_vnd'] ?? null);
+                if ($component['method'] === 'base_increment') {
+                    $this->number($band['base_fee_vnd'] ?? null);
+                    $baseQuantity = $this->number($band['base_quantity'] ?? null);
+                    $step = $this->number($band['increment_step'] ?? null);
+                    if (! $step->isPositive() || $baseQuantity->isLessThan($from)
+                        || ($to !== null && $baseQuantity->isGreaterThan($to))) {
+                        throw new DomainException('Phí cơ sở và bước tăng thêm không thuộc khoảng áp dụng.');
+                    }
+                }
+
                 if ($previous === null || ! $from->isEqualTo($previous) || ($to !== null && ! $to->isGreaterThan($from))) {
                     throw new DomainException('Bậc giá phải liên tiếp, không chồng lấn, bắt đầu từ 0.');
                 }
@@ -49,7 +66,7 @@ final class QuantityFeeCalculator
                 }
                 $previous = $to;
             }
-            if ($previous !== null) {
+            if ($previous !== null && $component['method'] !== 'base_increment') {
                 throw new DomainException('Bậc cuối phải bao phủ phần vượt ngưỡng.');
             }
         }
@@ -74,10 +91,22 @@ final class QuantityFeeCalculator
             $end = $offset->plus($quantity);
             $amount = Decimal::zero();
             $slices = [];
+            $matched = false;
             foreach ($component['bands'] as $band) {
                 $from = $this->number($band['from']);
                 $to = isset($band['to']) ? $this->number($band['to']) : null;
-                if ($component['method'] === 'flat_tier') {
+                if ($component['method'] === 'base_increment') {
+                    if ($quantity->isZero()) { $matched = true; break; }
+                    if ($end->isGreaterThan($from) && ($to === null || $end->isLessThanOrEqualTo($to))) {
+                        $steps = Decimal::max(Decimal::zero(), $quantity->minus($band['base_quantity']))
+                            ->dividedBy($band['increment_step'], 0, RoundingMode::CEILING);
+                        $amount = $steps->multipliedBy($band['unit_price_vnd'])->plus($band['base_fee_vnd']);
+                        $slices[] = ['quantity' => (string) $quantity, 'increment_count' => (string) $steps,
+                            'band' => $band, 'amount_vnd' => (string) $amount];
+                        $matched = true;
+                        break;
+                    }
+                } elseif ($component['method'] === 'flat_tier') {
                     if ($quantity->isZero() || ($end->isGreaterThan($from) && ($to === null || $end->isLessThanOrEqualTo($to)))) {
                         $amount = $quantity->multipliedBy($band['unit_price_vnd']);
                         $slices[] = ['quantity' => (string) $quantity, 'band' => $band, 'amount_vnd' => (string) $amount];
@@ -91,6 +120,9 @@ final class QuantityFeeCalculator
                         $slices[] = ['quantity' => (string) $slice, 'band' => $band, 'amount_vnd' => (string) $value];
                     }
                 }
+            }
+            if ($component['method'] === 'base_increment' && ! $matched) {
+                throw new DomainException('Số đo vượt phạm vi bảng giá đã chấp thuận.');
             }
             $amounts[] = $amount;
             $details[] = ['basis_unit' => $basis, 'quantity' => (string) $quantity, 'offset' => (string) $offset, 'amount_vnd' => (string) $amount, 'slices' => $slices];

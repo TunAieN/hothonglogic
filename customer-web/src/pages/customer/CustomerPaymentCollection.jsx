@@ -1,3 +1,4 @@
+import { ghnStatusLabel } from "./orderShippingPresentation.js";
 import { useEffect, useId, useRef, useState } from "react";
 import { getVoucherCollection, updateVoucherCollection } from "../../api/customerPortal";
 import feature from "../../components/customer/CustomerPortalFeatures.module.css";
@@ -19,20 +20,19 @@ const historyLabels = {
   failure: "Giao hàng thất bại", return: "Kho đã nhận hàng hoàn", confirm_receipt: "Bạn đã xác nhận nhận hàng",
 };
 const currency = (number) => new Intl.NumberFormat("vi-VN").format(number) + " đ";
-const carrierLabels = { ready_to_pick: "Chờ GHN lấy hàng", picked: "Đã lấy hàng", transporting: "Đang vận chuyển", delivering: "Đang giao", delivered: "Đã giao", delivery_fail: "Giao thất bại", returned: "Đã hoàn", cancel: "Đã hủy" };
 const codLabels = { pending: "Chờ thu", collected: "Đã thu hộ, chờ đối soát", transferred: "GHN báo đã chuyển COD" };
-const qaReconciliationLabels = { awaiting_bank: "Chờ chứng từ ngân hàng", awaiting_review: "Đã ghi tiền về QA · chờ duyệt",
-  disputed: "Chênh lệch cần đối chiếu", reconciled: "Đã đối soát QA · chưa tất toán", settled: "Đã tất toán COD trên QA" };
+const qaReconciliationLabels = { awaiting_bank: "Chờ chứng từ ngân hàng", awaiting_review: "Đã ghi tiền về trên môi trường kiểm thử · chờ duyệt",
+  disputed: "Chênh lệch cần đối chiếu", reconciled: "Đã đối soát thử nghiệm · chưa tất toán", settled: "Đã tất toán COD trên môi trường kiểm thử" };
 const demoLabels = { ready: "Chờ chuẩn bị", prepared: "Đã chuẩn bị", handed_over: "Đã bàn giao", in_transit: "Đang vận chuyển", out_for_delivery: "Đang giao", delivered: "Đã giao", cod_collected: "Đã thu COD", settlement_pending: "Chờ đối soát", settled: "Đã đối soát", completed: "Hoàn tất", delivery_failed: "Giao thất bại", refused: "Khách từ chối", returning: "Đang hoàn", returned: "Đã hoàn", received_back: "Kho đã nhận và kiểm lại" };
 
 export function StagingDeliverySummary({ data }) {
   if (!data) return null;
   return <div>
     <p><strong>DỮ LIỆU THỬ NGHIỆM — KHÔNG PHẢI ĐƠN GIAO THỰC TẾ</strong></p>
-    <p>GHN Staging {data.order_code || "· Chờ xác nhận mã vận đơn"} · {carrierLabels[data.carrier_status] || data.carrier_status || "Chưa cập nhật giao nhận"}</p>
+    <p>GHN thử nghiệm {data.order_code || "· Chờ xác nhận mã vận đơn"} · {ghnStatusLabel(data.carrier_status) || "Chưa cập nhật giao nhận"}</p>
     <p>COD {currency(data.cod_vnd)} · {codLabels[data.carrier_cod_state] || "Chờ xác nhận từ hãng"}</p>
     {qaReconciliationLabels[data.reconciliation_state] && <p>{qaReconciliationLabels[data.reconciliation_state]}</p>}
-    {data.order_code && data.demo_state && <p>SIMULATED · {demoLabels[data.demo_state] || data.demo_state}</p>}
+    {data.order_code && data.demo_state && <p>MÔ PHỎNG · {demoLabels[data.demo_state] || "Chưa cập nhật"}</p>}
   </div>;
 }
 
@@ -120,7 +120,7 @@ export function CustomerPaymentCollection({ voucherId, onPrepay, onVipCodPrepay 
       <h3>{methods[view.checkout_method]}</h3>
       {view.checkout_method === "cod" && view.remaining_vnd > 0 && (
         ["collected", "transferred"].includes(view.ghn_staging?.carrier_cod_state)
-          ? <p>GHN Staging xác nhận đã thu hộ {currency(view.ghn_staging.cod_vnd)}.</p>
+          ? <p>GHN thử nghiệm xác nhận đã thu hộ {currency(view.ghn_staging.cod_vnd)}.</p>
           : <p>{view.can_pay_checkout_cod_directly ? "COD không còn hiệu lực. Bạn có thể trả trực tiếp"
             : authorization?.status === "approved" && !authorization.approval_expired && authorization.approved_vnd === view.remaining_vnd && !["carrier_unavailable", "method_disabled", "packages_or_request"].includes(view.dispatch_readiness)
               ? "Thu hộ khi giao" : "Thu hộ dự kiến, đang chờ đủ điều kiện"} · {currency(view.remaining_vnd)}</p>
@@ -159,7 +159,7 @@ export function CustomerPaymentCollection({ voucherId, onPrepay, onVipCodPrepay 
       </ol>}
     </div>}
     <StagingDeliverySummary data={view.ghn_staging} />
-    {view.direct_payment_held && <p>Phiếu đang được giữ cho COD GHN Staging. Vui lòng liên hệ hỗ trợ nếu đã chuyển khoản.</p>}
+    {view.direct_payment_held && <p>Phiếu đang được giữ cho COD GHN thử nghiệm. Vui lòng liên hệ hỗ trợ nếu đã chuyển khoản.</p>}
     {!view.checkout_method && !active && available.length > 0 && <fieldset className={styles.methods} disabled={busy || !!confirmation}>
       <legend>Phương thức thanh toán</legend>
       {available.map((value) => <label className={styles.option} key={value}>

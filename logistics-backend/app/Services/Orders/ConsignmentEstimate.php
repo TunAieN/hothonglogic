@@ -11,12 +11,41 @@ use Illuminate\Support\Facades\Validator;
 
 final class ConsignmentEstimate
 {
+    public function forOrder(\App\Models\Order $order, array $assembly): array
+    {
+        $detail = $order->consignmentDetail;
+        $rows = [];
+        $tasks = \App\Models\OrderServiceTask::whereIn('request_id', \App\Models\OrderServiceRequest::where('order_id', $order->id)->where('status', '!=', 'cancelled')->select('id'))->where('status', '!=', 'cancelled')->get();
+        foreach ($assembly['packages'] ?? [] as $package) {
+            $withService = $tasks->contains('cn_package_id', $package['id']);
+            $stage = $package['freight_stage'] ?? ($withService ? 'final' : 'initial');
+            $source = match ($stage) {
+                'initial' => $package['intake'] ?? null,
+                'after_wood' => $package['after_wood']?->toArray() ?? (isset($package['final']) ? $package['final']->toArray() : null),
+                default => $package['final']?->toArray(),
+            };
+            if (! $source) return ['status' => 'blocked', 'reason' => 'Kiện #'.$package['id'].' chưa có thông số tính cước phù hợp.'];
+            $source = collect($source)->only(['weight_kg', 'length_cm', 'width_cm', 'height_cm'])->all();
+            $rows[] = $source + ['item_quantity' => 1, 'cn_package_id' => $package['id'], 'measurement_stage' => $stage];
+        }
+        if (! $rows || ! $detail) return ['status' => 'blocked', 'reason' => 'Chưa có kiện và số đo thực nhận.'];
+        try {
+            $quote = $this->calculate($order->customer, ['cn_warehouse_id' => $detail->cn_warehouse_id, 'route_id' => $detail->route_id,
+                'transport_service_id' => $detail->transport_service_id, 'packages' => $rows, 'service_ids' => []], ConsignmentPilot::financeHeld($order));
+            foreach ($quote['packages'] as $i => &$package) $package += ['cn_package_id' => $rows[$i]['cn_package_id'], 'measurement_stage' => $rows[$i]['measurement_stage']];
+            unset($package);
+            return ['status' => 'estimated', 'quote' => $quote, 'notice' => 'Cước dự tính theo số đo thực tế và bảng cước hiện hành; không tạo nghĩa vụ thanh toán.'];
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException|\DomainException|\Illuminate\Validation\ValidationException $exception) {
+            return ['status' => 'blocked', 'reason' => $exception->getMessage()];
+        }
+    }
+
     public function calculate(Customer $customer, array $input, bool $pilot = false): array
     {
         $data = Validator::make($input, ['cn_warehouse_id' => 'required|integer|min:1', 'route_id' => 'required|integer|min:1', 'transport_service_id' => 'required|integer|min:1',
-            'packages' => 'required|array|min:1|max:100', 'packages.*.weight_kg' => 'required|decimal:0,3|gt:0|max:100000',
-            'packages.*.length_cm' => 'required|decimal:0,3|gt:0|max:10000', 'packages.*.width_cm' => 'required|decimal:0,3|gt:0|max:10000',
-            'packages.*.height_cm' => 'required|decimal:0,3|gt:0|max:10000', 'packages.*.item_quantity' => 'required|integer|min:1|max:100000',
+            'packages' => 'required|array|min:1|max:100', 'packages.*.weight_kg' => 'required|decimal:0,9|gt:0|max:100000',
+            'packages.*.length_cm' => 'required|decimal:0,9|gt:0|max:10000', 'packages.*.width_cm' => 'required|decimal:0,9|gt:0|max:10000',
+            'packages.*.height_cm' => 'required|decimal:0,9|gt:0|max:10000', 'packages.*.item_quantity' => 'required|integer|min:1|max:100000',
             'service_ids' => 'present|array|max:3', 'service_ids.*' => 'required|integer|distinct'])->validate();
         $offering = app(CrossBorderShipping::class)->offerings()->with('route')->where('route_id', $data['route_id'])->where('service_id', $data['transport_service_id'])
             ->whereHas('route', fn ($q) => $q->where('cn_warehouse_id', $data['cn_warehouse_id']))->first();
@@ -25,7 +54,7 @@ final class ConsignmentEstimate
         if ($pilot) {
             ConsignmentPilot::assertChoice((int) $data['cn_warehouse_id'], (int) $offering->route_id, (int) $offering->service_id, (int) $offering->route->vn_warehouse_id);
         }
-        $catalogue = collect($pilot ? ConsignmentPilot::rates() : ValueAddedCatalogue::published())->keyBy('service_id');
+        $catalogue = collect($pilot ? (ValueAddedCatalogue::published() ?: ConsignmentPilot::rates()) : ValueAddedCatalogue::published())->keyBy('service_id');
         foreach ($data['service_ids'] as $id) abort_unless($catalogue->has($id), 409, 'Dịch vụ/bảng giá không còn khả dụng.');
         $calculator = app(QuantityFeeCalculator::class);
         $rows = [];

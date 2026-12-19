@@ -3,14 +3,14 @@ import { ApartmentOutlined, CalendarOutlined, DropboxOutlined, EyeOutlined, Inbo
 import type { ColumnsType } from "antd/es/table";
 import type { ReactNode } from "react";
 import type { CnPackage } from "../../shared/types";
-import { batchTime, formatVolume, formatWeight, getBatchStatusTag } from "./helpers";
+import { batchTime, formatVolume, formatWeight, getBatchStatusTag, getPackageVolume } from "./helpers";
 import type { BatchDispatchReview, BatchViewModel } from "./types";
 
-export const BatchHeading = ({ title, code, dispatch = false, status }: { title: string; code: string; dispatch?: boolean; status?: BatchViewModel["status"] }) =>
+export const BatchHeading = ({ title, code, dispatch = false, status, badge }: { badge?: ReactNode; title: string; code: string; dispatch?: boolean; status?: BatchViewModel["status"] }) =>
   <div className="cn-workspace-heading">
     <div className="cn-workspace-logo">{dispatch ? <SendOutlined /> : <DropboxOutlined />}</div>
     <div className="cn-workspace-heading-text">
-      <div className="cn-workspace-title-line"><strong>{title}</strong>{status && getBatchStatusTag(status)}</div>
+      <div className="cn-workspace-title-line"><strong>{title}</strong>{badge ?? (status && getBatchStatusTag(status))}</div>
       <Typography.Text className="cn-workspace-code" copyable={{ text: code }}>Mã lô: {code}</Typography.Text>
       {dispatch && <div className="cn-workspace-subtitle">Kiểm tra điều kiện, thông tin lô và xác nhận xuất kho.</div>}
     </div>
@@ -35,7 +35,7 @@ export function BatchFacts({ batch, review }: { batch: BatchViewModel; review?: 
     ["Xác nhận đóng gói", packing],
     ...(confirmation?.reason ? [["Lý do xác nhận thay", confirmation.reason]] : []),
     ["Xác nhận bàn giao", batch.handedOverAt ? `${batchTime(batch.handedOverAt)}${batch.crossBorder?.handoverBy ? ` · #${batch.crossBorder.handoverBy}` : ""}` : "Chưa xác nhận"],
-    ["Tổng thể tích kiện", batch.packages.length && batch.packages.every((pkg) => pkg.volume != null) ? formatVolume(batch.totalVolume) : missing],
+    ["Tổng thể tích kiện", batch.packages.length && batch.packages.every((pkg) => getPackageVolume(pkg) !== undefined) ? formatVolume(batch.totalVolume) : missing],
     ["Đơn vị vận chuyển", batch.carrierName || missing],
     ["Mã chuyến", batch.transportCode || missing],
     ["Số bao/thùng", batch.transportContainerCount ?? missing],
@@ -98,10 +98,15 @@ export function BatchPackagesTable({ packages, review, onView, reviewed, detail 
       </div>
     </> },
     ...(!partner ? [{ title: "Đơn VietTrung", key: "order", responsive: ["md"] as ["md"], render: (_: unknown, pkg: CnPackage) => <Ellipsis value={pkg.order?.order_code || "Chưa liên kết"} /> }] : []),
-    ...(detail ? [{ title: "Người tiếp nhận", key: "receiver", width: "12%", responsive: ["lg"] as ["lg"], render: (_: unknown, pkg: CnPackage) => <Ellipsis value={pkg.receiver_name || "Chưa rõ"} /> }] : []),
+    ...(detail ? [{ title: "Loại đơn", key: "order-kind", width: "10%", render: (_: unknown, pkg: CnPackage) => {
+      const kind = (pkg as CnPackage & { recorded_order_kind?: string | null }).recorded_order_kind;
+      if (kind === "consignment") return <Tag color="blue">Ký gửi</Tag>;
+      if (kind === "purchase") return <Tag>Mua hộ</Tag>;
+      return "—";
+    } }] : []),
     { title: "Cân nặng", key: "weight", width: "9%", align: "right", responsive: ["sm"], render: (_, pkg) => pkg.weight == null ? "Chưa cập nhật" : formatWeight(pkg.weight) },
     { title: "Tracking", key: "status", width: "11%", responsive: ["md"], render: (_, pkg) => <Tag color={pkg.status === "matched" ? "blue" : "warning"}>{pkg.status === "matched" ? "Đã khớp" : "Chưa khớp"}</Tag> },
-    { title: "Kiểm item", key: "items", className: "cn-workspace-item-cell", width: "12%", render: (_, pkg) => {
+    { title: detail ? "Kiểm hàng" : "Kiểm item", key: "items", className: "cn-workspace-item-cell", width: "12%", render: (_, pkg) => {
       if (partner) return `${pkg.package_items_count ?? 0} dòng đã kiểm`;
       const items = (pkg.package_items ?? []).filter((item) => item.quantity > 0);
       return items.length ? <span>{items.length} dòng · {items.reduce((qty, item) => qty + item.quantity, 0)} SP</span> : <Tag color="warning">Chưa kiểm</Tag>;
@@ -119,7 +124,7 @@ export function BatchPackagesTable({ packages, review, onView, reviewed, detail 
     </Button> },
   ];
   return <Table rowKey="id" className="cn-workspace-table" size="small" columns={detail ? columns.map((column) => ({ ...column, responsive: undefined, ...(column.key === "action" ? { fixed: "right" as const } : {}) })) : columns}
-    scroll={detail ? { x: 1000 } : undefined}
+    scroll={detail ? { x: 850 } : undefined}
     dataSource={packages} tableLayout="fixed" pagination={packages.length > 6 ? { pageSize: 6, showSizeChanger: false, size: "small" } : false}
     locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={detail ? "Chưa có kiện hàng trong lô." : "Lô chưa có kiện"} /> }} />;
 }

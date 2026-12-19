@@ -18,8 +18,13 @@ final class FinancialReportScope
 
     public readonly string $timezone;
 
-    public function __construct(public readonly array $input)
+    public readonly array $input;
+    public readonly bool $mainLocal;
+
+    public function __construct(array $input)
     {
+        $this->mainLocal = DB::connection()->getDriverName() === 'mysql' && app(\App\Services\Orders\ConsignmentPilot::class)->mainDevelopmentInstance();
+        $this->input = $input + ['includeDemo' => $this->mainLocal];
         $this->timezone = config('app.business_timezone', 'Asia/Bangkok');
         // RevenueReportInput uses Lighthouse's legacy DateTime scalar (no offset).
         // These fields are calendar selections, not instants. Preserve their Y-m-d
@@ -78,8 +83,22 @@ final class FinancialReportScope
         if ($hasDimension) {
             $q->whereExists((clone $dimension)->selectRaw('1'));
         }
-        if (! ($this->input['includeDemo'] ?? false)) {
+        if ($this->mainLocal) {
+            $q->whereRaw("COALESCE(v.voucher_code,'') NOT REGEXP ?", [self::FIXTURE_CODE]);
+            $this->filterCustomers($q);
+            $excluded = $this->fixtureOrders();
+            $q->where(fn ($order) => $order->whereNull('v.order_id')->orWhereNotIn('v.order_id', clone $excluded))
+                ->whereNotExists(fn ($line) => $line->selectRaw('1')->from('payment_voucher_packages as link')
+                    ->whereColumn('link.payment_voucher_id', 'v.id')->whereIn('link.order_id', $excluded))
+                ->whereNotExists(fn ($line) => $line->selectRaw('1')->from('payment_voucher_packages as link')
+                    ->join('vn_packages as parcel', 'parcel.id', '=', 'link.vn_package_id')
+                    ->whereColumn('link.payment_voucher_id', 'v.id')
+                    ->whereRaw('parcel.tracking_number_snapshot REGEXP ?', [self::FIXTURE_CODE]));
+        }
+        if (! $this->input['includeDemo']) {
             $q->whereNotExists($this->packages(false)->whereColumn('p.payment_voucher_id', 'v.id')->whereRaw(self::demoSql())->selectRaw('1'));
+        }
+        if ($this->mainLocal || ! $this->input['includeDemo']) {
             $q->whereNotExists(fn ($s) => $s->selectRaw('1')->from('payment_transactions as qa')->whereColumn('qa.payment_voucher_id', 'v.id')->whereRaw(self::qaSql('qa')));
         }
         if (! empty($this->input['paymentMethod'])) {
@@ -88,6 +107,46 @@ final class FinancialReportScope
         }
 
         return $q;
+    }
+
+    // Reserved test identifiers only. Never classify a customer by name, rate or amount.
+    private const FIXTURE_CODE = '^(KG-UAT-|UATCB[0-9]+$|(QA|UAT|TEST|SEED|SEEDER|FIXTURE|PHPUNIT|E2E)[0-9]*[-_])';
+
+    public function filterCustomers(Builder $query): void
+    {
+        if ($this->mainLocal) {
+            $query->whereRaw("COALESCE(c.code,'') NOT REGEXP ?", [self::FIXTURE_CODE]);
+        }
+    }
+
+    private function fixtureOrders(): Builder
+    {
+        return DB::table('orders as source_order')->select('source_order.id')
+            ->leftJoin('customers as source_customer', 'source_customer.id', '=', 'source_order.customer_id')
+            ->where(function (Builder $query) {
+                $query->whereRaw('source_customer.code REGEXP ?', [self::FIXTURE_CODE])
+                    ->orWhereRaw('source_order.order_code REGEXP ?', [self::FIXTURE_CODE])
+                    ->orWhereExists(fn ($parcel) => $parcel->selectRaw('1')->from('cn_packages as source_parcel')
+                        ->whereColumn('source_parcel.order_id', 'source_order.id')
+                        ->whereRaw('source_parcel.tracking_number REGEXP ?', [self::FIXTURE_CODE]));
+            });
+    }
+
+    public function filterOperationalRows(Builder $query, string $table): void
+    {
+        if (! $this->mainLocal) return;
+        $excluded = $this->fixtureOrders();
+        if ($table === 'orders') {
+            $query->whereNotIn('orders.id', $excluded);
+        } elseif ($table === 'cn_packages') {
+            $query->whereRaw("COALESCE(cn_packages.tracking_number,'') NOT REGEXP ?", [self::FIXTURE_CODE])
+                ->where(fn ($q) => $q->whereNull('cn_packages.order_id')->orWhereNotIn('cn_packages.order_id', $excluded));
+        } elseif ($table === 'vn_packages') {
+            $query->whereRaw("COALESCE(vn_packages.tracking_number_snapshot,'') NOT REGEXP ?", [self::FIXTURE_CODE])
+                ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('cn_packages as source_parcel')
+                    ->whereColumn('source_parcel.id', 'vn_packages.cn_package_id')
+                    ->whereIn('source_parcel.order_id', $excluded));
+        }
     }
 
     public static function demoSql(): string

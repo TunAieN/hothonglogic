@@ -131,7 +131,7 @@ final class CustomerPricingQuote
             }
             $purchaseFee = app(\App\Services\Fees\PurchaseFeeService::class)->quote($exchange ? $this->orders->convertCnyToVnd($amountCny, $exchange['rate']) : null);
             if (isset($purchaseFee['final_amount_vnd'])) {
-                $lines[] = ['code'=>'purchase_fee','label'=>'Phí mua hộ ('.$purchaseFee['percentage'].'%)','amount_vnd'=>$purchaseFee['final_amount_vnd']];
+                $lines[] = ['code'=>'purchase_fee','label'=>$purchaseFee['calculation_method'] === 'progressive_tier' ? 'Phí mua hộ lũy tiến từng phần' : 'Phí mua hộ ('.$purchaseFee['percentage'].'%)','amount_vnd'=>$purchaseFee['final_amount_vnd']];
             } else { $missing[] = $purchaseFee['message']; }
             $missing[] = 'Ship nội địa Trung Quốc: xác nhận theo shop.';
         }
@@ -180,7 +180,7 @@ final class CustomerPricingQuote
         return [
             'demo' => $this->isQaDemo(),
             'stage' => 'before_warehouse_measurement',
-            'lines' => $lines, 'exchange_rate' => $data['service_type'] === 'purchase' ? $exchange : null,
+            'lines' => $lines, 'purchase_fee' => $purchaseFee ?? null, 'exchange_rate' => $data['service_type'] === 'purchase' ? $exchange : null,
             'product_total_cny' => $amountCny, 'actual_weight' => (string) $actual, 'volumetric_weight' => (string) $volume,
             'chargeable_weight' => (string) $weight, 'rate_terms' => $terms,
             'domestic' => $domestic,

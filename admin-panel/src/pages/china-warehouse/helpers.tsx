@@ -55,7 +55,6 @@ export const formatWeight = (weight: number) => `${weight.toFixed(weight % 1 ===
 
 export const mapRecordToFormValues = (record: ChinaWarehousePackage): PackageFormValues => ({
   trackingCode: record.trackingCode,
-  receiverUserId: record.receiverUserId ?? (record.receiverName ? `legacy:${record.id}` : undefined),
   warehouseId: record.warehouseId,
   weight: record.weight,
   actualLength: record.actualLength,
@@ -105,7 +104,7 @@ export const mapApiRecordToPackage = (record: ChinaWarehouseApiRecord): ChinaWar
   orderKind: record.order?.service_order_kind,
   orderTrackingId: record.order_tracking_id ?? undefined,
   receiverName: record.receiver_name?.trim() || record.order?.customer?.name || "Chưa có người nhận",
-  receiverUserId: record.receiver_user_id ?? record.receiver?.id ?? undefined,
+  receiverRole: record.receiver?.role?.name,
   crossBorderServiceId: record.cross_border_service_id ?? undefined,
   crossBorderRouteId: record.cross_border_route_id ?? undefined,
   crossBorderServiceName: record.cross_border_service?.name,
@@ -142,7 +141,6 @@ export const mapFormValuesToCreateInput = (
   values: PackageFormValues,
 ): ChinaWarehouseCreateInput => ({
   warehouse_id: values.warehouseId,
-  receiver_user_id: values.receiverUserId!,
   tracking_number: values.trackingCode.trim().toUpperCase(),
   weight: Number(values.weight),
   actual_length: values.actualLength ?? null,
@@ -160,9 +158,6 @@ export const mapFormValuesToUpdateInput = (
   values: PackageFormValues,
 ): ChinaWarehouseUpdateInput => ({
   warehouse_id: values.warehouseId,
-  ...(!values.receiverUserId?.startsWith("legacy:") && values.receiverUserId
-    ? { receiver_user_id: values.receiverUserId }
-    : {}),
   weight: Number(values.weight),
   actual_length: values.actualLength ?? null,
   actual_width: values.actualWidth ?? null,

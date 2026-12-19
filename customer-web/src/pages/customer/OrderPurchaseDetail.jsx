@@ -1,3 +1,6 @@
+import { useRef } from 'react';
+import {usePickupPasses} from "./PickupPasses";
+import { OrderImportTax, TransportParcels } from "./CustomerCustoms.jsx";
 import { AlertCircle, ArrowLeft, Box, CalendarDays, CheckCircle2, Coins, Copy, CreditCard, FileText, Headphones, Layers3, ExternalLink, Mail, MapPin, Phone, ShoppingBag, UserRound, Zap } from "lucide-react";
 import { EmptyState, StatusBadge } from "../../components/customer/PortalComponents.jsx";
 import ProductThumbnail from "../../components/customer/ProductThumbnail.jsx";
@@ -132,17 +135,19 @@ function OrderContact({ order }) {
   </Card>;
 }
 
-export function OrderPurchaseDetail({ order, routes, copyOrderCode, copyState, onEditCheckout, onAcceptService, serviceBusy, serviceError, actions }) {
+export function OrderPurchaseDetail({ order, routes, copyOrderCode, copyState, onEditCheckout, onAcceptService, serviceBusy, serviceError }) {
   const items = order.items ?? [];
   const productCount = order.item_count ?? items.length;
   const quantity = order.quantity ?? items.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
   const reference = order.creation_source === "customer_portal";
+  const serviceActions = useRef(null);
+  const pickup = usePickupPasses(order.id);
   const paymentLabel = order.payment?.status
     ? depositStatuses[order.payment.status] || `Cọc: ${order.payment.status.replaceAll("_", " ")}`
     : "Chưa có yêu cầu thanh toán";
-  const payment = <span className={order.payment?.status === "paid" ? styles.paid : undefined}>{paymentLabel}</span>;
+  const payment = order.refund_cancellation?.state === "completed" ? <span className={styles.paid}>Đã hoàn vào ví</span> : pickup.payment || <span className={order.payment?.status === "paid" ? styles.paid : undefined}>{paymentLabel}</span>;
   const stats = [
-    ["Trạng thái đơn", <StatusBadge status={order.status} />, CheckCircle2, styles.green],
+    ["Trạng thái đơn", pickup.status || <StatusBadge status={order.status} />, CheckCircle2, styles.green],
     ["Ngày tạo", formatDateTime(order.created_at), CalendarDays, styles.violet],
     ["Tổng sản phẩm", `${productCount} sản phẩm`, Box, styles.blue],
     [reference ? "Tiền hàng tham khảo" : "Tổng tiền hàng", cny(order.product_total_cny), Coins, styles.amber],
@@ -151,6 +156,8 @@ export function OrderPurchaseDetail({ order, routes, copyOrderCode, copyState, o
   ];
 
   return <div className={styles.page}>
+    {order.refund_cancellation && <section className={styles.card} aria-label="Thông tin hoàn tiền"><div className={styles.cardBody}><h2>{order.refund_cancellation.active ? 'Đang xử lý hoàn tiền và hủy đơn' : order.refund_cancellation.state === 'completed' ? 'Đã hoàn tiền và hủy đơn' : 'Thông tin yêu cầu hoàn tiền'}</h2><p>Hồ sơ {order.refund_cancellation.case_code}</p>{order.refund_cancellation.refunded_vnd > 0 && <p>Đã hoàn vào ví <strong>{formatVnd(order.refund_cancellation.refunded_vnd)}</strong> · {order.refund_cancellation.reference}{order.refund_cancellation.executed_at && <> · {formatDateTime(order.refund_cancellation.executed_at)}</>}</p>}</div></section>}
+
     <header className={styles.hero}>
       <div className={styles.heroTitle}><span><ShoppingBag size={26} aria-hidden="true" /></span><div>
         <h1>Chi tiết đơn mua hộ</h1><p>Theo dõi thông tin mua hàng, vận chuyển và thanh toán.</p>
@@ -167,19 +174,22 @@ export function OrderPurchaseDetail({ order, routes, copyOrderCode, copyState, o
         <div><small>{label}</small><strong>{value}</strong></div>
       </div>)}
     </section>
-    <OrderValueAddedResults key={`vas-${order.id}`} orderId={order.id} />
-    <OrderShippingWorkspace key={order.id} order={order} routes={routes} onEditCheckout={onEditCheckout} onAcceptService={onAcceptService} serviceBusy={serviceBusy} serviceError={serviceError} actions={actions}>{({ shipping, progress }) => <>
+    {pickup.cards}
+    <OrderValueAddedResults actions={serviceActions} packages={order.transport?.packages} key={`vas-${order.id}`} orderId={order.id} />
+    <OrderShippingWorkspace key={order.id} order={order} routes={routes} onEditCheckout={onEditCheckout} onAcceptService={onAcceptService} serviceBusy={serviceBusy} serviceError={serviceError}>{({ shipping, progress }) => <>
     <div className={styles.columns}>
       <div className={styles.stack}>
         <ChinaPurchaseGallery orderId={order.id} purchases={order.purchases} />
         <ProductTable items={items} status={order.status} reference={reference} />
         <OrderRequest order={order} />
         {shipping}
+        <TransportParcels transport={order.transport} trackingUrl={routes.tracking} />
       </div>
       <aside className={styles.stack}>
         <OrderOverview order={order} productCount={productCount} quantity={quantity} payment={payment} />
+        <OrderImportTax tax={order.import_tax} paymentUrl={routes.payments || routes.orderPayments} />
         <OrderContact order={order} />
-        <Card icon={Zap} title="Thao tác"><div className={styles.actions}>
+        <Card icon={Zap} title="Thao tác"><div ref={serviceActions} className={styles.actions}>
           {routes.support && <a className={styles.primaryAction} href={`${routes.support}?order=${encodeURIComponent(order.id)}&create=1`}><Headphones size={17} />Liên hệ hỗ trợ</a>}
           <a className={styles.secondaryAction} href={routes.orders}><ArrowLeft size={17} />Quay lại danh sách</a>
         </div></Card>

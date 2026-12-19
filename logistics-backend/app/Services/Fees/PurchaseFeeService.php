@@ -36,14 +36,24 @@ final class PurchaseFeeService
         }
     }
 
-    public function activeCard(): ?FeeRateCard
+    public function activeCard(bool $locking = false): ?FeeRateCard
     {
         if (! $this->installed()) {
             return null;
         }
-        $cards = FeeRateCard::with('details')->whereHas('details')->where('service_id', DB::table('fee_services')->where('code', 'PURCHASE')->where('is_active', true)->value('id'))
-            ->where('status', 'published')->where('effective_from', '<=', now())
-            ->where(fn ($q) => $q->whereNull('effective_to')->orWhere('effective_to', '>', now()))->limit(2)->get();
+        $service = DB::table('fee_services')->where('code', 'PURCHASE')->where('is_active', true);
+        $id = ($locking ? $service->lockForUpdate() : $service)->value('id');
+        if (! $id) {
+            return null;
+        }
+        $at = now();
+        $cards = FeeRateCard::with(['details' => function ($query) use ($locking) {
+            if ($locking) {
+                $query->lockForUpdate();
+            }
+        }])->where('service_id', $id)->when($locking, fn ($q) => $q->lockForUpdate())
+            ->where('status', 'published')->where('effective_from', '<=', $at)
+            ->where(fn ($q) => $q->whereNull('effective_to')->orWhere('effective_to', '>', $at))->limit(2)->get();
         abort_if($cards->count() > 1, 422, 'Có nhiều biểu phí mua hộ cùng hiệu lực.');
 
         return $cards->first();
@@ -56,7 +66,9 @@ final class PurchaseFeeService
         }
         $card = $this->activeCard();
 
-        return $card ? ['status' => 'available', 'card' => $card->only(['id', 'name', 'version', 'calculation_method', 'effective_from', 'effective_to']), 'details' => $card->details->toArray(), 'message' => 'Tính theo tổng tiền hàng toàn đơn; làm tròn HALF_UP đến đồng.']
+        return $card ? ['status' => 'available', 'card' => $card->only(['id', 'name', 'version', 'calculation_method', 'effective_from', 'effective_to']), 'details' => $card->details->toArray(), 'message' => $card->calculation_method === 'progressive_tier'
+                ? 'Phí mua hộ được tính lũy tiến từng phần theo giá trị tiền hàng của đơn. Mỗi phần giá trị được áp dụng mức phí tương ứng với từng bậc.'
+                : 'Áp dụng một tỷ lệ cho toàn bộ tiền hàng của đơn.']
             : ['status' => 'unavailable', 'message' => 'Chưa có bảng giá mua hộ hợp lệ.'];
     }
 
@@ -72,11 +84,17 @@ final class PurchaseFeeService
         if (! $card) {
             return ['status' => 'unavailable', 'message' => 'Chưa có bảng giá mua hộ hợp lệ.'];
         }
-        $fee = $this->calculator->calculate($base, $card->details->toArray());
+        $fee = $this->calculator->calculate($base, $card->details->toArray(), $card->calculation_method);
 
-        return [...$fee, 'final_amount_vnd' => $fee['gross_amount_vnd'], 'status' => 'estimated', 'rate_card_id' => $card->id,
-            'rate_detail_id' => $fee['band']['id'], 'rate_card_name' => $card->name, 'version' => $card->version,
-            'calculation_method' => 'flat_tier', 'rounding' => 'HALF_UP', 'message' => 'Phí dự kiến; được khóa khi xác nhận đơn.'];
+        return [...$fee, 'quote_token' => $this->token($card, $fee), 'final_amount_vnd' => $fee['gross_amount_vnd'], 'status' => 'estimated', 'rate_card_id' => $card->id,
+            'rate_detail_id' => $fee['band']['id'] ?? null, 'rate_card_name' => $card->name, 'version' => $card->version,
+            'calculation_method' => $card->calculation_method, 'rounding' => 'HALF_UP', 'message' => 'Phí dự kiến; được khóa khi xác nhận đơn.'];
+    }
+
+    private function token(FeeRateCard $card, array $fee): string
+    {
+        return hash('sha256', json_encode([$card->id, $card->version, $card->calculation_method,
+            $fee['base_amount_vnd'], $fee['gross_amount_vnd'], $fee['tiers'] ?? []], JSON_THROW_ON_ERROR));
     }
 
     public function forOrder(Order $order, bool $financialDetails = false): array
@@ -97,16 +115,16 @@ final class PurchaseFeeService
     }
 
     /** Caller owns the order lock in the exchange-rate confirmation transaction. */
-    public function confirm(Order $order): ?OrderServiceCharge
+    public function confirm(Order $order, ?string $expected = null): ?OrderServiceCharge
     {
         if (! $order->purchase_fee_eligible || $order->service_order_kind !== 'purchase') {
             return null;
         }
 
-        return DB::transaction(fn () => $this->confirmLocked(Order::lockForUpdate()->findOrFail($order->id)));
+        return DB::transaction(fn () => $this->confirmLocked(Order::lockForUpdate()->findOrFail($order->id), $expected));
     }
 
-    private function confirmLocked(Order $order): ?OrderServiceCharge
+    private function confirmLocked(Order $order, ?string $expected): ?OrderServiceCharge
     {
         if (! $order->purchase_fee_eligible || $order->service_order_kind !== 'purchase') {
             return null;
@@ -123,12 +141,16 @@ final class PurchaseFeeService
         abort_unless($order->exchange_rate_locked_at, 422, 'Cần khóa tỷ giá trước khi xác nhận phí.');
         abort_unless($order->items()->exists(), 422, 'Đơn chưa có sản phẩm; không thể khóa phí mua hộ.');
         abort_if($order->items()->where(fn ($q) => $q->whereNull('price_cny')->orWhere('price_cny', '<=', 0))->exists(), 422, 'Giá sản phẩm chưa xác định; không thể khóa phí.');
-        $card = $this->activeCard();
+        $card = $this->activeCard(true);
         abort_unless($card, 422, 'Chưa có biểu phí mua hộ hợp lệ; không thể xác nhận đơn.');
-        $fee = $this->calculator->calculate((int) $order->product_total_vnd, $card->details->toArray());
+        $fee = $this->calculator->calculate((int) $order->product_total_vnd, $card->details->toArray(), $card->calculation_method);
+        if ($expected !== null || $card->calculation_method === 'progressive_tier') {
+            abort_unless(hash_equals($this->token($card, $fee), $expected ?? ''), 409,
+                'Dự toán phí mua hộ đã thay đổi hoặc chưa được xem. Vui lòng tải lại và xác nhận phí mới.');
+        }
         $snapshot = [...$fee, 'rate_card_id' => $card->id, 'rate_card_name' => $card->name, 'version' => $card->version,
-            'rate_detail_id' => $fee['band']['id'], 'exchange_rate' => (string) $order->exchange_rate, 'calculation_method' => 'flat_tier', 'rounding' => 'HALF_UP'];
-        $charge = OrderServiceCharge::create(['order_id' => $order->id, 'service_id' => $card->service_id, 'rate_card_id' => $card->id, 'rate_detail_id' => $fee['band']['id'],
+            'rate_detail_id' => $fee['band']['id'] ?? null, 'exchange_rate' => (string) $order->exchange_rate, 'calculation_method' => $card->calculation_method, 'rounding' => 'HALF_UP'];
+        $charge = OrderServiceCharge::create(['order_id' => $order->id, 'service_id' => $card->service_id, 'rate_card_id' => $card->id, 'rate_detail_id' => $fee['band']['id'] ?? null,
             'charge_key' => 'PURCHASE:'.$order->id, 'base_amount_vnd' => $fee['base_amount_vnd'], 'percentage' => $fee['percentage'],
             'gross_amount_vnd' => $fee['gross_amount_vnd'], 'final_amount_vnd' => $fee['gross_amount_vnd'], 'status' => 'confirmed',
             'calculation_snapshot' => $snapshot, 'confirmed_by' => Auth::id(), 'confirmed_at' => now()]);

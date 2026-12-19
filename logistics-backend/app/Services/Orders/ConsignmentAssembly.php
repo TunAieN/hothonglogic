@@ -42,10 +42,9 @@ final class ConsignmentAssembly
         $results = [];
         foreach ($packages as $package) {
             if (! $package->received_at || $package->status === 'cancelled') continue;
-            $history = $measurements->get($package->id, collect());
+            $history = $measurements->get($package->id, collect())->sortBy(fn ($m) => [$m->measured_at->format('Y-m-d H:i:s.u'), $m->stage === 'final' ? 1 : 0, $m->id])->values();
             $initial = $history->firstWhere('stage', 'initial');
-            $last = $history->last();
-            $final = $last?->stage === 'final' ? $last : null;
+            $final = $history->last(fn ($row) => $row->stage === 'final');
             $intake = $initial?->only(['weight_kg', 'length_cm', 'width_cm', 'height_cm', 'volume_m3', 'volumetric_kg', 'chargeable_kg'])
                 ?? (self::intake($package) + ['volume_m3' => $package->volume, 'volumetric_kg' => $package->volumetric_weight, 'chargeable_kg' => $package->chargeable_weight]);
             $verification = $verifications->get($package->id);
@@ -69,27 +68,43 @@ final class ConsignmentAssembly
             $changedShape = $tasks->contains(fn ($task) => in_array($codes->get($task->request_id), ['WOOD_PACKING', 'SHOCK_PROTECTION'], true)
                 && ($task->status !== 'cancelled' || ! empty($task->calculation_snapshot['work_confirmed_at'])))
                 || $history->contains(fn ($row) => in_array($row->stage, ['after_wood', 'after_shock'], true));
+            $wood = $tasks->first(fn ($task) => $codes->get($task->request_id) === 'WOOD_PACKING' && $task->status !== 'cancelled');
+            $woodWork = $wood?->calculation_snapshot['work_confirmed_at'] ?? $wood?->completed_at;
+            $afterWood = $woodWork ? $history->last(fn ($row) => $row->stage === 'after_wood'
+                && (int) $row->service_task_id === (int) $wood->id && $row->measured_at->gte($woodWork)) : null;
+            $separateWork = (bool) $package->order_tracking_id;
+            $needsMeasurement = $wood ? ! $afterWood : $changedShape;
             $validFinal = $final && self::validDimensions($final->only(['weight_kg', 'length_cm', 'width_cm', 'height_cm']))
                 && ! $tasks->contains(function ($task) use ($final) {
                     $work = $task->calculation_snapshot['work_confirmed_at'] ?? $task->completed_at;
+                    if (! empty($task->calculation_snapshot['warehouse_only_finance_pending'])) {
+                        return (int) $final->id <= (int) ($task->calculation_snapshot['measurement_floor_id'] ?? PHP_INT_MAX);
+                    }
                     return $work && \Carbon\Carbon::parse($work)->gt($final->measured_at)
                         && (int) ($task->calculation_snapshot['measurement_id'] ?? 0) !== (int) $final->id;
                 });
             $fingerprint = hash('sha256', json_encode([$package->order_tracking_id, $package->received_at, $verified,
                 $final?->id, self::intake($package), $tasks->map(fn ($task) => [$task->id, $task->status])], JSON_THROW_ON_ERROR));
+            // Pricing alone must not erase an already recorded physical completion.
+            $priorPhysicalFingerprint = hash('sha256', json_encode([$package->order_tracking_id, $package->received_at, $verified,
+                $final?->id, self::intake($package), $tasks->map(fn ($task) => [$task->id,
+                    $task->status === 'completed' && ! empty($task->calculation_snapshot['calculation_only_finance_held']) ? 'in_progress' : $task->status])], JSON_THROW_ON_ERROR));
             $finished = $valid && ! $pending && ! $issue && $validFinal
                 && (($completion->get($package->id)?->after_data['fingerprint'] ?? null) === $fingerprint
+                    || ($completion->get($package->id)?->after_data['fingerprint'] ?? null) === $priorPhysicalFingerprint
                     || $trackings->isEmpty() || $alreadyLocked);
             $status = match (true) {
                 $issue => 'incident', ! $valid => 'verify', $pending => 'service', $finished => 'done',
-                $changedShape && ! $validFinal => 'measure',
+                $needsMeasurement && ! $validFinal => 'measure',
                 ! $validFinal && ! self::validDimensions($intake) => 'intake_missing', default => 'finish',
             };
             $results[$package->id] = ['id' => $package->id, 'tracking_id' => $package->order_tracking_id,
                 'code' => $package->tracking_number, 'status' => $status, 'expected' => $expected,
                 'actual' => $actual, 'verified' => $valid ? $verified : [], 'verification' => $valid ? $verification : null,
                 'intake' => $intake, 'received_at' => $package->received_at, 'receiver' => $package->receiver_name,
-                'final' => $validFinal ? $final : null, 'needs_measurement' => $changedShape || ! self::validDimensions($intake),
+                'final' => $validFinal ? $final : null, 'needs_measurement' => $needsMeasurement || ! self::validDimensions($intake),
+                'uses_receiving_measurements' => $separateWork, 'wood_task_id' => $wood?->id,
+                'after_wood' => $afterWood, 'freight_stage' => $wood ? 'after_wood' : ($changedShape ? 'final' : 'initial'),
                 'fingerprint' => $fingerprint, 'wood_waits_for_shock' => $woodWaitsForShock,
                 'completed_at' => $finished ? $completion->get($package->id)?->created_at : null];
         }

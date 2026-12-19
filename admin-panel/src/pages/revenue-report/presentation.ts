@@ -1,4 +1,5 @@
 import dayjs from 'dayjs';
+import { getVoucherTypeLabel } from '../payment-vouchers/voucherTypeLabels';
 import type { FinancialReport, FinancialRow, RevenueReportInput } from './api';
 
 export const money = (value?: number | null) => value == null ? 'Chưa đủ dữ liệu' : `${value.toLocaleString('vi-VN', { maximumFractionDigits: 0 })} ₫`;
@@ -25,7 +26,7 @@ export const label = (value?: string | null) => value ? labels[value] ?? (/[_/]/
 export const serviceLabel = (value?: string | null) => !value || value === 'Chưa phân loại' ? 'Chưa xác định dịch vụ' : label(value);
 export const serviceReason = 'Chứng từ gốc chưa lưu đủ thông tin để xác định dịch vụ vận chuyển.';
 export const statusTone = (status?: string | null) => status === 'paid' || status === 'confirmed' ? 'green' : status === 'partial_paid' ? 'gold' : status === 'cancelled' ? 'default' : 'red';
-export const voucherType = (row: FinancialRow) => row.voucherType === 'shipping_deposit' ? 'Cọc vận chuyển ký gửi' : row.voucherType === 'deposit' ? 'Phiếu cọc' : row.status === 'partial_paid' ? 'Thanh toán một phần' : 'Phiếu vận chuyển';
+export const voucherType = (row: FinancialRow) => row.voucherType === 'shipping_deposit' ? 'Cọc vận chuyển ký gửi' : getVoucherTypeLabel(row.voucherType);
 
 export function businessDate(value?: string | null, withTime = false) {
   if (!value) return 'Chưa xác định';
@@ -50,7 +51,7 @@ export const fee = (report: FinancialReport, ...types: string[]) => {
   return rows.length ? rows.reduce((sum, row) => sum + row.amount, 0) : metric(report, 'services') == null ? null : 0;
 };
 
-export const initialFilters = (): RevenueReportInput => ({ dateFrom: dayjs().subtract(29, 'day').format('YYYY-MM-DD'), dateTo: dayjs().format('YYYY-MM-DD'), groupBy: 'WEEK', includeDemo: false });
+export const initialFilters = (): RevenueReportInput => ({ dateFrom: dayjs().format('YYYY-MM-DD'), dateTo: dayjs().format('YYYY-MM-DD'), groupBy: 'DAY' });
 export const filterKey = (input: RevenueReportInput) => JSON.stringify(Object.fromEntries(Object.entries(input).filter(([key, value]) => !key.startsWith('detail') && key !== 'freightMissingOnly' && value !== undefined).sort()));
 export const reportInput = (input: RevenueReportInput): RevenueReportInput => ({ ...input, detailPage: 1, detailPageSize: 10, detailSearch: undefined, freightMissingOnly: undefined });
 
@@ -89,6 +90,6 @@ export const helpSections = [
   { key: 'quality', title: 'Chi tiết & đối soát', items: [
     ['Cảnh báo đối soát', 'Hiển thị chứng từ lệch tổng tiền, thiếu hóa đơn hoặc cần kiểm tra khoản cấn trừ cũ. Không tự sửa chứng từ lịch sử.'],
     ['Chưa xác định dịch vụ', 'Chứng từ cũ có thể chưa lưu thông tin dịch vụ khi chốt cước. Báo cáo không đoán đó là Nhanh hay Tiêu chuẩn.'],
-    ['Dữ liệu demo', 'Mặc định được loại khỏi báo cáo. Khi bật xem demo, toàn trang có cảnh báo riêng và số liệu đó không đại diện kết quả vận hành chính thức.'],
+    ['Dữ liệu demo', 'Main Local ghi nhận nghiệp vụ dùng danh mục demo. Production mặc định loại danh mục demo.'],
   ] },
 ];

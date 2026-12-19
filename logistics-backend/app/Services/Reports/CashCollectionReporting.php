@@ -25,6 +25,7 @@ final class CashCollectionReporting
             ->whereNull('i.payment_transaction_id')
             ->joinSub(DB::table('sepay_webhook_events')->where('status', 'processed')->selectRaw('payment_intent_id, MIN(id) event_id')->groupBy('payment_intent_id'), 'one_event', 'one_event.payment_intent_id', '=', 'i.id')
             ->join('sepay_webhook_events as e', 'e.id', '=', 'one_event.event_id');
+        $s->filterCustomers($topup);
         $s->dates($topup, 'e.occurred_at');
         foreach (['customerId' => 'i.customer_id', 'customerGroup' => 'c.vip_group'] as $key => $column) {
             if (! empty($s->input[$key])) {

@@ -95,6 +95,7 @@ function LegacyConsignmentsRedirect() {
   return <Navigate to={target} replace />;
 }
 const SupportCenterPage = lazy(() => import('../pages/support-center/LegacySupportRedirect').then(module => ({ default: module.LegacySupportRedirect })));
+const WalletRefundPage = lazy(() => import('../pages/support-center/WalletRefundPage').then(module => ({ default: module.WalletRefundPage })));
 const CustomerSupportPage = lazy(() => import('../pages/support-center').then(module => ({ default: module.CustomerSupportPage })));
 const IncidentManagementPage = lazy(() => import('../pages/support-center').then(module => ({ default: module.IncidentManagementPage })));
 const ExchangeRatesPage = lazy(() =>
@@ -202,6 +203,7 @@ export const AppRoutes = () => (
         <Route path="/consignments" element={allow("orders.read", <LegacyConsignmentsRedirect />)} />
         <Route path="/support-center" element={allow("support_cases.read", <SupportCenterPage />)} />
         <Route path="/assigned-work" element={allow("support_cases.read", <AssignedWorkPage />)} />
+        <Route path="/wallet-refunds" element={allow("support_cases.refund.read", <WalletRefundPage />)} />
         <Route path="/customer-support" element={allow("support_cases.read", <CustomerSupportPage />)} />
         <Route path="/incident-management" element={allow("support_cases.read", <IncidentManagementPage />)} />
         <Route path="/exchange-rates" element={allow("exchange_rates.read", <ExchangeRatesPage />)} />

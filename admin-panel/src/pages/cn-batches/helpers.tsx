@@ -1,5 +1,7 @@
 import { Tag } from "antd";
 import dayjs from "dayjs";
+import { cubicMetres, formatVolumeNumber } from "../../shared/utils/parcelMeasures";
+export { formatVolumeNumber } from "../../shared/utils/parcelMeasures";
 import type { CnBatchStatus, CnPackage } from "../../shared/types";
 import type { BatchApiRecord, BatchEditFormValues, BatchPackageRow, BatchShippingType, BatchUpdateInput, BatchViewModel } from "./types";
 
@@ -22,7 +24,7 @@ export const getShippingTypeTag = (type: BatchShippingType) =>
 
 export const formatWeight = (weight?: number | null) => `${Number(weight ?? 0).toFixed(1)} kg`;
 
-export const formatVolume = (volume?: number | null) => `${Number(volume ?? 0).toFixed(2)} m³`;
+export const formatVolume = (volume?: number | null) => `${formatVolumeNumber(volume ?? 0)} m³`;
 
 export const batchTime = (value?: string) => value ? dayjs(value).format("DD/MM/YYYY HH:mm") : "Chưa có";
 
@@ -41,19 +43,14 @@ export const canCreateVietnamInboundTask = (batch: BatchViewModel) =>
     ? { allowed: true, reason: "" }
     : { allowed: false, reason: "Chỉ lô đã về kho Việt Nam mới tạo được nhiệm vụ nhập kho." };
 
-const getPackageVolume = (pkg: CnPackage) => Number(pkg.volume ?? 0);
+const getKnownPackageVolume = (length?: number | null, width?: number | null, height?: number | null, stored?: number | null) =>
+  cubicMetres(length, width, height) ?? (typeof stored === "number" && Number.isFinite(stored) && stored > 0 ? stored : undefined);
 
-export const calculatePackageVolume = (pkg: Pick<BatchPackageRow, "height" | "length" | "width" | "volume">) => {
-  const height = Number(pkg.height ?? 0);
-  const length = Number(pkg.length ?? 0);
-  const width = Number(pkg.width ?? 0);
+export const getPackageVolume = (pkg: CnPackage) =>
+  getKnownPackageVolume(pkg.actual_length, pkg.actual_width, pkg.actual_height, pkg.volume);
 
-  if (height > 0 && length > 0 && width > 0) {
-    return Number(((height * length * width) / 1_000_000).toFixed(4));
-  }
-
-  return Number(pkg.volume ?? 0);
-};
+export const calculatePackageVolume = (pkg: Pick<BatchPackageRow, "height" | "length" | "width" | "volume">) =>
+  getKnownPackageVolume(pkg.length, pkg.width, pkg.height, pkg.volume) ?? 0;
 
 export const calculateBatchTotals = (packages: BatchPackageRow[]) =>
   packages.reduce(
@@ -85,6 +82,7 @@ export const mapApiBatchToViewModel = (record: BatchApiRecord): BatchViewModel =
     receivingWarehouseName: record.destination_warehouse?.name || record.destination_warehouse_name?.trim() || "",
     receivingWarehouseId: record.destination_warehouse_id ?? undefined,
     status: record.status,
+    journeyStatus: record.journey_status,
     shippingType: record.shipping_type ?? "normal",
     crossBorder: record.cross_border_service_id ? {
       route: record.cross_border_route?.name, partner: record.logistics_partner?.name, creator: record.created_by ?? undefined,
@@ -92,7 +90,7 @@ export const mapApiBatchToViewModel = (record: BatchApiRecord): BatchViewModel =
     } : undefined,
     totalPackages: Number(record.total_packages ?? packages.length),
     totalWeight: Number(record.total_weight ?? packages.reduce((sum, pkg) => sum + Number(pkg.weight ?? 0), 0)),
-    totalVolume: packages.reduce((sum, pkg) => sum + getPackageVolume(pkg), 0),
+    totalVolume: packages.reduce((sum, pkg) => sum + (getPackageVolume(pkg) ?? 0), 0),
     packagingType: record.packaging_type ?? undefined,
     transportContainerCount: record.transport_container_count ?? undefined,
     actualBatchWeight: record.actual_batch_weight ?? undefined,
@@ -100,7 +98,7 @@ export const mapApiBatchToViewModel = (record: BatchApiRecord): BatchViewModel =
     actualLength: record.actual_length ?? undefined,
     actualWidth: record.actual_width ?? undefined,
     actualHeight: record.actual_height ?? undefined,
-    actualVolume: record.actual_volume ?? undefined,
+    actualVolume: cubicMetres(record.actual_length, record.actual_width, record.actual_height) ?? record.actual_volume ?? undefined,
     carrierName: record.carrier_name ?? undefined,
     transportCode: record.transport_code ?? undefined,
     routeName: record.route_name ?? undefined,

@@ -34,7 +34,7 @@ class CustomerOrderJourney
             ];
         };
         $add($order, 'created', 'order', 'Đã gửi yêu cầu mua hộ', $order->submitted_at ? 'submitted_at' : 'created_at', ['reference' => $order->order_code]);
-        if ($order->updated_at && ! $order->updated_at->equalTo($order->created_at)) {
+        if ($order->updated_at && (! $order->created_at || ! $order->updated_at->equalTo($order->created_at))) {
             $add($order, 'order_snapshot', 'order', match ($order->status) {
                 'cancelled' => 'Đơn hàng đang có trạng thái đã hủy', 'complaint' => 'Đơn hàng đang có khiếu nại',
                 default => 'Thông tin đơn hàng được cập nhật',
@@ -127,6 +127,10 @@ class CustomerOrderJourney
                 $batchExtra = $extra + ['batch_code' => $batch->batch_code];
                 $add($link, 'batch_joined', 'international', 'Kiện được xếp vào lô vận chuyển', 'created_at', $batchExtra + ['important' => false]);
                 if ($batch->departed_at) $add($batch, 'batch_departed:'.$package->id, 'international', 'Lô vận chuyển đã xuất kho Trung Quốc', 'departed_at', $batchExtra);
+                foreach (CustomerCustomsJourney::events($batch) as $event) {
+                    $add($event, $event->event_code.':'.$package->id, 'international', CustomerCustomsJourney::LABELS[$event->event_code],
+                        'occurred_at', $batchExtra);
+                }
                 if ($batch->arrived_at) $add($batch, 'batch_arrived:'.$package->id, 'international', 'Lô vận chuyển đã đến Việt Nam', 'arrived_at', $batchExtra);
             }
             $vnCodes = [];

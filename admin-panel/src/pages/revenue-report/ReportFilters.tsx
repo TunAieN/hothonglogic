@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { CalendarOutlined, DownOutlined, FilterOutlined, ReloadOutlined, SearchOutlined, UpOutlined } from '@ant-design/icons';
-import { Button, DatePicker, Select, Space, Switch, Tag } from 'antd';
+import { Button, DatePicker, Select, Space, Tag } from 'antd';
 import dayjs from 'dayjs';
 import type { FinancialOption, RevenueGroupBy, RevenueReportInput } from './api';
 import { filterKey, label } from './presentation';
@@ -15,7 +15,7 @@ export function ReportFilters({ draft, applied, options, onChange, onApply, onRe
   const dirty = filterKey(draft) !== filterKey(applied);
   const update = (key: keyof RevenueReportInput, value: string | boolean | undefined) => onChange({ ...draft, [key]: value });
   const optionList = (kind: string) => options.filter(o => o.kind === kind).map(o => ({ value: o.value, label: kind === 'paymentMethod' ? label(o.value) : o.label }));
-  const advancedCount = ['cnWarehouseId', 'routeId', 'partnerId', 'customerGroup', 'customerId', 'paymentMethod', 'paymentStatus', 'costStatus', 'orderKind', 'vasServiceCode'].filter(k => !!draft[k as keyof RevenueReportInput]).length + (draft.includeDemo ? 1 : 0);
+  const advancedCount = ['cnWarehouseId', 'routeId', 'partnerId', 'customerGroup', 'customerId', 'paymentMethod', 'paymentStatus', 'costStatus', 'orderKind', 'vasServiceCode'].filter(k => !!draft[k as keyof RevenueReportInput]).length + (draft.includeDemo !== undefined ? 1 : 0);
   const select = (key: keyof RevenueReportInput, kind: string, title: string) => <label className="bi-filter-field" key={key}><span>{title}</span><Select aria-label={title} allowClear showSearch optionFilterProp="label" value={draft[key] as string | undefined} placeholder="Tất cả" options={optionList(kind)} onChange={v => update(key, v)} /></label>;
   const today = dayjs();
   const presets = [
@@ -44,8 +44,12 @@ export function ReportFilters({ draft, applied, options, onChange, onApply, onRe
         <label className="bi-filter-field"><span>Trạng thái thanh toán</span><Select aria-label="Trạng thái thanh toán" allowClear placeholder="Tất cả" value={draft.paymentStatus} options={['waiting_payment', 'partial_paid', 'paid'].map(v => ({ value: v, label: label(v) }))} onChange={v => update('paymentStatus', v)} /></label>
         <label className="bi-filter-field"><span>Trạng thái giá vốn</span><Select aria-label="Trạng thái giá vốn" allowClear placeholder="Tất cả" value={draft.costStatus} options={['estimated', 'confirmed'].map(v => ({ value: v, label: label(v) }))} onChange={v => update('costStatus', v)} /></label>
         <label className="bi-filter-field"><span>Nhóm thời gian</span><Select aria-label="Nhóm thời gian" value={draft.groupBy} options={(['DAY', 'WEEK', 'MONTH', 'QUARTER', 'YEAR'] as RevenueGroupBy[]).map((v, i) => ({ value: v, label: ['Ngày', 'Tuần', 'Tháng', 'Quý', 'Năm'][i] }))} onChange={v => update('groupBy', v)} /></label>
+        <label className="bi-filter-field"><span>Danh mục demo</span>
+          <Select aria-label="Danh mục demo" value={draft.includeDemo === undefined ? 'default' : draft.includeDemo ? 'include' : 'exclude'}
+            options={[{value:'default', label:'Theo hệ thống'}, {value:'include', label:'Bao gồm'}, {value:'exclude', label:'Loại trừ'}]}
+            onChange={v => update('includeDemo', v === 'default' ? undefined : v === 'include')} />
+        </label>
       </div>
-      <div className="bi-demo-switch"><Switch aria-label="Bao gồm dữ liệu demo" checked={draft.includeDemo} onChange={v => update('includeDemo', v)} /><span>Bao gồm dữ liệu demo <small>Chỉ dùng để kiểm tra, không trộn vào báo cáo chính</small></span></div>
     </div>}
     <div className="bi-filter-status"><Space size={6} wrap><Tag color={dirty ? 'gold' : 'blue'}>{dirty ? 'Có thay đổi chưa áp dụng' : 'Bộ lọc đã áp dụng'}</Tag><span>Đang xem: {dayjs(applied.dateFrom).format('DD/MM/YYYY')} – {dayjs(applied.dateTo).format('DD/MM/YYYY')}</span>{applied.includeDemo && <Tag color="gold">Có dữ liệu demo</Tag>}</Space><Button type="text" size="small" icon={<ReloadOutlined />} onClick={onReset}>Đặt lại</Button></div>
   </section>;

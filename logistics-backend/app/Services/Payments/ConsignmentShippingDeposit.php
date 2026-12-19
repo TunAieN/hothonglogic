@@ -25,9 +25,15 @@ use Illuminate\Support\Str;
 
 final class ConsignmentShippingDeposit
 {
+    public static function settlementOnly(OrderConsignmentDetail $detail): bool
+    {
+        return ($detail->warehouse_snapshot['payment_policy'] ?? null) === 'settlement_only_v1';
+    }
+
     public function quote(Order $order): array
     {
         abort_if(\App\Services\Orders\ConsignmentPilot::order($order), 409, \App\Services\Orders\ConsignmentPilot::MESSAGE);
+        abort_if(self::settlementOnly(OrderConsignmentDetail::where('order_id', $order->id)->firstOrFail()), 409, 'Đơn ký gửi thu chi phí thực tế khi lập phiếu thanh toán, không tạo cọc.');
         $state = app(ConsignmentReadiness::class)->inspect($order);
         abort_unless($state['ready_for_deposit'], 422, implode(' ', $state['reasons']));
         $detail = OrderConsignmentDetail::where('order_id', $order->id)->firstOrFail();
@@ -77,6 +83,7 @@ final class ConsignmentShippingDeposit
             abort_unless($order->service_order_kind === 'consignment' && (int) $order->customer_id === (int) $customerId, 422, 'Chỉ tạo cọc vận chuyển cho đúng đơn ký gửi.');
             $detail = OrderConsignmentDetail::where('order_id', $orderId)->lockForUpdate()->firstOrFail();
             \App\Services\Orders\ConsignmentAccess::staff(Auth::id(), 'payment_vouchers.create', (int) $detail->cn_warehouse_id);
+            abort_if(self::settlementOnly($detail), 409, 'Đơn ký gửi không yêu cầu đặt cọc.');
             abort_if(self::hasZeroPolicy($detail), 409, 'Đơn đã khóa chính sách không yêu cầu cọc; xử lý thay đổi qua hỗ trợ.');
             if ($detail->shipping_deposit_voucher_id) {
                 $prior = PaymentVoucher::lockForUpdate()->findOrFail($detail->shipping_deposit_voucher_id);

@@ -62,6 +62,8 @@ class CnBatch extends Model
     ];
 
     protected $casts = [
+        'journey_required' => 'boolean',
+        'tax_confirmation_required' => 'boolean',
         'partner_confirmed_at' => 'datetime',
         'total_packages' => 'integer',
         'transport_container_count' => 'integer',
@@ -80,6 +82,13 @@ class CnBatch extends Model
         'dispatch_snapshot' => 'array',
         'dispatch_progress' => 'array',
     ];
+
+    protected static function booted(): void
+    {
+        static::creating(function (self $batch) {
+            $batch->tax_confirmation_required ??= true;
+        });
+    }
 
     public function logisticsPartner(): BelongsTo
     {

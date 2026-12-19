@@ -26,6 +26,12 @@ class PaymentVoucherItem extends Model
 
     protected $casts = ['quantity' => 'float', 'unit_price' => 'float', 'amount' => 'float', 'metadata' => 'array'];
 
+    public function getCustomsBatchCodeAttribute(): ?string
+    {
+        if (! in_array($this->item_type, \App\Services\Payments\VoucherImportTax::TYPES, true)) return null;
+        return $this->metadata['batch_code'] ?? null;
+    }
+
     public function voucher()
     {
         return $this->belongsTo(PaymentVoucher::class, 'payment_voucher_id');

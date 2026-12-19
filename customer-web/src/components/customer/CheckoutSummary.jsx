@@ -1,3 +1,4 @@
+import FeeBreakdown from './FeeBreakdown.jsx';
 import { Calculator, HandCoins, Info, MapPin, ShoppingBag, Truck, Wallet } from 'lucide-react';
 import ProductThumbnail from './ProductThumbnail.jsx';
 import { checkoutPaymentLabels } from '../../utils/customerFormatters.js';
@@ -61,10 +62,10 @@ export function CheckoutCostSummary({ data, subtotal, totalLabel, message, pendi
     <section className={css.fee}><h4><HandCoins aria-hidden="true" />Phí dịch vụ mua hộ</h4>
       <dl className={css.rows}>
         <div><dt>Cơ sở tính</dt><dd>{money(fee?.base_amount_vnd)}</dd></div>
-        <div><dt>Tỷ lệ áp dụng</dt><dd>{fee?.percentage != null ? `${Number(fee.percentage).toLocaleString('vi-VN')}%` : 'Chưa xác định'}</dd></div>
+        {fee?.calculation_method !== 'progressive_tier' && <div><dt>Tỷ lệ áp dụng</dt><dd>{fee?.percentage != null ? `${Number(fee.percentage).toLocaleString('vi-VN')}%` : 'Chưa xác định'}</dd></div>}
         <div className={css.feeTotal}><dt>Phí mua hộ</dt><dd className={fee?.final_amount_vnd == null ? css.message : undefined}>{fee?.final_amount_vnd != null ? money(fee.final_amount_vnd) : message}</dd></div>
       </dl>
-      {feeStatus && <p className={css.muted}>{feeStatus}</p>}
+      <FeeBreakdown fee={fee}/>{feeStatus && <p className={css.muted}>{feeStatus}</p>}
       {fee?.rate_card_name && <p className={css.muted}>{fee.rate_card_name} · Phiên bản {fee.version}</p>}
     </section>
     <dl className={`${css.rows} ${css.shipping}`}><div><dt>Phí vận chuyển</dt><dd>Chờ xác nhận</dd></div></dl>

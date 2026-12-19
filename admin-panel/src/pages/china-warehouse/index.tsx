@@ -1,4 +1,4 @@
-import { ContextMessageButton } from '../customer-notifications/context';
+import { cubicMetres, dimensionalKilograms, formatVolumeNumber } from "../../shared/utils/parcelMeasures";
 import { useMessageContext } from '../customer-notifications/useMessageContext';
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ManagementFilterPanel } from "../../shared/components/ManagementFilterPanel";
@@ -36,12 +36,14 @@ import {
   CheckCircleOutlined,
   DeleteOutlined,
   EditOutlined,
+  EyeOutlined,
   FileSearchOutlined,
   InboxOutlined,
   PlusCircleOutlined,
   PlusOutlined,
   ReloadOutlined,
   SearchOutlined,
+  SwapOutlined,
   TruckOutlined,
   UploadOutlined,
   UserOutlined,
@@ -230,7 +232,7 @@ const ChinaWarehousePackagesPage = ({ identity }: { identity?: User }) => {
   const [expectedInboundOpen, setExpectedInboundOpen] = useState(false);
   const [expectedInboundRefreshKey, setExpectedInboundRefreshKey] = useState(0);
   const reopenExpectedInboundAfterDrawer = useRef(false);
-  const [receivingOptions, setReceivingOptions] = useState<ChinaWarehouseReceivingOptions>({ warehouses: [], receivers: [] });
+  const [receivingOptions, setReceivingOptions] = useState<ChinaWarehouseReceivingOptions>({ warehouses: [], receiving_warehouses: [] });
   const [isReceivingOptionsLoading, setIsReceivingOptionsLoading] = useState(true);
   const [receivingOptionsError, setReceivingOptionsError] = useState<string | null>(null);
   const screens = Grid.useBreakpoint();
@@ -260,7 +262,7 @@ const ChinaWarehousePackagesPage = ({ identity }: { identity?: User }) => {
       );
       setReceivingOptions(response.cnReceivingOptions);
     } catch {
-      setReceivingOptions({ warehouses: [], receivers: [] });
+      setReceivingOptions({ warehouses: [], receiving_warehouses: [] });
       setReceivingOptionsError("Kiểm tra kết nối hoặc phiên đăng nhập rồi bấm Thử lại.");
     } finally {
       setIsReceivingOptionsLoading(false);
@@ -310,21 +312,8 @@ const ChinaWarehousePackagesPage = ({ identity }: { identity?: User }) => {
   const watchedTrackingCode = Form.useWatch("trackingCode", form)?.trim().toUpperCase();
   const activeTrackingCheck = trackingCheck?.number === watchedTrackingCode ? trackingCheck?.result : undefined;
 
-  const measuredVolume = useMemo(() => {
-    if (!watchedLength || !watchedWidth || !watchedHeight) {
-      return 0;
-    }
-
-    return Number(((watchedLength * watchedWidth * watchedHeight) / 1000000).toFixed(4));
-  }, [watchedHeight, watchedLength, watchedWidth]);
-
-  const volumetricWeight = useMemo(() => {
-    if (!watchedLength || !watchedWidth || !watchedHeight) {
-      return 0;
-    }
-
-    return Number(((watchedLength * watchedWidth * watchedHeight) / 6000).toFixed(2));
-  }, [watchedHeight, watchedLength, watchedWidth]);
+  const measuredVolume = cubicMetres(watchedLength, watchedWidth, watchedHeight);
+  const volumetricWeight = Number((dimensionalKilograms(watchedLength, watchedWidth, watchedHeight) ?? 0).toFixed(2));
 
   const chargeableWeight = useMemo(
     () => Number(Math.max(watchedWeight, volumetricWeight).toFixed(2)),
@@ -343,14 +332,13 @@ const ChinaWarehousePackagesPage = ({ identity }: { identity?: User }) => {
     form.resetFields();
     form.setFieldsValue({
       trackingCode: prefill?.tracking_number ?? "",
-      receiverUserId: undefined,
       warehouseId: prefill
-        ? receivingOptions.warehouses.find(({ id }) => id === prefill.warehouse?.id)?.id
-        : (receivingOptions.warehouses.length === 1 ? receivingOptions.warehouses[0].id : undefined),
+        ? receivingOptions.receiving_warehouses.find(({ id }) => id === prefill.warehouse?.id)?.id
+        : (receivingOptions.receiving_warehouses.length === 1 ? receivingOptions.receiving_warehouses[0].id : undefined),
       weight: undefined,
-      actualLength: 0,
-      actualWidth: 0,
-      actualHeight: 0,
+      actualLength: undefined,
+      actualWidth: undefined,
+      actualHeight: undefined,
       packageCondition: "normal",
       receivedDate: dayjs(),
       receiptConfirmed: false,
@@ -367,24 +355,6 @@ const ChinaWarehousePackagesPage = ({ identity }: { identity?: User }) => {
     form.setFieldsValue(mapRecordToFormValues(record));
     setDrawerOpen(true);
   };
-
-  const receiverOptions = useMemo(() => {
-    const options = receivingOptions.receivers.map((receiver) => ({
-      value: receiver.id,
-      label: `${receiver.name} — ${receiver.role?.name || "Nhân viên kho Trung Quốc"}`,
-      searchText: `${receiver.name} ${receiver.email} ${receiver.phone || ""} ${receiver.role?.name || ""}`.toLowerCase(),
-    }));
-
-    if (editingRecord && !editingRecord.receiverUserId && editingRecord.receiverName) {
-      options.unshift({
-        value: `legacy:${editingRecord.id}`,
-        label: `${editingRecord.receiverName} — dữ liệu lịch sử`,
-        searchText: editingRecord.receiverName.toLowerCase(),
-      });
-    }
-
-    return options;
-  }, [editingRecord, receivingOptions.receivers]);
 
   const openConfirmItemsModal = (record: ChinaWarehousePackage) => {
     if (record.orderKind === "consignment") setWorkPackage(record);
@@ -628,7 +598,7 @@ const ChinaWarehousePackagesPage = ({ identity }: { identity?: User }) => {
     try {
       const groupIds = [...new Set(selectedRows.filter(row => row.orderKind === "consignment").map(row => row.orderId))];
       const groups = await Promise.all(groupIds.map(id => consignmentApi<Detail & ConsignmentItemDetails>(`/orders/${id}?batch_check=1`)));
-      const blocked = groups.find(group => group.batch_block_reason || !group.readiness?.ready_for_deposit);
+      const blocked = groups.find(group => group.batch_block_reason || !group.readiness?.ready_for_dispatch);
       if (blocked) {
         message.error(blocked.batch_block_reason || blocked.readiness?.reasons.join(' ') || "Đơn ký gửi chưa đủ điều kiện.");
         return;
@@ -728,7 +698,7 @@ const ChinaWarehousePackagesPage = ({ identity }: { identity?: User }) => {
     showUploadList: true,
   };
 
-  const columns: ColumnsType<ChinaWarehousePackage> = [
+  const tableColumns: ColumnsType<ChinaWarehousePackage> = [
     {
       title: "Tên kho hàng",
       dataIndex: "warehouseName",
@@ -799,28 +769,63 @@ const ChinaWarehousePackagesPage = ({ identity }: { identity?: User }) => {
       key: "status",
       width: 120,
       render: (_, record) => {
-        const parcel = record.orderKind === "consignment" && consignmentReadiness[String(record.orderId)]?.assembly?.packages
-          .find(item => String(item.id) === String(record.id));
+        const readiness = record.orderKind === "consignment" ? consignmentReadiness[String(record.orderId)] : undefined;
+        const parcel = readiness?.assembly?.packages.find(item => String(item.id) === String(record.id));
         return <>{getStatusTag(record.status)}{parcel && <div><Text type={parcel.status === "incident" ? "danger" : "secondary"}>
-          {packageStatus[parcel.status]}</Text></div>}</>;
+          {packageStatus[parcel.status]}</Text></div>}
+          {readiness?.ready_for_dispatch && !record.batchCode && <Tag color="success">Đủ điều kiện gom lô</Tag>}
+        </>;
       },
+    },
+    {
+      title: "Item da xac nhan",
+      key: "confirmedItems",
+      width: 150,
+      render: (_, record) => (
+        <Tag color={record.confirmedItemCount > 0 ? "green" : "default"}>
+          {record.confirmedItemCount > 0 ? `${record.confirmedItemCount} item` : "Chưa xác nhận"}
+        </Tag>
+      ),
     },
     {
       title: "Thao tác",
       key: "actions",
       fixed: "right",
-      width: canReadOrders ? 156 : 120,
+      align: "center",
+      width: 156,
+      onCell: () => ({ style: { paddingInline: 8 } }),
       render: (_, record) => {
         const deleteState = canDeletePackage(record);
+        const canOpenInspection = record.orderKind === "consignment"
+          ? canReadOrders && Boolean(record.orderId)
+          : canInspectPackage(record) || (canVerifyPurchases && hasReceivedTracking(record));
+        const inspectionLabel = record.orderKind === "consignment" ? "Xử lý kiện ký gửi" : "Xác nhận item trong kiện";
 
         return (
-          <Space size="small">
-            {canReadOrders && record.orderId && <Tooltip title="Xác minh, cân đo và dịch vụ tại kho">
-              <Button type="text" icon={<FileSearchOutlined />} aria-label="Nghiệp vụ kiện tại kho" onClick={() => setWorkPackage(record)} />
-            </Tooltip>}
-            <Tooltip title="Sửa kiện hàng">
-              <Button type="text" icon={<EditOutlined />} onClick={() => openEditDrawer(record)} /><ContextMessageButton kind="cn_packages" id={String(record.id)} />
+          <Space align="center" size={4}>
+            {canReconcile && record.status === "unmatched" && record.receivedAt && (
+              <Tooltip title="Đối chiếu">
+                <Button size="small" type="text" icon={<SwapOutlined />} aria-label="Đối chiếu" onClick={() => setReconciling(record)} />
+              </Tooltip>
+            )}
+            <Tooltip title={canOpenInspection ? inspectionLabel : "Kiện hoặc quyền hiện tại chưa cho phép kiểm hàng"}>
+              <Button
+                size="small"
+                type="text"
+                aria-label={inspectionLabel}
+                icon={<FileSearchOutlined />}
+                disabled={!canOpenInspection}
+                onClick={() => openConfirmItemsModal(record)}
+              />
             </Tooltip>
+            <Tooltip title="Sửa kiện hàng">
+              <Button size="small" type="text" icon={<EditOutlined />} aria-label="Sửa kiện hàng" onClick={() => openEditDrawer(record)} />
+            </Tooltip>
+            {canReadOrders && record.orderId && record.orderKind !== "consignment" && (
+              <Tooltip title="Nghiệp vụ tại kho">
+                <Button size="small" type="text" icon={<EyeOutlined />} aria-label="Nghiệp vụ tại kho" onClick={() => setWorkPackage(record)} />
+              </Tooltip>
+            )}
             {deleteState.canDelete ? (
               <Popconfirm
                 title="Xóa kiện hàng?"
@@ -831,13 +836,13 @@ const ChinaWarehousePackagesPage = ({ identity }: { identity?: User }) => {
                 onConfirm={() => handleDeletePackage(record)}
               >
                 <Tooltip title="Xóa kiện hàng">
-                  <Button danger type="text" icon={<DeleteOutlined />} />
+                  <Button size="small" danger type="text" icon={<DeleteOutlined />} aria-label="Xóa kiện hàng" />
                 </Tooltip>
               </Popconfirm>
             ) : (
               <Tooltip title={deleteState.reason}>
                 <span>
-                  <Button danger type="text" icon={<DeleteOutlined />} disabled />
+                  <Button size="small" danger type="text" icon={<DeleteOutlined />} aria-label="Xóa kiện hàng" disabled />
                 </span>
               </Tooltip>
             )}
@@ -846,85 +851,6 @@ const ChinaWarehousePackagesPage = ({ identity }: { identity?: User }) => {
       },
     },
   ];
-
-  const tableColumns: ColumnsType<ChinaWarehousePackage> = (() => {
-    const confirmItemsColumn: ColumnsType<ChinaWarehousePackage>[number] = {
-      title: "Item da xac nhan",
-      key: "confirmedItems",
-      width: 150,
-      render: (_, record) => (
-        <Tag color={record.confirmedItemCount > 0 ? "green" : "default"}>
-          {record.confirmedItemCount > 0 ? `${record.confirmedItemCount} item` : "Chưa xác nhận"}
-        </Tag>
-      ),
-    };
-
-    return columns.flatMap((column) => {
-      if (column.key === "actions") {
-        const nextColumn = {
-          ...column,
-          width: 180,
-          render: (_: unknown, record: ChinaWarehousePackage) => {
-            const deleteState = canDeletePackage(record);
-            const canOpenInspection = record.orderKind === "consignment"
-              ? canReadOrders && Boolean(record.orderId)
-              : canInspectPackage(record) || (canVerifyPurchases && hasReceivedTracking(record));
-
-            return (
-              <Space size="small">
-                {canReconcile && record.status === "unmatched" && record.receivedAt && (
-                  <Button size="small" type="link" onClick={() => setReconciling(record)}>Đối chiếu</Button>
-                )}
-                <Tooltip
-                  title={
-                    canOpenInspection
-                      ? record.orderKind === "consignment" ? "Xử lý kiện ký gửi" : "Xác nhận item trong kiện"
-                      : "Kiện hoặc quyền hiện tại chưa cho phép kiểm hàng"
-                  }
-                >
-                  <Button
-                    type="text"
-                    aria-label={record.orderKind === "consignment" ? "Xử lý kiện ký gửi" : "Xác nhận item trong kiện"}
-                    icon={<FileSearchOutlined />}
-                    disabled={!canOpenInspection}
-                    onClick={() => openConfirmItemsModal(record)}
-                  />
-                </Tooltip>
-                <Tooltip title="Sửa kiện hàng">
-                  <Button type="text" icon={<EditOutlined />} onClick={() => openEditDrawer(record)} /><ContextMessageButton kind="cn_packages" id={String(record.id)} />
-                </Tooltip>
-                {canReadOrders && record.orderId && record.orderKind !== "consignment" && <Button size="small" type="link" onClick={() => setWorkPackage(record)}>Nghiệp vụ tại kho</Button>}
-                {deleteState.canDelete ? (
-                  <Popconfirm
-                    title="Xóa kiện hàng?"
-                    description="Bạn có chắc muốn xóa kiện hàng này không? Hành động này không thể hoàn tác."
-                    okText="Xóa"
-                    cancelText="Hủy"
-                    okButtonProps={{ danger: true }}
-                    onConfirm={() => handleDeletePackage(record)}
-                  >
-                    <Tooltip title="Xóa kiện hàng">
-                      <Button danger type="text" icon={<DeleteOutlined />} />
-                    </Tooltip>
-                  </Popconfirm>
-                ) : (
-                  <Tooltip title={deleteState.reason}>
-                    <span>
-                      <Button danger type="text" icon={<DeleteOutlined />} disabled />
-                    </span>
-                  </Tooltip>
-                )}
-              </Space>
-            );
-          },
-        };
-
-        return [confirmItemsColumn, nextColumn];
-      }
-
-      return [column];
-    });
-  })();
 
   const isInitialLoading = packageListQuery.isLoading && !packageListResponse;
   const isRefreshing = packageListQuery.isFetching && !isInitialLoading;
@@ -1191,18 +1117,9 @@ const ChinaWarehousePackagesPage = ({ identity }: { identity?: User }) => {
             <Alert
               showIcon
               type="error"
-              message="Không thể tải danh sách nhân viên hoặc kho Trung Quốc"
+              message="Không thể tải danh sách kho Trung Quốc"
               description={receivingOptionsError}
               action={<Button size="small" onClick={() => void loadReceivingOptions()}>Thử lại</Button>}
-            />
-          ) : null}
-
-          {editingRecord && !editingRecord.receiverUserId && editingRecord.receiverName ? (
-            <Alert
-              showIcon
-              type="warning"
-              message={`Người nhận lịch sử: ${editingRecord.receiverName}`}
-              description="Bản ghi cũ chưa có định danh nhân viên. Tên snapshot vẫn được giữ nguyên; hãy chọn nhân viên hợp lệ nếu cần cập nhật người nhận."
             />
           ) : null}
 
@@ -1253,21 +1170,14 @@ const ChinaWarehousePackagesPage = ({ identity }: { identity?: User }) => {
                 autoComplete="off" placeholder="Nhập mã vận đơn thực tế, không nhập mã đơn hàng..." />
             </Form.Item>
 
-            <Form.Item
-              label="Người nhận hàng"
-              name="receiverUserId"
-              rules={[{ required: true, message: "Vui lòng chọn người nhận hàng hợp lệ." }]}
-            >
-              <Select
-                showSearch
-                allowClear
-                loading={isReceivingOptionsLoading}
-                disabled={Boolean(receivingOptionsError)}
-                placeholder="Tìm hoặc chọn nhân viên kho Trung Quốc"
+            <Form.Item label="Người nhận hàng">
+              <Input
+                aria-label="Người nhận hàng"
+                readOnly
                 prefix={<UserOutlined />}
-                options={receiverOptions}
-                filterOption={(input, option) => String(option?.searchText || "").includes(input.trim().toLowerCase())}
-                notFoundContent={isReceivingOptionsLoading ? "Đang tải nhân viên..." : "Không có nhân viên phù hợp"}
+                value={editingRecord
+                  ? [editingRecord.receiverName, editingRecord.receiverRole].filter(Boolean).join(" — ")
+                  : [identity?.name, identity?.role?.name].filter(Boolean).join(" — ")}
               />
             </Form.Item>
 
@@ -1285,11 +1195,11 @@ const ChinaWarehousePackagesPage = ({ identity }: { identity?: User }) => {
                     disabled={Boolean(receivingOptionsError)}
                     placeholder="Chọn kho hàng Trung Quốc"
                     optionFilterProp="label"
-                    options={receivingOptions.warehouses.map((warehouse) => ({
+                    options={(editingRecord ? receivingOptions.warehouses : receivingOptions.receiving_warehouses).map((warehouse) => ({
                       label: `${warehouse.name} (${warehouse.code})`,
                       value: warehouse.id,
                     }))}
-                    notFoundContent={isReceivingOptionsLoading ? "Đang tải kho..." : "Không có kho Trung Quốc đang hoạt động"}
+                    notFoundContent={isReceivingOptionsLoading ? "Đang tải kho..." : editingRecord ? "Không có kho Trung Quốc đang hoạt động" : "Không có kho được phép nhập hàng"}
                   />
                 </Form.Item>
               </Col>
@@ -1297,10 +1207,10 @@ const ChinaWarehousePackagesPage = ({ identity }: { identity?: User }) => {
                 <Form.Item
                   label="Khối lượng"
                   name="weight"
-                  rules={[{ required: true, message: "Vui lòng nhập khối lượng." }]}
+                  rules={[{ required: true, type: "number", min: 0.01, message: "Nhập khối lượng lớn hơn 0." }]}
                 >
                   <InputNumber
-                    min={0.1}
+                    min={0.01}
                     precision={2}
                     addonAfter="kg"
                     placeholder="Nhập khối lượng"
@@ -1312,18 +1222,18 @@ const ChinaWarehousePackagesPage = ({ identity }: { identity?: User }) => {
 
             <Row gutter={16}>
               <Col xs={24} md={8}>
-                <Form.Item label="Dai (cm)" name="actualLength">
-                  <InputNumber min={0} precision={2} placeholder="Nhập chiều dài" style={{ width: "100%" }} />
+                <Form.Item label="Dài (cm)" name="actualLength" rules={[{ required: true, type: "number", min: 0.01, message: "Nhập chiều dài lớn hơn 0." }]}>
+                  <InputNumber min={0.01} precision={2} placeholder="Nhập chiều dài" style={{ width: "100%" }} />
                 </Form.Item>
               </Col>
               <Col xs={24} md={8}>
-                <Form.Item label="Rong (cm)" name="actualWidth">
-                  <InputNumber min={0} precision={2} placeholder="Nhập chiều rộng" style={{ width: "100%" }} />
+                <Form.Item label="Rộng (cm)" name="actualWidth" rules={[{ required: true, type: "number", min: 0.01, message: "Nhập chiều rộng lớn hơn 0." }]}>
+                  <InputNumber min={0.01} precision={2} placeholder="Nhập chiều rộng" style={{ width: "100%" }} />
                 </Form.Item>
               </Col>
               <Col xs={24} md={8}>
-                <Form.Item label="Cao (cm)" name="actualHeight">
-                  <InputNumber min={0} precision={2} placeholder="Nhập chiều cao" style={{ width: "100%" }} />
+                <Form.Item label="Cao (cm)" name="actualHeight" rules={[{ required: true, type: "number", min: 0.01, message: "Nhập chiều cao lớn hơn 0." }]}>
+                  <InputNumber min={0.01} precision={2} placeholder="Nhập chiều cao" style={{ width: "100%" }} />
                 </Form.Item>
               </Col>
             </Row>
@@ -1377,8 +1287,8 @@ const ChinaWarehousePackagesPage = ({ identity }: { identity?: User }) => {
             </Form.Item>}
             <Row gutter={16}>
               <Col xs={24} md={8}>
-                <Form.Item label="The tich tu tinh (m3)">
-                  <InputNumber value={measuredVolume} readOnly style={{ width: "100%" }} />
+                <Form.Item label="Thể tích tự tính (m³)">
+                  <Input value={measuredVolume === undefined ? "" : formatVolumeNumber(measuredVolume)} readOnly />
                 </Form.Item>
               </Col>
               <Col xs={24} md={8}>
@@ -1406,8 +1316,8 @@ const ChinaWarehousePackagesPage = ({ identity }: { identity?: User }) => {
       >
         <Space direction="vertical" size="middle" style={{ width: "100%" }}>
           <Paragraph type="secondary" style={{ marginBottom: 0 }}>
-            File Excel cần có các cột: Mã vận đơn, Người nhận, Kho hàng, Khối lượng,
-            Ngày nhận hàng, Ghi chú.
+            Tệp Excel gồm Mã vận đơn, Kho hàng, Khối lượng, Ngày nhận hàng và Ghi chú.
+            Khi tính năng nhập Excel được kết nối, tài khoản đăng nhập sẽ là người nhận hàng.
           </Paragraph>
           <Dragger {...uploadProps}>
             <p className="ant-upload-drag-icon">

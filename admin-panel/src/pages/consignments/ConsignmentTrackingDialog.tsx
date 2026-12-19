@@ -92,7 +92,9 @@ export function ConsignmentTrackingDialog({ detail, onClose, onSaved, showPhoto 
               </Button>}>
               <div>{[metadata?.sku, item.color, item.size].filter(Boolean).join(' · ')}</div>
               <div>SL {item.quantity} · Đã phân bổ {used} · Chưa phân bổ {Math.max(0, item.quantity - used)}</div>
-              {metadata?.declared_value != null && metadata.declared_currency && <div>{formatDeclarationAmount(metadata.declared_value, metadata.declared_currency)}</div>}
+              {metadata?.total_cny != null && <div>{formatDeclarationAmount(metadata.total_cny, 'CNY')}</div>}
+                  {metadata?.total_vnd != null && <div>{formatDeclarationAmount(metadata.total_vnd, 'VND')}</div>}
+                  {metadata?.declared_currency === 'USD' && metadata.declared_value != null && <div>{formatDeclarationAmount(metadata.declared_value, 'USD')}</div>}
               {metadata?.declared_trackings?.map(line => <div key={line.code}>Mã trong bản khai cũ · {line.code} · SL {line.quantity}</div>)}
               {servicesFor(item.id).map(service => <Tag key={service}>{service}</Tag>)}
             </Card>;

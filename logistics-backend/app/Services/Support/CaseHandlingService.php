@@ -188,12 +188,14 @@ class CaseHandlingService
 
         return DB::transaction(function () use ($case, $data, $user) {
             $action = $data['action'];
+            if ($action === 'approve') app(WalletCancellationWorkflow::class)->assertIndependent($case, $user);
             $key = $data['idempotency_key'] ?? null;
             $hashData = $data; unset($hashData['idempotency_key']); ksort($hashData);
             $requestHash = hash('sha256', json_encode($hashData));
             $case = SupportCase::lockForUpdate()->findOrFail($case->id);
             abort_if(in_array($case->status, ['resolved', 'closed', 'rejected'], true), 422, 'Hồ sơ đã kết thúc.');
             $resolution = CaseResolution::where('support_case_id', $case->id)->lockForUpdate()->first();
+            if ($action === 'approve' && app(WalletCancellationWorkflow::class)->applies($case)) abort_if((int) $resolution?->proposed_by === (int) $user->id && ! app(WalletCancellationActorPolicy::class)->allows($case, $user), 403, 'Người đề xuất phương án hoàn và hủy không được tự phê duyệt.');
             if ($key && ($prior = $case->actions()->where('action', 'resolution_'.$action)->where('data->idempotency_key', $key)->first())) {
                 abort_unless($prior->user_id === $user->id && ($prior->data['request_hash'] ?? '') === $requestHash && $resolution?->version === ($prior->data['resolution_version'] ?? null), 409, 'Mã gửi phương án đã dùng hoặc quyết định đã thay đổi. Tải lại để đối chiếu.');
                 return $resolution;
@@ -212,6 +214,10 @@ class CaseHandlingService
                 if($request&&($data['_approval_request_id']??null)===$request->id&&($state['qa_override']??false))$qaDecisionData=app(SupportApprovalQaOverride::class)->metadata($user,$data['qa_override_reason']??'');
                 if($resolution->proposed_by===$user->id&&app(SupportApprovalPolicy::class)->allowsSelfApproval($user))$qaDecisionData=app(SupportApprovalPolicy::class)->metadata($user,'proposal',$data['decision_note']??'');
                 abort_if($resolution->proposed_by === $user->id&&!$qaDecisionData, 403, 'Không được tự duyệt phương án.');
+                if (app(WalletCancellationWorkflow::class)->applies($case)
+                    && in_array((int) $user->id, [(int) $case->created_by, (int) $resolution->proposed_by], true)) {
+                    $qaDecisionData += app(WalletCancellationActorPolicy::class)->metadata($case, $user, 'approve_plan', $data['decision_note'] ?? '');
+                }
                 if ($resolution->plan !== 'investigate') {
                     $context = app(CaseInvestigationService::class)->inspect($case->fresh(), $user);
                     abort_unless(app(CaseProcedureService::class)->verificationComplete($case, $context['guidance']['stage']), 422, 'Cần kết quả xác minh của đúng bộ phận trước khi phê duyệt.');
@@ -276,8 +282,13 @@ class CaseHandlingService
             abort_if(SupportCase::whereIn('id', app(CaseModuleService::class)->linkedIds($case))->whereNotIn('status', ['resolved', 'closed', 'rejected'])->exists(), 422, 'Sự cố liên quan còn nghĩa vụ điều tra; CSKH chưa thể chốt hỗ trợ.');
         }
         $resolution = CaseResolution::where('support_case_id', $case->id)->first();
-        abort_if(!$sourceCancellation&&$case->type==='cancel'&&$resolution?->approved_by&&$resolution->plan==='cancel'&&$case->order?->status!=='cancelled',422,'Phương án hủy đã duyệt nhưng Order chưa hủy thành công tại nguồn; chưa thể kết thúc hồ sơ.');
-        abort_if($resolution && ! $resolution->approved_by && $resolution->plan !== 'explain', 422, 'Phương án chưa được phê duyệt.');
+        // A rejected, unexecuted wallet-cancellation request is not a cancellation decision.
+        $walletDecline = $next === 'rejected' && app(WalletCancellationWorkflow::class)->applies($case);
+        if ($walletDecline) {
+            abort_if($case->refunds()->whereNotNull('credited_ledger_id')->exists() || \App\Models\FinancialAdjustment::where('support_case_id', $case->id)->whereNotIn('status', ['rejected', 'cancelled'])->exists(), 422, 'Can xu ly chung tu va khoan hoan truoc khi tu choi.');
+        }
+        abort_if(!$walletDecline&&!$sourceCancellation&&$case->type==='cancel'&&$resolution?->approved_by&&$resolution->plan==='cancel'&&$case->order?->status!=='cancelled',422,'Phương án hủy đã duyệt nhưng Order chưa hủy thành công tại nguồn; chưa thể kết thúc hồ sơ.');
+        abort_if(!$walletDecline && $resolution && ! $resolution->approved_by && $resolution->plan !== 'explain', 422, 'Phương án chưa được phê duyệt.');
         if ($resolution?->plan === 'source_update') {
             $execution = CaseWorkItem::where('support_case_id', $case->id)->where('kind', 'source_update')->where('status', 'completed')->whereNotNull('evidence_attachment_id')->whereNotNull('external_reference')->latest('id')->first();
             abort_unless($execution, 422, 'Chưa có kết quả thực hiện tại nguồn.');

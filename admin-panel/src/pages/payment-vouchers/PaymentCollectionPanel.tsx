@@ -194,7 +194,11 @@ export function PaymentCollectionPanel({ voucherId, customerId, paymentStatus }:
         ...(request.vip_cod_approval ? [{ key: "vip_cod_approval", label: "Chính sách lúc duyệt", children: `${request.vip_cod_approval.tier ?? "—"} · ${amount(request.vip_cod_approval.limit_vnd)}` }] : []),
         ...(request.vip_cod_released_at ? [{ key: "vip_cod_released", label: "Giải phóng hạn mức", children: displayDate(request.vip_cod_released_at) }] : []),
         ...(!checkoutCodRequest ? [{ key: "reason", label: "Lý do", children: request.decision_reason || "—" }] : []),
-        { key: "delivery", label: "Giao nhận", children: request.returned_at ? "Đã nhận hàng hoàn, chờ kiểm lại" : request.failed_at ? "Giao thất bại" : request.delivered_at ? "Đã giao" : request.handed_over_at ? "Đã bàn giao" : request.shipping_task_id ? "Đã có nhiệm vụ" : "Chưa bàn giao" },
+        { key: "delivery", label: "Giao nhận", children: request.returned_at
+          ? request.shipping_task_id
+            ? <Link to={`/shipping/tasks/${request.shipping_task_id}`}>Hàng hoàn chờ xác nhận kiểm tra</Link>
+            : "Kho đã nhận và kiểm tra hàng hoàn"
+          : request.failed_at ? "Giao thất bại" : request.delivered_at ? "Đã giao" : request.handed_over_at ? "Đã bàn giao" : request.shipping_task_id ? "Đã có nhiệm vụ" : "Chưa bàn giao" },
         { key: "due", label: "Hạn trả sau", children: request.due_at ? <Tag color={request.overdue ? "red" : "blue"}>{displayDate(request.due_at)}{request.overdue ? " · Quá hạn" : ""}</Tag> : "—" },
       ]} /> : <Typography.Text type="secondary">{data.checkout_method ? "Phiếu hiện không có yêu cầu chờ xét duyệt." : "Khách chưa gửi yêu cầu cần xét duyệt cho phiếu này."}</Typography.Text>}
       {exception && <Space wrap>
@@ -203,7 +207,7 @@ export function PaymentCollectionPanel({ voucherId, customerId, paymentStatus }:
           `mutation CollectionException($id: ID!, $action: CollectionDeliveryException!, $evidence: String!) {
             recordCollectionDeliveryException(voucher_id: $id, action: $action, evidence: $evidence) { ${view} }
           }`, { action: exception, evidence: reason.trim() },
-        )}>{exception === "return" ? "Xác nhận kho đã nhận hàng hoàn" : "Ghi nhận giao thất bại"}</Button>
+        )}>{exception === "return" ? "Ghi nhận hàng hoàn chờ kiểm tra" : "Ghi nhận giao thất bại"}</Button>
       </Space>}
       {checkoutCodRequest && data.can_recheck_checkout && data.can_decide && <Button loading={busy} onClick={() => void run(
         `mutation RecheckCheckoutCod($id: ID!) {

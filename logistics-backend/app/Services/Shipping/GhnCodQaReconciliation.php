@@ -261,7 +261,7 @@ final class GhnCodQaReconciliation
         $transfer = $dispatch->getRawOriginal('cod_transferred_at');
         $transferDate = $transfer ? Carbon::parse($transfer, 'UTC')->tz('Asia/Ho_Chi_Minh')->toDateString() : null;
         abort_unless((int) $dispatch->shop_id === $shop && $dispatch->order_code && $dispatch->state === 'created'
-            && $dispatch->carrier_status === 'delivered' && $dispatch->carrier_cod_state === 'transferred'
+            && $dispatch->carrier_status === 'delivered' && $dispatch->carrier_cod_state === 'transferred' && ! $dispatch->partialReturnPending()
             && $dispatch->cod_collected_at && $transferDate && $from <= $transferDate && $transferDate <= $to,
             422, 'Vận đơn chưa có chứng từ GHN chuyển tiền phù hợp với cửa hàng và kỳ được chọn.');
     }

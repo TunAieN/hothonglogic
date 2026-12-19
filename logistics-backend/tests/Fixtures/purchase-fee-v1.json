@@ -1,0 +1,24 @@
+{
+  "details": [
+    {
+      "amount_from_vnd": 0,
+      "amount_to_vnd": 2000000,
+      "percentage": "3.0000"
+    },
+    {
+      "amount_from_vnd": 2000001,
+      "amount_to_vnd": 20000000,
+      "percentage": "2.5000"
+    },
+    {
+      "amount_from_vnd": 20000001,
+      "amount_to_vnd": 100000000,
+      "percentage": "2.0000"
+    },
+    {
+      "amount_from_vnd": 100000001,
+      "amount_to_vnd": null,
+      "percentage": "1.0000"
+    }
+  ]
+}

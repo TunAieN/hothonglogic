@@ -68,7 +68,7 @@ final class PurchaseAdjustmentPolicy
             $base=$money->vnd($charge->base_amount_vnd);
             $eligible=array_sum($eligibleByItem);
             abort_if($previousEligible+$eligible > $base, 409, 'Vượt cơ sở tiền hàng còn được giảm phí.');
-            $feeResult=app(FinancialMath::class)->feeReduction($previousEligible+$eligible, (string) $charge->percentage, $money->vnd($charge->gross_amount_vnd), $previousPolicy, $other);
+            $feeResult=app(FinancialMath::class)->feeReduction($previousEligible+$eligible, (string) $charge->percentage, $money->vnd($charge->gross_amount_vnd), $previousPolicy, $other, $charge->calculation_snapshot);
             $delta=$reason === 'special_fee_waiver' ? $specialFee : $feeResult['reduction_vnd'];
             abort_if($delta > $money->vnd($charge->gross_amount_vnd)-$previousPolicy-$other, 409, 'Vượt khoản phí còn được miễn giảm.');
             // Preserve cumulative eligibility even if this slice rounds to zero.

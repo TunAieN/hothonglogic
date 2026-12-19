@@ -16,7 +16,8 @@ const stages = {
 type Stage = keyof typeof stages;
 const entries = Object.entries(stages).map(([key, title]) => ({ key, title }));
 
-export const consignmentJourney = (hasServices: boolean) => entries.filter(item => hasServices || item.key !== 'services');
+export const consignmentJourney = (hasServices: boolean, depositRequired = true) =>
+  entries.filter(item => (hasServices || item.key !== 'services') && (depositRequired || item.key !== 'deposit'));
 
 export function consignmentStep(detail: Detail & ConsignmentItemDetails): { key: Stage; title: string } {
   const { order, shipping, financial, readiness } = detail;
@@ -25,8 +26,9 @@ export function consignmentStep(detail: Detail & ConsignmentItemDetails): { key:
     if (['delivered', 'delivering'].includes(order.status) || financial?.vouchers.some(row => row.voucher_type === 'shipping' && !row.cancelled_at)) return 'delivery';
     if (shipping?.arrived_vn) return 'arrived';
     if (shipping?.departed || order.status === 'shipped') return 'transit';
+    if (detail.deposit_required === false && readiness?.ready_for_dispatch) return 'batching';
     if (detail.has_paid_shipping_advance || financial?.zero_deposit) return 'batching';
-    if (readiness?.ready_for_deposit || financial?.vouchers.some(row => row.voucher_type === 'shipping_deposit' && !row.cancelled_at)) return 'deposit';
+    if (detail.deposit_required !== false && (readiness?.ready_for_deposit || financial?.vouchers.some(row => row.voucher_type === 'shipping_deposit' && !row.cancelled_at))) return 'deposit';
     if (readiness?.received_all && detail.services.some(service => service.status !== 'cancelled'
       && service.tasks.some(task => !['completed', 'cancelled'].includes(task.status)))) return 'services';
     if (readiness?.received_all) return 'received';

@@ -994,6 +994,17 @@ class CustomerPurchasePortalTest extends TestCase
 
     private function receiveRatedPackage(CnBatch $batch, array $packages, int $height): VnPackage
     {
+        // This purchase-price fixture models a historical batch before tax confirmation.
+        $batch->forceFill(['tax_confirmation_required' => false])->save();
+        // Newly dispatched batches must traverse customs before the existing financial receipt contract.
+        if ($batch->fresh()->journey_required) {
+            foreach (\App\Services\Warehouses\China\BatchJourney::STEPS as $step) {
+                app(\App\Services\Warehouses\China\BatchJourney::class)->transition($batch->id, [
+                    'request_key' => (string) Str::uuid(), 'expected_status' => $batch->fresh()->journey_status,
+                    'next_status' => $step, 'source' => 'partner_notification', 'occurred_at' => now()->subSeconds(10)->toIso8601String(),
+                ], \Illuminate\Support\Facades\Auth::user());
+            }
+        }
         $warehouse = app(VietnamWarehouseReceiptService::class);
         $receipt = $warehouse->startReceipt(['batch_code' => $batch->batch_code, 'vn_warehouse_id' => $batch->destination_warehouse_id]);
         foreach ($packages as $package) {

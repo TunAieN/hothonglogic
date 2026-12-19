@@ -41,7 +41,7 @@ type PaymentVoucher {
   subtotal: Float!
   discount_amount: Float!
   payment_method: String
-  paid_at: DateTime
+  paid_at: UtcTimestamp
   total_amount: Float!
   deposit_applied: Float!
   customer_credit_applied: Float!
@@ -52,10 +52,10 @@ type PaymentVoucher {
     @field(resolver: "App\\GraphQL\\Resolvers\\PaymentVoucherResolver@financialDocuments")
   note: String
   cancelled_reason: String
-  cancelled_at: DateTime
-  expires_at: DateTime
-  created_at: DateTime!
-  updated_at: DateTime!
+  cancelled_at: UtcTimestamp
+  expires_at: UtcTimestamp
+  created_at: UtcTimestamp!
+  updated_at: UtcTimestamp!
   order: Order @belongsTo
   customer: Customer! @belongsTo
   warehouse: VnWarehouse @belongsTo(relation: "warehouse")
@@ -146,6 +146,7 @@ type CustomerNotification {
 }
 
 type PaymentVoucherItem {
+  customs_batch_code: String
   service_charge_id: ID
   id: ID!
   payment_voucher_id: ID!
@@ -256,7 +257,7 @@ type PaymentTransaction {
   payment_method: String!
   bank_name: String
   bank_transaction_code: String
-  received_at: DateTime!
+  received_at: UtcTimestamp!
   confirmed_by: ID
   confirmation_source: String
   provider: String
@@ -264,10 +265,14 @@ type PaymentTransaction {
   status: String!
   note: String
   proof_image_path: String
-  created_at: DateTime!
+  created_at: UtcTimestamp!
 }
 
 type PaymentVoucherPreview {
+  import_duty_total: Float!
+  import_vat_total: Float!
+  customs_tax_batches: [String!]!
+  customs_tax_quote_hash: String
   storage_total: Float!
   shipping_deposit_credit: Float
   storage_items: [PaymentVoucherStoragePreviewItem!]!
@@ -369,6 +374,7 @@ input PreviewPaymentVoucherInput {
 }
 
 input CreatePaymentVoucherInput {
+  customs_tax_quote_hash: String
   package_ids: [ID!]!
   storage_quote_hash: String
   checkout_revisions: [String!]
@@ -411,4 +417,13 @@ input ConfirmPaymentTransactionInput {
   received_at: String
   note: String
   proof_image_path: String
+}
+
+type PaymentVoucherTaxReadiness {
+    package_id: ID!
+    batch_id: ID
+    state: String!
+    eligible: Boolean!
+    reason: String
+    message: String
 }

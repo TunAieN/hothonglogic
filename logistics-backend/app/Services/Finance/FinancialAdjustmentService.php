@@ -66,6 +66,7 @@ final class FinancialAdjustmentService
             'note'=>'required|string|min:10|max:2000', 'idempotency_key'=>'required|string'])->validate();
         abort_unless((int) $document->support_case_id === (int) $case->id && (int) $document->customer_id === (int) $case->customer_id, 404);
         $action=$input['action'];
+        if ($action === 'approve') app(\App\Services\Support\WalletCancellationWorkflow::class)->assertIndependent($case, $actor);
         $permission=match ($action) { 'submit' => 'propose', 'approve' => 'approve', 'post' => 'execute', 'reject', 'cancel' => 'reject', default => abort(422, 'Thao tác không hợp lệ.') };
         $this->cases->authorize($actor, $case, 'refund.'.$permission);
         if ($action === 'post') abort_unless(app(CaseProcedureService::class)->canAct($actor, 'accounting', 'refund.execute'), 403, 'Kế toán đủ quyền thực hiện ghi sổ.');
@@ -78,6 +79,9 @@ final class FinancialAdjustmentService
                 $document=FinancialAdjustment::with('items')->lockForUpdate()->findOrFail($document->id);
                 abort_unless($document->version === (int) $input['version'], 409, 'Chứng từ đã thay đổi. Tải lại trước khi xử lý.');
                 $metadata=$document->metadata;
+                $demoAudit = [];
+                $demo = app(\App\Services\Support\WalletCancellationActorPolicy::class);
+
                 if ($action === 'submit') {
                     abort_unless(in_array($document->status, $document->reversal_of_id ? ['draft','rejected','cancelled'] : ['draft','rejected'], true), 409, 'Chỉ gửi duyệt bản nháp/bị từ chối; đề nghị đảo đã hủy được trình lại với phiên bản mới.');
                     $this->assertPolicyUnchanged($document);
@@ -85,6 +89,10 @@ final class FinancialAdjustmentService
                 } elseif ($action === 'approve') {
                     abort_unless($document->status === 'pending_approval', 409, 'Chứng từ chưa chờ duyệt.');
                     if ((int) $document->created_by === (int) $actor->id) {
+                        abort_if(app(\App\Services\Support\WalletCancellationWorkflow::class)->applies($case) && ($document->reversal_of_id || ! $demo->allows($case, $actor)), 403, 'Chứng từ giảm cho hồ sơ hoàn và hủy cần người phê duyệt độc lập.');
+                        if (app(\App\Services\Support\WalletCancellationWorkflow::class)->applies($case)) {
+                            $demoAudit = $demo->metadata($case, $actor, 'approve_adjustment', $input['note']);
+                        }
                         $metadata['self_approval']=app(SupportApprovalPolicy::class)->metadata($actor, 'financial_adjustment', $input['note']);
                     }
                     $this->assertPolicyUnchanged($document);
@@ -93,12 +101,15 @@ final class FinancialAdjustmentService
                     $metadata['approval_note']=$input['note'];
                     $document->update(['status' => 'approved', 'resolution_id' => $resolution->id, 'approved_by' => $actor->id, 'approved_at' => now(), 'version' => $document->version+1, 'metadata' => $metadata]);
                 } elseif ($action === 'post') {
-                    abort_unless($document->status === 'approved' && (int) $document->approved_by !== (int) $actor->id, 403, 'Cần chứng từ đã duyệt và người ghi sổ độc lập người duyệt.');
+                    abort_unless($document->status === 'approved' && ((int) $document->approved_by !== (int) $actor->id || (! $document->reversal_of_id && $demo->allows($case, $actor))), 403, 'Cần chứng từ đã duyệt và người ghi sổ độc lập người duyệt.');
                     $resolution=$this->basis($case, $document->policy_reason, $actor);
                     abort_unless(($metadata['approved_resolution']['id'] ?? null) === $resolution->id && ($metadata['approved_resolution']['version'] ?? null) === $resolution->version, 409, 'Phương án nghiệp vụ đã đổi, cần duyệt lại chứng từ.');
                     $this->assertPolicyUnchanged($document);
                     app(SupportPublicPlan::class)->assertAccepted($case);
                     app(\App\Services\Support\SupportApproval::class)->assertFinancialExecution($case);
+                    if ((int) $document->approved_by === (int) $actor->id) {
+                        $demoAudit = $demo->metadata($case, $actor, 'post_adjustment', $input['note']);
+                    }
                     app(FinancialPostingService::class)->post($document, $actor);
                 } else {
                     abort_unless(in_array($document->status, ['draft', 'pending_approval', 'approved'], true), 409, 'Không hủy/từ chối chứng từ đã ghi sổ.');
@@ -106,7 +117,7 @@ final class FinancialAdjustmentService
                     $document->update(['status' => $action === 'reject' ? 'rejected' : 'cancelled', 'version' => $document->version+1, 'metadata' => $metadata]);
                 }
                 $this->cases->record($case, 'financial_adjustment_'.$action, ['adjustment_id' => $document->id, 'status' => $document->status, 'version' => $document->version,
-                    'amount_vnd' => $document->total_amount_vnd, 'note' => $input['note']], $actor->id, null, true);
+                    'amount_vnd' => $document->total_amount_vnd, 'note' => $input['note'], ...$demoAudit], $actor->id, null, true);
                 if($action==='post')app(\App\Services\Support\SupportApproval::class)->sync($case->fresh(),$actor);
                 return ['adjustment_id' => $document->id, 'status' => $document->status, 'version' => $document->version];
             });

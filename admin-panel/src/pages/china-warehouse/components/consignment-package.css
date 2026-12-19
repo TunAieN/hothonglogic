@@ -17,6 +17,9 @@
 .consignment-package-item, .consignment-task { border-top: 1px solid #e4ebf3; margin-block: 6px; padding-block: 8px; }
 .consignment-package-item > div:first-of-type { flex: 1 1 auto; }
 .consignment-package-item > div { min-width: 65px; }
+.consignment-package-thumbnail.ant-btn { flex: 0 0 44px; width: 44px; height: 44px; padding: 0; overflow: hidden; }
+.consignment-package-thumbnail-image { display: grid; place-items: center; width: 100%; height: 100%; overflow: hidden; border: 1px solid #dce6f3; border-radius: 7px; background: #edf3fa; }
+.consignment-package-thumbnail-image img { display: block; max-width: 100%; max-height: 100%; }
 .consignment-package-photo { display: block; max-width: 100%; max-height: 55vh; margin: 10px auto; }
 .consignment-shipping { display: grid; gap: 12px; min-width: 0; }
 .consignment-summary > div { background: #f2f6fb; border-radius: 7px; padding: 8px 10px; }
@@ -27,3 +30,52 @@
   .consignment-package-item { flex-wrap: wrap; }
   .consignment-package-modal .ant-modal-body { padding-inline: 10px; }
 }
+
+.consignment-package-modal .consignment-task-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.65rem;
+}
+.consignment-package-modal .consignment-task-heading > .anticon {
+  color: #1765c1;
+}
+.consignment-package-modal .consignment-task > small {
+  display: block;
+  margin-block: 0.35rem;
+  color: #526277;
+}
+
+.consignment-fee-consent { margin-block: 12px; padding: 12px; border: 1px solid #cdddf1; border-radius: 8px; background: #f5f9ff; overflow-wrap: anywhere; }
+
+.consignment-services-heading, .consignment-service-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+.consignment-fee-total {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: #fff6e6;
+  color: #854207;
+}
+.consignment-fee-total strong { font-variant-numeric: tabular-nums; }
+.consignment-service-meta { justify-content: start; }
+.consignment-service-meta small, .consignment-service-details small { color: #526277; }
+.consignment-service-photos { display: flex; gap: 6px; flex-wrap: wrap; margin-block: 6px; }
+.consignment-service-thumb {
+  width: 48px; height: 42px; padding: 0;
+  border: 1px solid #dbe3ee; border-radius: 5px; overflow: hidden;
+  background: #f5f8fc; color: #526277; cursor: pointer;
+}
+.consignment-service-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.consignment-service-thumb:disabled { cursor: default; }
+.consignment-service-details { margin-top: 5px; }
+.consignment-service-details summary { color: #105bb8; cursor: pointer; width: fit-content; }
+.consignment-service-details > div { margin-block: 5px; }
+.consignment-service-details p { margin: 3px 0; }

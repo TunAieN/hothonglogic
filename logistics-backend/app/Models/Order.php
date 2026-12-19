@@ -16,6 +16,9 @@ class Order extends Model
             }
         });
         static::saving(function (Order $order) {
+            if ($order->exists && $order->isDirty('status') && in_array($order->status, ['purchasing', 'purchased', 'awaiting_tracking'], true)) {
+                app(\App\Services\Support\WalletCancellationWorkflow::class)->assertPurchaseAllowed($order);
+            }
             if ($order->exists && str_starts_with((string) $order->getOriginal('order_code'), \App\Services\Orders\ConsignmentPilot::PREFIX)) {
                 abort_if($order->getOriginal('status') === 'cancelled' || $order->isDirty('order_code'),
                     409, \App\Services\Orders\ConsignmentPilot::MESSAGE);
@@ -42,6 +45,11 @@ class Order extends Model
             if ($order->service_order_kind === 'consignment') abort(409, 'Không xóa lịch sử ký gửi; xử lý hủy qua hồ sơ hỗ trợ.');
             if ($order->purchase_fee_eligible) abort(409, 'Đơn áp dụng chính sách phí mua hộ cần hủy có đối soát; không xóa lịch sử.');
         });
+    }
+
+    public function getRefundCancellationAttribute(): ?array
+    {
+        return app(\App\Services\Support\WalletCancellationWorkflow::class)->publicStatus($this);
     }
 
     public const SOURCE_LEGACY = 'legacy';

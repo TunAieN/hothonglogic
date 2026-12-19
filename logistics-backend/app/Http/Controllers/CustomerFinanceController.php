@@ -136,8 +136,9 @@ class CustomerFinanceController extends Controller
             ->latest('id')->paginate(min(100, max(1, (int) $request->query('per_page', 20))));
 
         app(\App\Services\Finance\FinancialReadService::class)->preloadVoucherDocuments($rows->items());
+        $taxes = app(\App\Services\Customer\CustomerImportTax::class)->voucherBreakdowns($rows->getCollection(), $this->customerId($request));
         return response()->json([
-            'data' => collect($rows->items())->map(fn ($voucher) => $this->voucherPayload($voucher))->values(),
+            'data' => collect($rows->items())->map(fn ($voucher) => $this->voucherPayload($voucher, $taxes[$voucher->id] ?? null))->values(),
             'meta' => ['current_page' => $rows->currentPage(), 'last_page' => $rows->lastPage(), 'total' => $rows->total()],
         ]);
     }
@@ -150,7 +151,9 @@ class CustomerFinanceController extends Controller
             ->first();
         abort_unless($row, 404, 'Không tìm thấy phiếu thanh toán thuộc tài khoản của bạn.');
         app(\App\Services\Finance\FinancialReadService::class)->preloadVoucherDocuments([$row]);
-        return response()->json(['voucher' => $this->voucherPayload($row)]);
+        $taxes = app(\App\Services\Customer\CustomerImportTax::class)->voucherBreakdowns(collect([$row]), $this->customerId($request));
+        return response()->json(['voucher' => $this->voucherPayload($row, $taxes[$row->id] ?? null)])
+            ->header('Cache-Control', 'private, no-store');
     }
 
     public function notifications(Request $request): JsonResponse
@@ -340,7 +343,7 @@ class CustomerFinanceController extends Controller
         return $value !== '' ? $value : null;
     }
 
-    private function voucherPayload(PaymentVoucher $voucher): array
+    private function voucherPayload(PaymentVoucher $voucher, ?array $tax = null): array
     {
         $checkoutMethod = ! $voucher->isDeposit() ? $voucher->deliveryRequest?->checkout_method : null;
         $carrier = $checkoutMethod === 'cod' ? GhnStagingDispatch::customerSummary($voucher->id) : null;
@@ -359,7 +362,8 @@ class CustomerFinanceController extends Controller
             ...(! $voucher->isDeposit() && GhnStagingDispatch::paymentHeld($voucher->id)
                 ? ['direct_payment_held' => true] : []),
             'content' => $voucher->note ?: ($voucher->order?->code ? 'Thanh toán đơn '.$voucher->order->code : null),
-            'charge_breakdown' => $this->shippingChargeBreakdown($voucher),
+            'charge_breakdown' => $this->shippingChargeBreakdown($voucher, $tax),
+            'import_tax' => $tax,
             'gross_before_deductions_vnd' => $this->ledgerService->vnd($voucher->componentSubtotal()),
             'order_code' => $voucher->order?->code,
             'expires_at' => $voucher->expires_at?->toIso8601String(),
@@ -368,10 +372,10 @@ class CustomerFinanceController extends Controller
         ];
     }
 
-    private function shippingChargeBreakdown(PaymentVoucher $voucher): array
+    private function shippingChargeBreakdown(PaymentVoucher $voucher, ?array $tax = null): array
     {
-        $items = $voucher->items->groupBy('item_type');
-        if ($items->isEmpty()) {
+        $items = $voucher->items->whereNotIn('item_type', \App\Services\Payments\VoucherImportTax::TYPES)->groupBy('item_type');
+        if ($items->isEmpty() && $tax === null) {
             return [];
         }
         $lines = [];
@@ -399,7 +403,18 @@ class CustomerFinanceController extends Controller
 
                 continue;
             }
-            $lines[] = ['id' => $type, 'description' => $label, 'amount_vnd' => $this->ledgerService->vnd($items[$type]->sum('amount'))];
+            $line = ['id' => $type, 'description' => $label, 'amount_vnd' => $this->ledgerService->vnd($items[$type]->sum('amount'))];
+            if ($type === 'purchase_fee') {
+                $line['fee_details'] = $group->map(fn ($item) => \Illuminate\Support\Arr::only($item->metadata ?? [],
+                    ['order_code', 'calculation_method', 'version', 'tiers', 'gross_amount_vnd', 'final_amount_vnd', 'base_amount_vnd']
+                ))->values()->all();
+            }
+            $lines[] = $line;
+        }
+
+        if ($tax !== null) {
+            $lines[] = ['id' => 'import_duty', 'description' => 'Thuế nhập khẩu', 'amount_vnd' => $tax['duty_vnd']];
+            $lines[] = ['id' => 'import_vat', 'description' => 'VAT nhập khẩu', 'amount_vnd' => $tax['vat_vnd']];
         }
 
         // Older vouchers can store an official discount in the voucher header

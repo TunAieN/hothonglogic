@@ -45,7 +45,7 @@ class CnPackageReconciliationTest extends TestCase
             'cn_packages' => 'id INTEGER PRIMARY KEY, warehouse_id INTEGER, receiver_user_id INTEGER, receiver_name TEXT, created_by INTEGER, tracking_number TEXT UNIQUE, order_id INTEGER, order_tracking_id INTEGER, declared_value REAL, weight REAL, actual_length REAL, actual_width REAL, actual_height REAL, volume REAL, volumetric_weight REAL, chargeable_weight REAL, carrier TEXT, package_condition TEXT, status TEXT, note TEXT, received_at TEXT, created_at TEXT, updated_at TEXT',
             'cn_package_items' => 'id INTEGER PRIMARY KEY, cn_package_id INTEGER, order_item_id INTEGER, quantity INTEGER, created_at TEXT, updated_at TEXT',
             'cn_batch_packages' => 'id INTEGER PRIMARY KEY, cn_package_id INTEGER UNIQUE, cn_batch_id INTEGER, created_at TEXT, updated_at TEXT',
-            'cn_batches' => 'id INTEGER PRIMARY KEY, warehouse_id INTEGER, batch_code TEXT, destination_warehouse_name TEXT, status TEXT, shipping_type TEXT, expected_arrival_at TEXT, note TEXT, total_packages INTEGER, total_weight REAL, created_at TEXT, updated_at TEXT',
+            'cn_batches' => 'id INTEGER PRIMARY KEY, warehouse_id INTEGER, batch_code TEXT, destination_warehouse_name TEXT, journey_status TEXT, journey_required INTEGER DEFAULT 0, tax_confirmation_required INTEGER DEFAULT 0, status TEXT, shipping_type TEXT, expected_arrival_at TEXT, note TEXT, total_packages INTEGER, total_weight REAL, created_at TEXT, updated_at TEXT',
             'vn_warehouses' => 'id INTEGER PRIMARY KEY, code TEXT, name TEXT, address TEXT',
             'vn_packages' => 'id INTEGER PRIMARY KEY, cn_package_id INTEGER',
             'audit_logs' => 'id INTEGER PRIMARY KEY, user_id INTEGER, action TEXT, entity_type TEXT, entity_id INTEGER, before_data TEXT, after_data TEXT, ip TEXT, user_agent TEXT, created_at TEXT',
@@ -317,7 +317,8 @@ class CnPackageReconciliationTest extends TestCase
         $package = $resolver->create(null, ['input' => $input]);
         $this->assertSame('matched', $package->status);
         $this->assertEquals(1, $package->created_by);
-        $this->assertEquals(2, $package->receiver_user_id);
+        $this->assertEquals(1, $package->receiver_user_id);
+        $this->assertSame('Input operator', $package->receiver_name);
         $this->assertEmpty($package->packageItems);
         $this->assertNull($package->currentBatchPackage);
         $this->assertSame(['YT-CORRECT'], array_column($expected->list(null, [])['data'], 'tracking_number'));
@@ -339,6 +340,7 @@ class CnPackageReconciliationTest extends TestCase
 
         $mutation = 'mutation ReceiveCnPackage($input: CreateCnPackageInput!) { createCnPackage(input: $input) { id } }';
         $input = $this->receipt('YT-EXPECTED') + ['status' => 'matched'];
+        unset($input['receiver_user_id']);
         $submit = fn (array $values) => $this->postJson('/graphql', ['query' => $mutation, 'variables' => ['input' => $values]]);
         $submit(array_replace($input, ['weight' => 0]))->assertOk()
             ->assertJsonPath('data.createCnPackage', null)
@@ -348,11 +350,65 @@ class CnPackageReconciliationTest extends TestCase
 
         $created = $submit($input)->assertOk()->assertJsonMissingPath('errors')->json('data.createCnPackage.id');
         $this->assertNotEmpty($created);
+        $this->assertDatabaseHas('cn_packages', ['id' => $created, 'receiver_user_id' => 1, 'created_by' => 1]);
         $submit($input)->assertOk()
             ->assertJsonPath('data.createCnPackage', null)
             ->assertJsonPath('errors.0.extensions.code', 'CN_PACKAGE_DUPLICATE_TRACKING')
             ->assertJsonPath('errors.0.extensions.status', 409);
         $this->assertDatabaseCount('cn_packages', 1);
+    }
+
+    public function test_receipt_checks_actor_permission_and_warehouse_scope(): void
+    {
+        $resolver = app(CnPackageResolver::class);
+        DB::table('roles')->insert(['id' => 2, 'permissions' => '[]']);
+        DB::table('users')->where('id', 2)->update(['role_id' => 2]);
+        $this->actingAs(User::findOrFail(2));
+
+        foreach ([
+            [2, [], 'Tài khoản hiện tại không có quyền nhập kiện tại kho Trung Quốc.'],
+            [1, [1 => [8]], 'Bạn không được phân công kho này.'],
+        ] as [$actorId, $assignments, $message]) {
+            $this->actingAs(User::findOrFail($actorId));
+            config(['cn_warehouse.batch_warehouse_assignments' => $assignments]);
+            try {
+                $resolver->create(null, ['input' => $this->receipt('YT-EXPECTED')]);
+                self::fail('The receipt should be forbidden.');
+            } catch (HttpException $exception) {
+                self::assertSame(403, $exception->getStatusCode());
+                self::assertSame($message, $exception->getMessage());
+            }
+            $this->assertDatabaseCount('cn_packages', 0);
+        }
+
+        config(['cn_warehouse.batch_warehouse_assignments' => [1 => [7]]]);
+        DB::table('users')->where('id', 1)->update(['department' => 'operations']);
+        $this->actingAs(User::findOrFail(1));
+        $received = $resolver->create(null, ['input' => $this->receipt('YT-EXPECTED')]);
+        self::assertEquals(1, $received->receiver_user_id);
+        self::assertEquals(1, $received->created_by);
+    }
+
+    public function test_edit_preserves_historical_receiver_even_when_client_sends_another_receiver(): void
+    {
+        $resolver = app(CnPackageResolver::class);
+        $package = $resolver->create(null, ['input' => $this->receipt('YT-EXPECTED')]);
+        DB::table('cn_packages')->where('id', $package->id)->update([
+            'receiver_name' => 'Historical snapshot',
+            'receiver_user_id' => null,
+        ]);
+        $this->actingAs(User::findOrFail(2));
+
+        $updated = $resolver->update(null, ['id' => $package->id, 'input' => [
+            'receiver_user_id' => 2,
+            'receiver_name' => 'Replacement name',
+            'note' => 'Updated receiving note',
+        ]]);
+
+        self::assertSame('Updated receiving note', $updated->note);
+        self::assertSame('Historical snapshot', $updated->receiver_name);
+        self::assertNull($updated->receiver_user_id);
+        self::assertEquals(1, $updated->created_by);
     }
 
     public function test_create_compares_receipt_instants_in_utc_across_local_midnight(): void

@@ -12,6 +12,14 @@ class PartnerTransportEvent extends Model
         'recorded_at' => 'datetime',
     ];
 
+    public const RECORDED_TIME_KEY_PREFIX = 'recorded:';
+
+    public function usesRecordedTime(): bool
+    {
+        return $this->request_key !== null
+            && $this->event_key === self::RECORDED_TIME_KEY_PREFIX.$this->request_key;
+    }
+
     public function batch(): BelongsTo
     {
         return $this->belongsTo(CnBatch::class, 'cn_batch_id');

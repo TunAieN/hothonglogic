@@ -1,0 +1,44 @@
+.card {
+  margin-block-start: .75rem; padding: .875rem 1rem; border: 1px solid #dce6f2; border-radius: .75rem;
+  color: #152744; background: #fff; min-width: 0;
+}
+.header { display: flex; gap: .625rem; align-items: center; }
+.icon { display: grid; place-items: center; width: 2.25rem; height: 2.25rem; flex: none; border-radius: .55rem; color: #185fc8; background: #eaf3ff; }
+.heading { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem .625rem; flex: 1; min-width: 0; }
+.heading strong { font-size: 1rem; overflow-wrap: anywhere; }
+.status { border-radius: 999px; padding: .2rem .55rem; font-size: .75rem; font-weight: 650; color: #795300; background: #fff4d5; }
+.status[data-state="receiving"] { color: #146244; background: #e3f5ec; }
+.card button { display: inline-flex; align-items: center; justify-content: center; gap: .35rem; min-height: 2rem; border: 1px solid #d9e4f2; border-radius: .45rem; background: #fff; color: #1755a5; cursor: pointer; }
+.card button:hover { background: #eef5ff; }
+.card button:focus-visible { outline: 2px solid #236acc; outline-offset: 2px; }
+.copyAll { padding-inline: .6rem; white-space: nowrap; }
+.fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2.2fr) minmax(0, 1fr); gap: .6rem 1rem; margin: .7rem 0 .4rem; }
+.fields dt { color: #526781; font-size: .76rem; margin-block-end: .125rem; }
+.fields dd { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; margin: 0; font-size: .85rem; font-weight: 650; overflow-wrap: anywhere; }
+.fields dd button { min-width: 2rem; padding: 0 .3rem; flex: none; }
+.translation, .hint, .feedback, .warning, .empty { margin: .35rem 0 0; font-size: .82rem; line-height: 1.45; color: #526781; }
+.translation { display: flex; align-items: baseline; gap: .3rem; }
+.translation svg { flex: none; align-self: center; }
+.feedback { color: #146244; }
+.warning { color: #795300; font-weight: 650; }
+@media (max-width: 680px) {
+  .card { padding: .75rem; }
+  .header { flex-wrap: wrap; }
+  .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .wide { grid-column: 1 / -1; }
+}
+
+
+.card { flex: 1 0 100%; width: 100%; }
+.card .fields dd button { padding: 0 .3rem; }
+@media (max-width: 680px) {
+  .header { display: grid; grid-template-columns: auto minmax(0, 1fr); }
+  .heading { gap: .2rem .45rem; }
+  .card .copyAll { grid-column: 2; justify-self: start; font-size: .78rem; }
+}
+@media (max-width: 680px) {
+  .card .fields dd { display: grid; grid-template-columns: minmax(0, 1fr) auto; font-size: .8rem; line-height: 1.35; }
+  .card .fields dd button { min-width: 1.75rem; min-height: 1.75rem; }
+  .card .fields { gap: .45rem .55rem; }
+  .card .hint, .card .translation, .card .warning { font-size: .77rem; line-height: 1.4; }
+}

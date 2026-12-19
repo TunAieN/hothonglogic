@@ -60,6 +60,7 @@ class CaseRefundService
             return $debit;
         }
         $transaction = PaymentTransaction::lockForUpdate()->findOrFail($transactionId);
+        app(WalletCancellationWorkflow::class)->assertSourceAvailable($case, (int) $transaction->id);
         $voucher = PaymentVoucher::findOrFail($transaction->payment_voucher_id);
         $allocated=$this->assertAllocationFunding($case,$voucher,$transaction,$adjustmentId);
         abort_unless($transaction->status === 'confirmed' && $voucher->customer_id === $case->customer_id && ($allocated || ! $case->order_id || $voucher->order_id === $case->order_id), 422, 'Giao dịch thu không thuộc khách/đơn hoặc chưa xác nhận.');
@@ -127,6 +128,7 @@ class CaseRefundService
         return DB::transaction(function () use ($case, $data, $user) {
             $case = $this->cases->lockFinancialContext($case);
             $this->assertOperationalBasis($case, $user);
+            app(WalletCancellationWorkflow::class)->assertApprovedPlan($case);
             $data += ['settlement_method' => 'manual', 'source_type' => 'receipt', 'deduction_vnd' => 0, 'payment_transaction_id' => null, 'source_ledger_id' => null, 'resolution_id' => null];
             if(\App\Services\Finance\FinancialSchema::installed())$data+=['financial_adjustment_id'=>null];
             else abort_if(!empty($data['financial_adjustment_id']),503,'Chưa cài cấu trúc điều chỉnh tài chính.');
@@ -151,6 +153,11 @@ class CaseRefundService
             abort_if(in_array($case->status, ['resolved', 'closed', 'rejected'], true), 422, 'Hồ sơ đã có kết quả.');
             abort_if($data['source_type']==='compensation' && !empty($data['financial_adjustment_id']),422,'Không tạo ngân sách bồi thường từ chứng từ giảm.');
             $transaction = $data['source_type'] === 'compensation' ? null : $this->funding($case, $data['payment_transaction_id'] ?? 0, $data['source_type'], $data['source_ledger_id'], $data['financial_adjustment_id'] ?? null);
+            if (app(WalletCancellationWorkflow::class)->applies($case)) {
+                abort_unless($transaction instanceof PaymentTransaction && $data['settlement_method'] === 'wallet' && $data['deduction_vnd'] === 0, 422, 'Hoàn-hủy toàn bộ cọc chỉ ghi có đúng nguồn thu vào ví, không có khấu trừ nhập tay.');
+                $remaining = $this->budget($transaction, $case->order_id)['available_vnd'];
+                abort_unless($remaining > 0 && $data['amount_vnd'] === $remaining, 422, 'Cần hoàn toàn bộ hạn mức cọc còn hợp lệ từ nguồn đã kiểm tra.');
+            }
             abort_if($data['source_type'] !== 'wallet' && $data['source_ledger_id'] !== null, 422);
             abort_if($data['source_type'] !== 'compensation' && $data['resolution_id'] !== null, 422);
             if (! $transaction) {
@@ -172,10 +179,12 @@ class CaseRefundService
     public function advance(SupportCase $case, int $id, array $data, User $user): RefundRequest
     {
         $action=$data['action'] ?? '';
+        if ($action === 'approve') app(WalletCancellationWorkflow::class)->assertIndependent($case, $user);
         abort_unless(in_array($action,['review','approve','execute','reconcile','reject','request_reversal','approve_reversal','reverse'],true),422,'Thao tác hoàn tiền không hợp lệ.');
         $permission=['request_reversal'=>'propose','approve_reversal'=>'approve','reverse'=>'execute'][$action] ?? $action;
         $this->cases->authorize($user,$case,'refund.'.$permission);
         $refund=RefundRequest::where('support_case_id',$case->id)->findOrFail($id);
+        if ($action === 'approve' && app(WalletCancellationWorkflow::class)->applies($case)) abort_if((int) $refund->proposed_by === (int) $user->id && ! app(WalletCancellationActorPolicy::class)->allows($case, $user), 403, 'Người lập khoản hoàn không được tự phê duyệt trong luồng hoàn và hủy đơn.');
         if(!$refund->financial_adjustment_id)return $this->advanceState($case,$id,$data,$user);
         $orders=\App\Models\FinancialAdjustmentItem::where('adjustment_id',$refund->financial_adjustment_id)->pluck('order_id')->unique()->all();
         $result=app(\App\Services\Finance\FinancialCommandService::class)->run($user,(int)$case->customer_id,$orders,'refund.'.$action,$data['idempotency_key'] ?? '',
@@ -211,6 +220,7 @@ class CaseRefundService
                 return $this->reverse($case, $refund, $data, $user);
             }
             $selfApproval=[];
+            $demo = app(WalletCancellationActorPolicy::class);
             $flow = ['review' => ['proposed', 'reviewed', 'reviewed_by'], 'approve' => ['reviewed', 'approved', 'approved_by'], 'execute' => ['approved', 'executed', 'executed_by'], 'reconcile' => ['executed', 'reconciled', 'reconciled_by']];
             if ($action === 'reject') {
                 abort_unless(in_array($refund->status, ['proposed', 'reviewed', 'approved'], true), 422, 'Không thể từ chối khoản hoàn đã thực hiện.');
@@ -232,16 +242,24 @@ class CaseRefundService
                 }
                 abort_unless($refund->status === $from, 422, 'Bước xử lý hoàn tiền không hợp lệ.');
                 if ($action === 'approve') {
+                    if (app(WalletCancellationWorkflow::class)->applies($case)
+                        && in_array((int) $user->id, [(int) $case->created_by, (int) $refund->proposed_by], true)) {
+                        $selfApproval = $demo->metadata($case, $user, 'approve_refund', $data['note']);
+                    }
                     if($refund->proposed_by===$user->id){
                         abort_unless(app(SupportApprovalPolicy::class)->allowsSelfApproval($user),403,'Không được tự duyệt đề xuất của mình.');
-                        $selfApproval=app(SupportApprovalPolicy::class)->metadata($user,'refund',$data['note']);
+                        $selfApproval+=app(SupportApprovalPolicy::class)->metadata($user,'refund',$data['note']);
                     }
                 }
                 if ($action === 'execute') {
                     app(SupportPublicPlan::class)->assertAccepted($case);
                     abort_unless(app(CaseProcedureService::class)->canAct($user, 'accounting', 'refund.execute'), 403, 'Kế toán thực hiện khoản hoàn; CSKH chỉ đề xuất và theo dõi.');
                     $this->assertOperationalBasis($case, $user, true);
-                    abort_if($refund->approved_by === $user->id, 403, 'Người duyệt và người thực hiện phải độc lập.');
+                    app(WalletCancellationWorkflow::class)->assertApprovedPlan($case);
+                    if ($refund->approved_by === $user->id) {
+                        abort_unless($refund->settlement_method === 'wallet' && $demo->allows($case, $user), 403, 'Người duyệt và người thực hiện phải độc lập.');
+                        $selfApproval = $demo->metadata($case, $user, 'execute_refund', $data['note']);
+                    }
                     abort_if(in_array($case->status, ['resolved', 'closed', 'rejected'], true), 422, 'Hồ sơ đã kết thúc.');
                     if ($refund->settlement_method === 'wallet') {
                         abort_if(! empty($data['payment_reference']) || ! empty($data['receipt_attachment_id']), 409, 'Ghi có số dư dùng chứng từ nội bộ tự động.');
@@ -270,7 +288,10 @@ class CaseRefundService
                 }
                 if ($action === 'reconcile') {
                     abort_unless(app(CaseProcedureService::class)->canAct($user, 'accounting', 'refund.reconcile'), 403, 'Kế toán đối soát độc lập khoản hoàn.');
-                    abort_if($refund->executed_by === $user->id, 403, 'Người đối soát phải độc lập với người thực hiện.');
+                    if ($refund->executed_by === $user->id) {
+                        abort_unless($refund->settlement_method === 'wallet' && $demo->allows($case, $user), 403, 'Người đối soát phải độc lập với người thực hiện.');
+                        $selfApproval = $demo->metadata($case, $user, 'reconcile_refund', $data['note']);
+                    }
                     if ($refund->settlement_method === 'wallet') {
                         $this->verifyCredit($case, $refund);
                     }

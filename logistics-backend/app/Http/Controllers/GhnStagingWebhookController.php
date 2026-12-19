@@ -27,6 +27,8 @@ final class GhnStagingWebhookController
             'Status' => 'required|string|max:40',
             'CODAmount' => 'sometimes|integer|min:0',
             'CODTransferDate' => 'sometimes|nullable|string|max:40',
+            'IsPartialReturn' => 'sometimes|nullable|boolean',
+            'PartialReturnCode' => 'sometimes|nullable|string|max:50',
         ]);
         $service->acceptWebhook($validated);
 

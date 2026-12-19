@@ -53,6 +53,7 @@ import {
   canDeleteBatch,
   canEditBatch,
   formatVolume,
+  formatVolumeNumber,
   formatWeight,
   getBatchStatusTag,
   getShippingTypeTag,
@@ -68,6 +69,8 @@ import type { DispatchBatchInput } from "./DispatchBatchModal";
 import { EditBatchModal } from "./EditBatchModal";
 import { BatchDetailModal } from "./BatchDetailModal";
 import { MoveConsignmentGroupModal } from "./MoveConsignmentGroupModal";
+
+import { JourneyBadge, JOURNEY_LABELS } from "./BatchJourney";
 
 const { Text } = Typography;
 const CnBatchStatsSkeleton = () => (
@@ -139,6 +142,8 @@ const filterBatches = (batches: BatchViewModel[], filters: BatchFilters) =>
     if (filters.status && batch.status !== filters.status) {
       return false;
     }
+
+    if (filters.journeyStatus && (batch.status !== "exporting" || (batch.journeyStatus ?? (batch.departedAt ? "departed" : undefined)) !== filters.journeyStatus)) return false;
 
     if (filters.shippingType && batch.shippingType !== filters.shippingType) {
       return false;
@@ -231,17 +236,22 @@ export const CnBatchesPage = () => {
   const [filters, setFilters] = useState<BatchFilters>({});
   const [selectedRowKeys, setSelectedRowKeys] = useState<Key[]>([]);
   const [selectedRows, setSelectedRows] = useState<BatchViewModel[]>([]);
+  const [detailTab, setDetailTab] = useState<"customs">();
   const [detailBatch, setDetailBatch] = useState<BatchViewModel | null>(null);
   const [moveSource, setMoveSource] = useState<BatchViewModel | null>(null);
   const [lookupBatchError, setLookupBatchError] = useState("");
   const getDataProvider = useDataProvider();
   const { search: batchLookupSearch } = useLocation();
   useEffect(() => {
-    const id = new URLSearchParams(batchLookupSearch).get('batch');
+    const params = new URLSearchParams(batchLookupSearch);
+    const id = params.get('batch');
     if (!id || !/^\d+$/.test(id)) return;
     let live = true;
     void getDataProvider().getOne<BatchApiRecord>({resource:'cnBatches',id}).then(({data}) => {
-      if (live) setDetailBatch(mapApiBatchToViewModel(data));
+      if (live) {
+        setDetailTab(params.get("tab") === "customs" ? "customs" : undefined);
+        setDetailBatch(mapApiBatchToViewModel(data));
+      }
     }).catch(error => { if (live) setLookupBatchError(lookupError(error)); });
     return () => { live = false; };
   }, [getDataProvider, batchLookupSearch]);
@@ -312,7 +322,7 @@ export const CnBatchesPage = () => {
 
     editForm.setFieldsValue({
       totalWeight: Number(editTotals.totalWeight.toFixed(2)),
-      totalVolume: Number(editTotals.totalVolume.toFixed(4)),
+      totalVolume: editTotals.totalVolume,
     });
   }, [editForm, editTotals.totalVolume, editTotals.totalWeight, editingBatch]);
 
@@ -321,6 +331,7 @@ export const CnBatchesPage = () => {
       batchCode: values.batchCode?.trim() || undefined,
       receivingWarehouseName: values.receivingWarehouseName || undefined,
       status: values.status || undefined,
+      journeyStatus: values.journeyStatus || undefined,
       shippingType: values.shippingType || undefined,
       departedFrom: values.departedFrom,
       departedTo: values.departedTo,
@@ -552,7 +563,7 @@ export const CnBatchesPage = () => {
       dataIndex: "status",
       key: "status",
       width: 160,
-      render: (value: BatchViewModel["status"]) => getBatchStatusTag(value),
+      render: (value: BatchViewModel["status"], record: BatchViewModel) => value === "exporting" && (record.journeyStatus || record.departedAt) ? <Tooltip title="Trạng thái nghiệp vụ: Đang vận chuyển"><span><JourneyBadge status={record.journeyStatus ?? "departed"} /></span></Tooltip> : getBatchStatusTag(value),
     },
     {
       title: "Hình thức vận chuyển",
@@ -573,7 +584,7 @@ export const CnBatchesPage = () => {
         return (
           <Space size="small">
             <Tooltip title="Xem chi tiết">
-              <Button type="text" aria-label="Xem chi tiết lô" icon={<EyeOutlined />} onClick={() => setDetailBatch(record)} />
+              <Button type="text" aria-label="Xem chi tiết lô" icon={<EyeOutlined />} onClick={() => { setDetailTab(undefined); setDetailBatch(record); }} />
             </Tooltip>
 
             {canPrepareDispatch && record.status === "pending" ? (
@@ -655,7 +666,7 @@ export const CnBatchesPage = () => {
         </StatsGrid>
       )}
       <ManagementFilterPanel activeFilterCount={countAppliedFilters(filters.batchCode, filters.receivingWarehouseName,
-        filters.status, filters.shippingType, filters.departedFrom ?? filters.departedTo)}>
+        filters.status, filters.journeyStatus, filters.shippingType, filters.departedFrom ?? filters.departedTo)}>
         <Form<BatchFilters> form={filterForm} layout="vertical" onFinish={handleSearch}>
           <Row gutter={[16, 0]}>
             <Col xs={24} md={12} xl={8}>
@@ -669,6 +680,7 @@ export const CnBatchesPage = () => {
               </Form.Item>
             </Col>
             <Col xs={24} md={12} xl={8}>
+              <Form.Item label="Hành trình" name="journeyStatus"><Select allowClear placeholder="Tất cả hành trình" options={Object.entries(JOURNEY_LABELS).filter(([key]) => key !== "arrived_vn").map(([value, label]) => ({ value, label }))} /></Form.Item>
               <Form.Item label="Trạng thái" name="status">
                 <Select allowClear options={STATUS_OPTIONS as unknown as { label: string; value: string }[]} placeholder="Chọn trạng thái" />
               </Form.Item>
@@ -771,7 +783,7 @@ export const CnBatchesPage = () => {
         void batchListQuery.refetch();
         message.success(`Đã chuyển toàn bộ kiện sang lô ${code}.`);
       }} />}
-      {detailBatch && <BatchDetailModal key={detailBatch.id} summary={detailBatch} canPrepareDispatch={canPrepareDispatch}
+      {detailBatch && <BatchDetailModal key={`${detailBatch.id}:${detailTab ?? "packages"}`} initialTab={detailTab} summary={detailBatch} onUpdated={() => { void batchListQuery.refetch(); }} canPrepareDispatch={canPrepareDispatch}
         onCancel={() => setDetailBatch(null)} onDispatch={(batch) => {
           setDetailBatch(null);
           setDispatchingBatch(batch);
@@ -862,7 +874,7 @@ export const CnBatchesPage = () => {
                 name="totalVolume"
                 rules={[{ required: true, message: "Vui lòng nhập thể tích." }]}
               >
-                <InputNumber disabled precision={4} addonAfter="m³" style={{ width: "100%" }} />
+                <InputNumber disabled formatter={(value) => formatVolumeNumber(Number(value ?? 0))} addonAfter="m³" style={{ width: "100%" }} />
               </Form.Item>
             </Col>
             <Col xs={24} md={12} xl={8}>
@@ -944,7 +956,7 @@ export const CnBatchesPage = () => {
                   align: "right",
                   render: (_, item) => {
                     const current = editingPackages[item.fieldKey];
-                    return <Text>{Number(calculatePackageVolume(current ?? {})).toFixed(4)}</Text>;
+                    return <Text>{formatVolumeNumber(calculatePackageVolume(current ?? {}))}</Text>;
                   },
                 },
                 {
@@ -996,7 +1008,7 @@ export const CnBatchesPage = () => {
                           <Table.Summary.Cell index={3} />
                           <Table.Summary.Cell index={4} />
                           <Table.Summary.Cell index={5} align="right">
-                            <Text strong>{Number(editTotals.totalVolume).toFixed(4)}</Text>
+                            <Text strong>{formatVolumeNumber(editTotals.totalVolume)}</Text>
                           </Table.Summary.Cell>
                           <Table.Summary.Cell index={6} />
                         </Table.Summary.Row>

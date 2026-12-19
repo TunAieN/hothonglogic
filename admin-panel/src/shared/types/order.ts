@@ -213,7 +213,7 @@ export interface CnPackageCreateInput {
   warehouse_code?: string;
   warehouse_name?: string;
   receiver_name?: string;
-  receiver_user_id: string;
+  receiver_user_id?: string;
   tracking_number: string;
   declared_value?: number | null;
   carrier?: string | null;
@@ -319,6 +319,7 @@ export interface OrderDepositVoucher {
   paymentAutomation?: DepositPaymentAutomation | null;
 }
 export interface OrderSummary {
+  refund_cancellation?: { active: boolean; case_code: string; state: string; refunded_vnd: number; reference?: string; executed_at?: string } | null;
   id: string;
   order_code: string;
   customer_id?: string;

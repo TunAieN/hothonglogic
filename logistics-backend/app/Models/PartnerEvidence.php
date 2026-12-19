@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class PartnerEvidence extends Model
 {
+    protected $table = 'partner_evidences';
+
     public function batch(): BelongsTo
     {
         return $this->belongsTo(CnBatch::class, 'cn_batch_id');

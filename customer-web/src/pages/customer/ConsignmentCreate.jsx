@@ -1,23 +1,27 @@
+import { cnyInput, vndInput, vndTextInput, groupVnd, declarationAmount, lineTotal } from './consignmentDeclaredMoney.js';
 import { useEffect, useRef, useState } from 'react';
-import { Box, ClipboardList, Copy, ImagePlus, Layers, MapPin, Package, Plus, Send, ShieldCheck, Trash2, X } from 'lucide-react';
+import { Box, ClipboardList, ImagePlus, Layers, MapPin, Package, Plus, Send, ShieldCheck, Trash2, X } from 'lucide-react';
 import { createConsignment, getConsignmentOptions } from '../../api/customerPortal.js';
 import { LoadingState } from '../../components/customer/PortalComponents.jsx';
 import ServicePriceSummary from '../../components/customer/ServicePriceSummary.jsx';
 import ConsignmentEstimator from './ConsignmentEstimator.jsx';
 import ConsignmentDeliveryAddress from './ConsignmentDeliveryAddress.jsx';
+import ConsignmentWarehouseCard from './ConsignmentWarehouseCard.jsx';
 import { useCustomerAddressBook } from '../../components/customer/useCustomerAddressBook.js';
 import styles from './ConsignmentCreate.module.css';
 
 const blank = () => ({
   id: crypto.randomUUID(), product_name: '', product_link: '', seller: '', category: '', color: '', size: '', sku: '',
-  quantity: '1', declared_value: '', declared_currency: 'CNY', codes: [{ code: '', quantity: '' }],
+  quantity: '1', unit_cny: '', unit_vnd: '', codes: [{ code: '', quantity: '' }],
   services: [], image: null, collapsed: false,
 });
 const fileTypes = ['image/jpeg', 'image/png', 'image/webp'];
+const serviceTerms = 'Chi phí dịch vụ được tính theo biểu phí đã đăng ký và thông số thực tế khi kho tiếp nhận hàng.';
+const termsVersion = 'consignment-v2';
 const terms = [
-  'Bạn tự mua và thanh toán tiền hàng với nhà cung cấp. Giá trị khai báo là tổng giá trị của dòng hàng để đối chiếu, không phải tiền hàng VietTrung Order thu.',
+  'Bạn tự mua và thanh toán tiền hàng với nhà cung cấp. Đơn giá CNY và VND do khách khai độc lập để đối chiếu. VietTrung Order không thu tiền hàng.',
   'Bạn chịu trách nhiệm khai báo đúng hàng hóa, số lượng, mã vận đơn và phân bổ từng kiện theo thông tin nhà vận chuyển.',
-  'Đơn vận chuyển chờ nhận đủ hàng, hoàn tất dịch vụ đã đăng ký và cân đo trước khi lập cọc. Phí dịch vụ được xác định theo biểu phí đã xác nhận và công việc thực tế.',
+  'Đơn ký gửi mới không yêu cầu đặt cọc. Quý khách thanh toán phí vận chuyển và dịch vụ khi hàng về kho Việt Nam.',
 ];
 const icons = { WOOD_PACKING: Box, SHOCK_PROTECTION: ShieldCheck };
 const asMessage = value => Array.isArray(value) ? value[0] : value;
@@ -82,7 +86,11 @@ export default function ConsignmentCreate({ routes }) {
 
   useEffect(() => {
     let active = true;
-    getConsignmentOptions().then(result => { if (active) setOptions(result); })
+    getConsignmentOptions().then(result => {
+      if (!active) return;
+      setOptions(result);
+      if (result.warehouses.length === 1) chooseWarehouse(String(result.warehouses[0].id), result);
+    })
       .catch(error => { if (active) setLoadError(error.message); });
     return () => { active = false; };
   }, [reload]);
@@ -95,17 +103,18 @@ export default function ConsignmentCreate({ routes }) {
     setItems(current => current.map((item, index) => index === position ? { ...item, ...change } : item));
     setErrors(current => Object.fromEntries(Object.entries(current).filter(([key]) => !key.startsWith('items.' + position + '.'))));
   };
-  const warehouse = options?.warehouses.find(row => String(row.id) === warehouseId);
-  const warehouseRoutes = (options?.shipping_options || []).filter(row => String(row.cn_warehouse_id) === warehouseId);
+  const directory = options?.warehouse_directory ?? options?.warehouses ?? [];
+  const warehouse = directory.find(row => String(row.id) === warehouseId);
+  const availableWarehouse = options?.warehouses.find(row => String(row.id) === warehouseId);
+  const warehouseRoutes = availableWarehouse ? options.shipping_options.filter(row => String(row.cn_warehouse_id) === warehouseId) : [];
   const routesById = [...new Map(warehouseRoutes.map(row => [row.route_id, row])).values()];
   const methods = warehouseRoutes.filter(row => String(row.route_id) === routeId);
   const selected = methods.find(row => String(row.id) === methodId);
-  const address = warehouse?.address;
-  const canCopy = Boolean(address?.recipient && address?.phone && address?.address_zh);
 
-  function chooseWarehouse(id) {
+  function chooseWarehouse(id, source = options) {
     setWarehouseId(id);
-    const offerings = options.shipping_options.filter(row => String(row.cn_warehouse_id) === id);
+    const offerings = source.warehouses.some(row => String(row.id) === id)
+      ? source.shipping_options.filter(row => String(row.cn_warehouse_id) === id) : [];
     const routeIds = new Set(offerings.map(row => row.route_id));
     setRouteId(routeIds.size === 1 ? String(offerings[0].route_id) : '');
     setMethodId(offerings.length === 1 ? String(offerings[0].id) : '');
@@ -128,7 +137,7 @@ export default function ConsignmentCreate({ routes }) {
     event.preventDefault();
     if (submitting.current) return;
     const issues = {};
-    if (!warehouse) issues.cn_warehouse_id = 'Chọn kho Trung Quốc.';
+    if (!availableWarehouse) issues.cn_warehouse_id = warehouse ? 'Kho này chưa tiếp nhận ký gửi.' : 'Chọn kho Trung Quốc.';
     if (!routeId) issues.cross_border_route_id = 'Chọn tuyến vận chuyển.';
     if (!selected) issues.cross_border_service_id = 'Chọn phương thức vận chuyển.';
     if (!delivery?.id) issues.customer_address_id = 'Chọn địa chỉ nhận hàng tại Việt Nam.';
@@ -139,7 +148,8 @@ export default function ConsignmentCreate({ routes }) {
       if (!item.product_name.trim()) issues[path + 'product_name'] = 'Nhập tên sản phẩm.';
       if (!Number.isInteger(Number(item.quantity)) || +item.quantity < 1 || +item.quantity > 100000) issues[path + 'quantity'] = 'Nhập số nguyên từ 1 đến 100.000.';
       if (item.product_link && !/^https?:\/\/\S+$/i.test(item.product_link)) issues[path + 'product_link'] = 'Nhập liên kết HTTP hoặc HTTPS hợp lệ.';
-      if (item.declared_value && !/^\d{1,13}(?:\.\d{1,4})?$/.test(item.declared_value)) issues[path + 'declared_value'] = 'Nhập giá trị không âm, tối đa 4 chữ số thập phân.';
+      if (!cnyInput.test(item.unit_cny)) issues[path + 'unit_cny'] = 'Nhập đơn giá CNY không âm, tối đa 4 chữ số thập phân.';
+      if (!vndInput.test(item.unit_vnd)) issues[path + 'unit_vnd'] = 'Nhập đơn giá thực trả VND bằng số nguyên không âm.';
       const codes = item.codes.map(row => row.code.trim().toUpperCase());
       if (codes.some(code => !code || code.length > 100 || /\s/u.test(code))) issues[path + 'trackings'] = 'Nhập mã vận đơn hợp lệ cho tất cả các kiện.';
       else if (new Set(codes).size !== codes.length) issues[path + 'trackings'] = 'Mỗi mã chỉ xuất hiện một lần trong cùng sản phẩm.';
@@ -155,14 +165,14 @@ export default function ConsignmentCreate({ routes }) {
     const data = {
       cn_warehouse_id: Number(warehouseId), cross_border_route_id: selected.route_id, cross_border_service_id: selected.id,
       customer_address_id: Number(delivery.id),
-      accept_terms: true, terms_version: 'consignment-v1',
+      accept_terms: true, terms_version: termsVersion,
       consent_evidence: 'Khách đã đọc và đồng ý với điều khoản ký gửi khi khai báo hàng hóa.',
       ...(options.finance_hold && reuseArchivedTracking ? { reuse_archived_tracking: true } : {}),
       note, ...(storageAccepted && options.storage_fee_consent_hash ? { storage_fee_consent_hash: options.storage_fee_consent_hash } : {}),
       items: items.map(item => ({
         product_name: item.product_name.trim(), product_link: item.product_link.trim(),
         seller: item.seller, category: item.category, size: item.size, sku: item.sku, color: item.color,
-        quantity: Number(item.quantity), declared_value: item.declared_value || null, declared_currency: item.declared_currency,
+        quantity: Number(item.quantity), unit_cny: item.unit_cny, unit_vnd: item.unit_vnd,
         trackings: item.codes.map(row => ({
           code: row.code.trim(), quantity: Number(item.codes.length === 1 ? item.quantity : row.quantity),
         })),
@@ -171,7 +181,8 @@ export default function ConsignmentCreate({ routes }) {
         const positions = items.flatMap((item, i) => item.services.includes(service.service_id) ? [i] : []);
         return positions.length ? [{
           service_id: service.service_id, rate_card_id: service.rate_card_id, scope: 'items', item_ids: [], item_positions: positions,
-          consent_evidence: 'Khách chọn ' + service.name + ' theo biểu phí phiên bản ' + service.version + '.',
+          offer_fingerprint: service.offer_fingerprint,
+          consent_evidence: 'Khách chọn ' + service.name + ' khi khai báo ký gửi và chấp thuận biểu phí hiển thị. ' + serviceTerms,
         }] : [];
       }),
     };
@@ -203,7 +214,7 @@ export default function ConsignmentCreate({ routes }) {
         <section className={styles.card}>
           <h2><MapPin size={21} /> Thông tin kho & vận chuyển</h2>
           <div className={styles.transport}>
-            <label>Kho Trung Quốc <b>*</b><select aria-required="true" aria-invalid={!!errors.cn_warehouse_id} value={warehouseId} onChange={event => chooseWarehouse(event.target.value)}><option value="">Chọn kho</option>{options.warehouses.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select>{fieldError('cn_warehouse_id')}</label>
+            <label>Kho Trung Quốc <b>*</b><select aria-required="true" aria-invalid={!!errors.cn_warehouse_id} value={warehouseId} onChange={event => chooseWarehouse(event.target.value)}><option value="">Chọn kho</option>{directory.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select>{fieldError('cn_warehouse_id')}</label>
             <label>Tuyến vận chuyển <b>*</b><select aria-required="true" aria-invalid={!!errors.cross_border_route_id} value={routeId} disabled={!warehouseId || routesById.length === 1} onChange={event => {
               setRouteId(event.target.value);
               const available = warehouseRoutes.filter(row => String(row.route_id) === event.target.value);
@@ -213,15 +224,8 @@ export default function ConsignmentCreate({ routes }) {
             <label>Kho Việt Nam<input readOnly value={methods[0]?.destination || ''} placeholder="Theo tuyến vận chuyển" /></label>
           </div>
           {!options.warehouses.length && <p role="status">Chưa có kho tiếp nhận ký gửi.</p>}
-          {warehouseId && !warehouseRoutes.length && <p role="status">Kho này chưa có tuyến vận chuyển khả dụng.</p>}
-          {warehouse && <div className={styles.address}><MapPin size={18} /><strong>Địa chỉ nhận hàng tại Trung Quốc</strong>
-            {canCopy ? <><div><div>{address.recipient} · {address.phone}</div><div lang="zh">{address.address_zh}</div>{address.instructions && <small>{address.instructions}</small>}</div>
-              <span>Mã khách hàng <strong>{warehouse.customer_code}</strong></span>
-              <button type="button" onClick={async () => {
-                try { await navigator.clipboard.writeText([address.recipient + ' ' + warehouse.customer_code, address.phone, address.address_zh, address.postal_code].filter(Boolean).join('\n')); setNotice('Đã sao chép địa chỉ nhận hàng.'); }
-                catch { setNotice('Chưa sao chép được. Bạn có thể sao chép địa chỉ thủ công.'); }
-              }}><Copy size={16} /> Sao chép địa chỉ</button></> : <span>Địa chỉ nhận hàng chưa được cung cấp cho phiên khai báo này.</span>}
-          </div>}
+          {availableWarehouse && !warehouseRoutes.length && <p role="status">Kho này chưa có tuyến vận chuyển khả dụng.</p>}
+          {warehouse && <ConsignmentWarehouseCard key={warehouse.id} warehouse={warehouse} />}
         </section>
         <ConsignmentDeliveryAddress book={addressBook} selected={delivery} onSelect={value => {
           setDeliveryChoice(value.id);
@@ -251,7 +255,14 @@ export default function ConsignmentCreate({ routes }) {
                     {field('color', 'Màu sắc', styles.quarter, { maxLength: 255 })}
                     <div className={styles.sku}>{field('size', 'Kích thước / phân loại', '', { maxLength: 255 })}{field('sku', 'SKU', '', { maxLength: 100 })}</div>
                     {field('quantity', 'Số lượng', styles.quarter, { required: true, type: 'number', min: 1, max: 100000, step: 1 })}
-                    <div className={styles.declared}><label>Giá trị khai báo của dòng hàng<div className={styles.money}><input type="number" min="0" step="0.0001" value={item.declared_value} aria-invalid={!!errors[path + 'declared_value']} onChange={event => update(i, { declared_value: event.target.value })} /><select aria-label="Tiền tệ khai báo" value={item.declared_currency} onChange={event => update(i, { declared_currency: event.target.value })}>{['CNY', 'VND', 'USD'].map(currency => <option key={currency}>{currency}</option>)}</select></div>{fieldError(path + 'declared_value')}</label></div>
+                    <label className={styles.declared}>Đơn giá (CNY) <b>*</b>
+                      <div className={styles.money}><input required inputMode="decimal" maxLength={16} value={item.unit_cny}
+                        aria-invalid={!!errors[path + 'unit_cny']} onChange={event => update(i, { unit_cny: event.target.value.replace(',', '.') })} /><span>¥</span></div>
+                      {fieldError(path + 'unit_cny')}</label>
+                    <label className={styles.declared}>Đơn giá thực trả (VND) <b>*</b>
+                      <div className={styles.money}><input required inputMode="numeric" value={groupVnd(item.unit_vnd)} aria-invalid={!!errors[path + 'unit_vnd']}
+                        onChange={event => update(i, { unit_vnd: vndTextInput(event, item.unit_vnd) })} /><span>đ</span></div>
+                      {fieldError(path + 'unit_vnd')}</label>
                     <div className={styles.tracking}>
                       {item.codes.map((entry, position) => <div key={position} className={styles.trackingRow}>
                         <label>{position === 0 ? 'Mã vận đơn nội địa Trung Quốc' : 'Mã vận đơn ' + (position + 1)} <b>*</b>
@@ -262,6 +273,9 @@ export default function ConsignmentCreate({ routes }) {
                       {cargoError && fieldError(cargoError)}
                       {item.codes.length < 100 && <button type="button" className={styles.linkButton} onClick={() => update(i, { codes: [...item.codes, { code: '', quantity: '' }] })}><Plus size={15} /> Thêm mã vận đơn</button>}
                     </div>
+                    <p className={styles.declarationHint}>Nhập giá trị thực tế bạn đã thanh toán cho nhà cung cấp, không bao gồm phí dịch vụ của VietTrung Order.</p>
+                    <div className={styles.declarationTotals}><span>Thành tiền CNY <strong>{declarationAmount(lineTotal(item.unit_cny, item.quantity, 'CNY'), 'CNY')}</strong></span>
+                      <span>Thành tiền VND <strong>{declarationAmount(lineTotal(item.unit_vnd, item.quantity, 'VND'), 'VND')}</strong></span></div>
                   </div>
                 </div>
                 <div className={styles.serviceHeading}><strong><Layers size={17} /> Dịch vụ gia tăng cho sản phẩm này</strong>{options.services.length > 0 && <button type="button" className={styles.linkButton} onClick={() => setDialog('fees')}>Xem biểu phí</button>}</div>
@@ -281,7 +295,8 @@ export default function ConsignmentCreate({ routes }) {
           <label className={styles.note}><textarea aria-label="Ghi chú đơn hàng" maxLength={2000} rows={2} value={note} onChange={event => setNote(event.target.value)} placeholder="Yêu cầu đóng gói, ghi chú đặc biệt (nếu có)..." /><small>{note.length} / 2.000</small></label>
         </section>
         <footer className={styles.footer}>
-          <div><label className={styles.consent}><input type="checkbox" checked={accepted} onChange={event => setAccepted(event.target.checked)} aria-invalid={!!errors.accept_terms} /> Tôi đã đọc và đồng ý với</label>{' '}
+          <div>{!options.finance_hold && <p>Quý khách thanh toán phí vận chuyển và dịch vụ khi hàng về kho Việt Nam.</p>}
+            {options.services.length > 0 && <p>{serviceTerms}</p>}<label className={styles.consent}><input type="checkbox" checked={accepted} onChange={event => setAccepted(event.target.checked)} aria-invalid={!!errors.accept_terms} /> Tôi đã đọc và đồng ý với</label>{' '}
             <button type="button" className={styles.linkButton} onClick={() => setDialog('terms')}>Điều khoản dịch vụ ký gửi</button> của VietTrung Order.{fieldError('accept_terms')}
             {options.storage_fee_consent_hash && <><label className={styles.storageConsent}><input type="checkbox" checked={storageAccepted} onChange={event => setStorageAccepted(event.target.checked)} /> Đồng ý chính sách phí lưu kho.</label>
               <details><summary>Xem chính sách phí lưu kho</summary>{Object.entries(options.storage_policies).map(([site, policy]) => <p key={site}>Kho {site === 'cn' ? 'Trung Quốc' : 'Việt Nam'} miễn phí {policy.free_days} ngày. {policy.fee_policy && 'Phí ' + Number(policy.fee_policy.daily_vnd).toLocaleString('vi-VN') + ' ₫/kiện/ngày, tối đa ' + policy.fee_policy.max_billable_days + ' ngày · phiên bản ' + policy.fee_policy.version + '.'}</p>)}</details>{fieldError('storage_fee_consent_hash')}</>}
@@ -297,8 +312,11 @@ export default function ConsignmentCreate({ routes }) {
     {options && <div className={styles.estimator}><ConsignmentEstimator key={warehouseId} warehouseId={warehouseId} shippingOptions={warehouseRoutes} services={options.services} /></div>}
     <dialog ref={modal} className={styles.dialog} onClose={() => setDialog('')}>
       <header><h2>{dialog === 'fees' ? 'Biểu phí dịch vụ gia tăng' : 'Điều khoản dịch vụ ký gửi'}</h2><button type="button" aria-label="Đóng" onClick={() => modal.current.close()}><X size={20} /></button></header>
-      {dialog === 'fees' ? options?.services.map(service => <section key={service.service_id}><h3>{service.name} · Phiên bản {service.version}</h3><ServicePriceSummary service={service} /></section>)
-        : (options?.finance_hold ? terms.slice(0, 2).concat('Đơn đi vào luồng tiếp nhận kho. Chưa áp dụng thu phí hoặc xuất lô cho đơn trong phạm vi này.') : terms).map(term => <p key={term}>{term}</p>)}
+      {dialog === 'fees' ? options?.services.map(service => <section key={service.service_id}><h3>{service.name}</h3>{service.description && <p>{service.description}</p>}
+        <p>{service.paired_prices?.length
+          ? 'Phiên bản theo khối lượng và thể tích: ' + service.paired_prices.map(price => price.version).join(' / ')
+          : 'Phiên bản ' + service.version}</p><ServicePriceSummary service={service} /></section>)
+        : (options?.finance_hold ? terms.slice(0, 2).concat(serviceTerms, 'Đơn đi vào luồng tiếp nhận kho. Chưa áp dụng thu phí hoặc xuất lô cho đơn trong phạm vi này.') : [...terms, serviceTerms]).map(term => <p key={term}>{term}</p>)}
     </dialog>
   </main>;
 }

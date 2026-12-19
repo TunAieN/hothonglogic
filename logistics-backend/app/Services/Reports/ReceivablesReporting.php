@@ -6,11 +6,12 @@ use Illuminate\Support\Facades\DB;
 
 final class ReceivablesReporting
 {
-    public function query(FinancialReportScope $s)
+    public function query(FinancialReportScope $s, bool $includeOpening = false)
     {
         $now = now('UTC')->format('Y-m-d H:i:s');
         $net=\App\Models\PaymentVoucher::netPayableSql('v');$paid=\App\Models\PaymentVoucher::netPaidSql('v');$remaining=\App\Models\PaymentVoucher::remainingSql('v');
-        $base = $s->vouchers()->leftJoin('payment_collection_authorizations as a', 'a.payment_voucher_id', '=', 'v.id')
+        $vouchers = $includeOpening ? $s->vouchers(false)->where('v.created_at', '<', $s->until) : $s->vouchers();
+        $base = $vouchers->leftJoin('payment_collection_authorizations as a', 'a.payment_voucher_id', '=', 'v.id')
             ->selectRaw("v.id, v.voucher_code code, c.name customer, v.created_at date, v.status status,
                 $net amount, $paid paid, GREATEST(0,$remaining) remaining,
                 a.due_at dueAt, a.method method,

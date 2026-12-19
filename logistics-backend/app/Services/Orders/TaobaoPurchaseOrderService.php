@@ -47,7 +47,10 @@ final class TaobaoPurchaseOrderService
         BusinessWriteGuard::assertEnabled(__METHOD__);
 
         return DB::transaction(function () use ($orderId, $input, $userId, $confirm, $saveExtras) {
+            $customerId = Order::whereKey($orderId)->value('customer_id');
+            \App\Models\Customer::lockForUpdate()->findOrFail($customerId);
             $order = Order::query()->lockForUpdate()->with('items')->findOrFail($orderId);
+            abort_unless((int) $order->customer_id === (int) $customerId, 409, 'Khách hàng của đơn đã thay đổi.');
             app(PurchaseOwnershipService::class)->assertCanPurchase($order, User::findOrFail($userId));
             if ((string) $order->status !== 'purchasing' && ! $confirm) {
                 throw new TaobaoPurchaseValidationException('Chỉ có thể ghi nhận mua hàng khi đơn đang ở trạng thái Đang đặt hàng.', 'ORDER_NOT_PURCHASING');

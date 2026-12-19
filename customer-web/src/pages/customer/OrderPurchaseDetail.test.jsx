@@ -16,8 +16,23 @@ const order = {
 };
 beforeEach(() => { vi.clearAllMocks(); vi.mocked(getCustomerOrderShipments).mockResolvedValue({ results: [] }); });
 
+it('shows the saved recipient for each delivery attempt', async () => {
+  const user = userEvent.setup();
+  vi.mocked(getCustomerOrderShipments).mockResolvedValue({ results: [], dispatch_history: [
+    { package_id: 1, export_code: 'PXH-A', task_code: 'NVX-A', status: 'cancelled', carrier_order_code: 'GHN-A',
+      delivery_address: { receiver_name: 'Người nhận A', full_address: 'Địa chỉ A' } },
+    { package_id: 1, export_code: 'PXH-B', task_code: 'NVX-B', status: 'handed_over', carrier_order_code: 'GHN-B',
+      delivery_address: { receiver_name: 'Người nhận B', full_address: 'Địa chỉ B' } },
+  ] });
+  render(<OrderPurchaseDetail order={order} routes={routes} />);
+  await user.click(await screen.findByRole('button', { name: 'Chi tiết giao hàng' }));
+  expect(screen.getByText('Người nhận A · Địa chỉ A')).toBeInTheDocument();
+  expect(screen.getByText('Người nhận B · Địa chỉ B')).toBeInTheDocument();
+  expect(screen.getByText(/NVX-B · Đã bàn giao/)).toBeInTheDocument();
+});
+
 it('keeps shipping and notes in the product column and places progress after both columns', async () => {
-  render(<OrderPurchaseDetail order={order} routes={routes} actions={<button>Thao tác được truyền vào</button>} />);
+  render(<OrderPurchaseDetail order={order} routes={routes} />);
   await screen.findByText('Chưa có mã vận đơn nội địa.');
   const products = screen.getByRole('region', { name: 'Sản phẩm (1)' });
   const shipping = screen.getByRole('region', { name: 'Vận chuyển & giao nhận' });
@@ -25,7 +40,10 @@ it('keeps shipping and notes in the product column and places progress after bot
   expect(screen.getByRole('region', { name: 'Yêu cầu & ghi chú' }).parentElement).toBe(products.parentElement);
   expect(screen.getByRole('region', { name: 'Thông tin liên hệ' }).closest('aside')).toBeTruthy();
   const progress = screen.getByRole('region', { name: 'Tiến trình xử lý' });
-  expect(within(progress).getByRole('button', { name: 'Thao tác được truyền vào' })).toBeInTheDocument();
+  expect(within(progress).getAllByRole('listitem')).toHaveLength(7);
+  expect(within(progress).getByRole('button', { name: 'Xem toàn bộ lịch sử' })).toBeInTheDocument();
+  expect(within(progress).queryByText(/Yêu cầu hỗ trợ|Yêu cầu hủy đơn|không còn cho phép tự hủy/)).not.toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Liên hệ hỗ trợ' }).closest('aside')).toBeTruthy();
   expect(progress.closest('aside')).toBeNull();
   expect(getCustomerOrderShipments).toHaveBeenCalledExactlyOnceWith(3317);
   expect(screen.queryByRole('button', { name: 'Tạo yêu cầu tương tự' })).not.toBeInTheDocument();

@@ -151,6 +151,7 @@ class SupportCaseController extends Controller
         $result['group_label'] = $catalog->displayGroups()[$result['group']]['label'];
         $result['withdrawal'] = app(\App\Services\Support\SupportWithdrawal::class)->state($c);
         $result['order'] = $c->order?->only(['id', 'order_code', 'status']);
+        $result['wallet_cancellation'] = app(\App\Services\Support\WalletCancellationWorkflow::class)->applies($c);
         if (! $customer) {
             $result += ['customer' => $c->customer?->only(['id', 'name']), 'assignee' => $c->assignee?->only(['id', 'name']), 'department' => $c->department];
             $result += ['module' => CaseModuleService::incident($c) ? 'incidents' : 'customer', 'source_label' => $c->cnPackage?->tracking_number ?? $c->vnPackage?->tracking_number_snapshot, 'source_id' => $c->cn_package_id ?? $c->vn_package_id, 'receipt_id' => $c->vn_batch_receipt_id];
@@ -197,13 +198,15 @@ class SupportCaseController extends Controller
             return $a->only(['id', 'action', 'created_at']) + ['data' => $data, 'author' => $a->customer_account_id ? 'Khách hàng' : ($a->user_id ? ($customer ? 'Nhân viên hỗ trợ' : $a->author?->name) : 'Hệ thống')];
         })->values();
         $result['refunds'] = $financialRead ? $c->refunds()->orderBy('id')->get()->map(fn ($f) => $customer ? $f->only(['id', 'amount_vnd', 'deduction_vnd', 'status', 'executed_at', 'settlement_method', 'source_type', 'credited_ledger_id', 'payment_reference', 'reversal_ledger_id','financial_adjustment_id']) : $f->toArray()) : [];
+        if (!$customer && $financialRead && app(\App\Services\Support\WalletCancellationWorkflow::class)->applies($c)) $result['wallet_cancellation_vouchers'] = $c->order?->paymentVouchers()->where('voucher_type', 'deposit')->get(['id', 'voucher_code', 'paid_amount']);
         $result['financial_adjustments']=$financialRead ? app(\App\Services\Finance\FinancialReadService::class)->caseDocuments($c,$customer) : [];
         $result['financial_adjustment_available']=$financialRead && \App\Services\Finance\FinancialSchema::installed() && (bool)$c->order?->financial_policy_version;
         if ($customer) {
             $result['progress'] = app(CaseCustomerProgress::class)->describe($c);
         }
         if (! $customer) {
-            $result['can_self_approve_refund'] = app(\App\Services\Support\SupportApprovalPolicy::class)->allowsSelfApproval($r->user());
+            $result['wallet_cancellation_single_actor'] = app(\App\Services\Support\WalletCancellationActorPolicy::class)->allows($c, $r->user());
+            $result['can_self_approve_refund'] = (! app(\App\Services\Support\WalletCancellationWorkflow::class)->applies($c) && app(\App\Services\Support\SupportApprovalPolicy::class)->allowsSelfApproval($r->user()));
             $result['approval'] = app(\App\Services\Support\SupportApproval::class)->present($c,$r->user());
             $result['investigation'] = DB::transaction(fn () => app(CaseInvestigationService::class)->inspect($c, $r->user()));
             if (app(CaseProcedureService::class)->canAct($r->user(), CaseModuleService::incident($c) ? $c->department : 'customer_service')) $result['proposal'] = app(\App\Services\Support\SupportProposal::class)->context($c, $r->user(), $result['investigation']);
@@ -634,6 +637,14 @@ class SupportCaseController extends Controller
         abort_unless(\App\Services\Finance\FinancialSchema::installed(),503,'Chưa cài cấu trúc điều chỉnh tài chính.');
         $record=$this->find($r,$case);
         $document=\App\Models\FinancialAdjustment::findOrFail($adjustment);
+        $workflow = app(\App\Services\Support\WalletCancellationWorkflow::class);
+        if ($r->input('action') === 'post' && $workflow->applies($record)) {
+            return DB::transaction(function () use ($record, $document, $r, $workflow) {
+                $posted = app(\App\Services\Finance\FinancialAdjustmentService::class)->act($record, $document, $r->all(), $r->user());
+                $workflow->preparePostedRefunds($record->fresh(), $posted, $r->user());
+                return ['adjustment' => $posted];
+            }, 3);
+        }
         return ['adjustment'=>app(\App\Services\Finance\FinancialAdjustmentService::class)->act($record,$document,$r->all(),$r->user())];
     }
 
@@ -661,6 +672,11 @@ class SupportCaseController extends Controller
         abort_unless(config('business.financial_writes_enabled'), 423, 'Chức năng ghi tài chính đang khóa.');
         $data = $r->validate(['action' => 'required|in:review,approve,execute,reconcile,reject,request_reversal,approve_reversal,reverse', 'note' => 'required|string|min:10|max:4000', 'receipt_attachment_id' => 'nullable|integer', 'payment_reference' => 'nullable|string|max:150', 'reviewed_eligible_vnd' => 'nullable|integer|min:1|max:999999999999', 'basis_attachment_id' => 'nullable|integer']);
         $data+=$r->validate(['idempotency_key'=>'sometimes|uuid']);
+        $walletCase = $this->find($r, $case);
+        if (app(\App\Services\Support\WalletCancellationWorkflow::class)->applies($walletCase)) {
+            $data += $r->validate(['version' => 'required|integer|min:1', 'idempotency_key' => 'required|uuid']);
+            return response()->json(app(\App\Services\Support\WalletCancellationWorkflow::class)->advanceRefund($walletCase, $refund, $data, $r->user()));
+        }
         DB::transaction(function()use($r,$case,$refund,$data,$refunds){
             $record=$this->cases->lockFinancialContext($this->find($r,$case));if($data['action']==='execute'){$this->cases->authorize($r->user(),$record,'refund.execute');app(\App\Services\Support\SupportApproval::class)->assertFinancialExecution($record);}$refunds->advance($record,$refund,$data,$r->user());
             app(\App\Services\Support\SupportApproval::class)->sync($record->fresh(),$r->user());
@@ -704,6 +720,7 @@ class SupportCaseController extends Controller
             return response()->json(['draft' => app(\App\Services\Support\SupportProposal::class)->draft($this->find($r, $case), $r->user(), $data)]);
         }
         $approval = $r->input('action') === 'approve';
+        if ($approval && app(\App\Services\Support\WalletCancellationWorkflow::class)->applies($this->find($r, $case))) $r->validate(['source_checked' => 'accepted']);
         $data = $r->validate([
             'idempotency_key' => 'sometimes|uuid', 'actor_user_id' => 'prohibited', 'handling_direction'=>'sometimes|in:cancel,cancel_refund,refund_full,refund_partial,return,exchange,reship,compensate,source_update,investigate,explain,reject_claim,continue_delivery', 'action' => 'required|in:propose,approve', 'version' => 'required|integer|min:0',
             'root_cause' => ($approval ? 'sometimes' : 'required').'|in:unknown,shop_shortage,cn_inspection,packing,transport_loss,wrong_receipt,damage,customer_request,shop_cancel_accepted,shop_cancel_rejected',
@@ -714,7 +731,18 @@ class SupportCaseController extends Controller
             'compensation_limit_vnd' => ($approval ? 'sometimes' : 'required').'|integer|min:0|max:999999999999',
             'evidence_attachment_id' => ($approval ? 'sometimes' : 'required').'|integer|min:1',
         ], ['findings.required' => 'Vui lòng nhập kết quả xác minh và căn cứ.', 'findings.min' => 'Kết quả xác minh cần ít nhất 10 ký tự.', 'evidence_attachment_id.required' => 'Vui lòng chọn chứng cứ cho phương án xử lý.']);
-        $handling->resolution($this->find($r, $case), $data, $r->user());
+        $record = $this->find($r, $case);
+        $workflow = app(\App\Services\Support\WalletCancellationWorkflow::class);
+        if ($approval && $workflow->applies($record)) {
+            DB::transaction(function () use ($workflow, $handling, $record, $data, $r) {
+                $locked = $this->cases->lockFinancialContext($record);
+                $workflow->assertReceiptsUnchanged($locked);
+                $handling->resolution($locked, $data, $r->user());
+                $workflow->approvePendingAdjustments($locked->fresh(), $r->user(), $data['decision_note'] ?? $locked->description);
+            }, 3);
+        } else {
+            $handling->resolution($record, $data, $r->user());
+        }
 
         return response()->json(['ok' => true]);
     }

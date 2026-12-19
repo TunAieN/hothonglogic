@@ -6,6 +6,7 @@ use App\Models\Order;
 use App\Models\ShippingTaskOrder;
 use App\Services\Customer\CustomerLogisticsService;
 use App\Services\Shipping\GhnTaskStagingLabel;
+use App\Services\Shipping\ShippingTaskService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Schema;
@@ -50,7 +51,7 @@ class CustomerLogisticsController extends Controller
         return response()->json(['results' => $this->logistics->trackingResults($this->customerId($request), $data['code'])]);
     }
 
-    public function orderShipments(Request $request, int $order, GhnTaskStagingLabel $labels): JsonResponse
+    public function orderShipments(Request $request, int $order, GhnTaskStagingLabel $labels, ShippingTaskService $shipping): JsonResponse
     {
         $owned = Order::query()->where('customer_id', $this->customerId($request))->findOrFail($order);
         $staging = Schema::hasTable('shipping_task_orders')
@@ -61,7 +62,10 @@ class CustomerLogisticsController extends Controller
                 ->values()
             : [];
 
-        return response()->json(['results' => $this->logistics->orderTrackingResults($owned), 'staging_labels' => $staging]);
+        return response()->json([
+            'results' => $this->logistics->orderTrackingResults($owned), 'staging_labels' => $staging,
+            'dispatch_history' => Schema::hasTable('export_items') ? $shipping->customerHistory($owned) : [],
+        ]);
     }
 
     private function customerId(Request $request): int

@@ -1,3 +1,4 @@
+import FeeBreakdown from './FeeBreakdown.jsx';
 import { Coins, HandCoins, Info } from 'lucide-react';
 import styles from './CartSummary.module.css';
 import { CheckoutCostSummary } from './CheckoutSummary.jsx';
@@ -12,7 +13,7 @@ export function PurchaseFeeDisplay({fee, variant}) {
     <dl>{fee?.base_amount_vnd != null && <div><dt>Cơ sở tính: tiền hàng toàn đơn</dt><dd>{money(fee.base_amount_vnd)}</dd></div>}
       {fee?.percentage != null && <div><dt>Tỷ lệ áp dụng</dt><dd>{Number(fee.percentage).toLocaleString('vi-VN')}%</dd></div>}
       <div><dt>Phí mua hộ</dt><dd>{fee?.final_amount_vnd != null ? money(fee.final_amount_vnd) : fee?.message || 'Chưa xác định'}</dd></div>
-    </dl>{fee?.rate_card_name && <small>{fee.rate_card_name} · phiên bản {fee.version}</small>}
+    </dl><FeeBreakdown fee={fee}/>{fee?.rate_card_name && <small>{fee.rate_card_name} · phiên bản {fee.version}</small>}
     {fee?.financial && <><h4>Nghĩa vụ sau điều chỉnh</h4><dl>{[
       ['Tiền hàng gốc',fee.financial.original_goods_vnd],['Giảm tiền hàng đã ghi sổ',fee.financial.goods_reduction_vnd],['Tiền hàng còn hiệu lực',fee.financial.net_goods_vnd],
       ['Giảm phí mua hộ đã ghi sổ',fee.financial.fee_reduction_vnd],['Phí mua hộ còn hiệu lực',fee.financial.net_fee_vnd],
@@ -52,10 +53,10 @@ export default function PurchaseFeeSummary({items = [], variant, totalLabel, foo
         </dl></section>
         <section aria-label="Phí dịch vụ mua hộ"><h3 className={styles.title}><HandCoins aria-hidden="true" />Phí mua hộ dự kiến</h3><dl className={styles.rows}>
           <div><dt>Cơ sở tính</dt><dd>Tiền hàng toàn đơn</dd></div>
-          <div><dt>Tỷ lệ áp dụng</dt><dd>{fee?.percentage != null ? `${Number(fee.percentage).toLocaleString('vi-VN')}%` : 'Chưa xác định'}</dd></div>
+          {fee?.calculation_method !== 'progressive_tier' && <div><dt>Tỷ lệ áp dụng</dt><dd>{fee?.percentage != null ? `${Number(fee.percentage).toLocaleString('vi-VN')}%` : 'Chưa xác định'}</dd></div>}
           <div className={styles.fee}><dt>Phí mua hộ</dt><dd className={fee?.final_amount_vnd == null ? styles.message : undefined}>{fee?.final_amount_vnd != null ? money(fee.final_amount_vnd) : message}</dd></div>
         </dl>
-        {fee?.status && <p className={styles.meta}>{statuses[fee.status] || fee.status}</p>}
+        <FeeBreakdown fee={fee}/>{fee?.status && <p className={styles.meta}>{statuses[fee.status] || fee.status}</p>}
         {fee?.rate_card_name && <p className={styles.meta}><Info aria-hidden="true" />{fee.rate_card_name} · phiên bản {fee.version}</p>}
         </section>
       </div>

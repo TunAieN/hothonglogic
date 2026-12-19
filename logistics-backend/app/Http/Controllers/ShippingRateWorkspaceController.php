@@ -264,7 +264,7 @@ final class ShippingRateWorkspaceController extends Controller
             $model = $cost ? PartnerRateCard::class : ShippingRate::class;
             $r = $model::whereKey($data['id'])->lockForUpdate()->firstOrFail();
             abort_if(! $cost && ! $r->cross_border_service_id, 409, 'Bảng giá luồng cũ chỉ được tra cứu.');
-            abort_if($cost ? DB::table('partner_batch_costs')->where('rate_card_id', $r->id)->exists() : DB::table('payment_voucher_packages')->where('shipping_rate_id', $r->id)->exists(), 409, 'Bảng giá đã dùng; hãy tạo phiên bản mới có hiệu lực tương lai.');
+            abort_if($cost ? DB::table('partner_batch_costs')->where('rate_card_id', $r->id)->exists() : RateMutationSafety::hasVoucherReferences($r), 409, 'Bảng giá đã dùng; hãy tạo phiên bản mới có hiệu lực tương lai.');
             $r->forceFill(['status' => 'inactive'])->save();
 
             return ['id' => $r->id];

@@ -136,6 +136,7 @@ class PurchaseOwnershipService
     /** Invoked inside the existing order lock; never infer ownership from shop creators. */
     public function assertCanPurchase(Order $order, User $actor): void
     {
+        app(\App\Services\Support\WalletCancellationWorkflow::class)->assertPurchaseAllowed($order);
         abort_if($order->service_order_kind === 'consignment', 422, 'Không thực hiện mua hàng cho đơn ký gửi.');
         if (! Schema::hasTable('order_purchase_assignments')) {
             return;

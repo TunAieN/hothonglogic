@@ -119,7 +119,10 @@ class VnPackage extends Model
 
     public function paymentVoucherPackage()
     {
-        return $this->hasOne(PaymentVoucherPackage::class, 'vn_package_id')->latestOfMany();
+        return $this->hasOne(PaymentVoucherPackage::class, 'vn_package_id')
+            ->whereExists(fn ($query) => $query->selectRaw('1')->from('vn_packages as current_package')
+                ->whereColumn('current_package.id', 'payment_voucher_packages.vn_package_id')
+                ->whereColumn('current_package.payment_voucher_id', 'payment_voucher_packages.payment_voucher_id'));
     }
 
     public function handler()

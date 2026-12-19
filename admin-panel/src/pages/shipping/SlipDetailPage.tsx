@@ -1,3 +1,5 @@
+import { formatCalendarDate, formatVietnamDateTime } from "../../../../config/vietnam-time.mjs";
+import { ghnModeLabel } from "../../shared/ghn";
 import { useEffect, useMemo, useRef, useState } from "react";
 import dayjs from "dayjs";
 import {
@@ -10,7 +12,7 @@ import type { TableColumnsType } from "antd";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { fetchExportSlip, shippingErrorMessage } from "./api";
 import { downloadExportSlip } from "./exportSlipDocument";
-import { formatWeight, ShippingStatusTag, taskStatusLabels } from "./helpers";
+import { formatWeight, ghnStatusLabel, ShippingStatusTag, taskStatusLabels } from "./helpers";
 import type { ExportSlip, ShippingPackage } from "./types";
 import "./shipping.css";
 
@@ -69,7 +71,7 @@ export const ExportSlipDetailPage = () => {
   const paymentTitle = financialStatus === "paid" ? "ĐÃ TẤT TOÁN" : financialStatus === "partial" ? "THANH TOÁN CHƯA HOÀN TẤT" : "CHƯA THANH TOÁN";
   const deliveryAddress = slip.delivery_address;
   const addressText = deliveryAddress?.full_address || [deliveryAddress?.address_line, deliveryAddress?.ward_name, deliveryAddress?.district_name, deliveryAddress?.province_name].filter(Boolean).join(", ");
-  const ghnMode = slip.ghn?.mode === "production" ? "Production" : slip.ghn?.mode === "test" ? "Test" : "Preview";
+  const ghnMode = ghnModeLabel(slip.ghn?.mode ?? "preview");
   const feeDifference = slip.ghn?.fee_difference ?? 0;
   const feeDifferenceText = `${feeDifference > 0 ? "+" : ""}${formatDetailVnd(feeDifference)}`;
   const history = [...(slip.history || [])].sort((a, b) => dayjs(b.created_at).valueOf() - dayjs(a.created_at).valueOf());
@@ -93,10 +95,10 @@ export const ExportSlipDetailPage = () => {
         <div className="shipping-slip-identity__code"><span>Mã phiếu xuất</span><strong>{slip.export_code}</strong></div>
         <div className="shipping-slip-identity__facts">
           <div className="shipping-slip-identity__meta"><span>Mã nhiệm vụ</span>{slip.task_id ? <Link to={`/shipping/tasks/${slip.task_id}`}>{slip.task_code}</Link> : <strong>—</strong>}</div>
-          <div className="shipping-slip-identity__meta"><span>Ngày tạo phiếu</span><strong>{slip.created_at ? dayjs(slip.created_at).format("DD/MM/YYYY HH:mm") : "—"}</strong></div>
+          <div className="shipping-slip-identity__meta"><span>Ngày tạo phiếu</span><strong>{formatVietnamDateTime(slip.created_at)}</strong></div>
           <div className="shipping-slip-identity__meta"><span>Người tạo</span><strong>{slip.creator_name || "—"}</strong></div>
           <div className="shipping-slip-identity__meta"><span>Kho xuất hàng</span><strong>{[slip.warehouse_name, slip.warehouse_address].filter(Boolean).join(" - ") || "—"}</strong></div>
-          <div className="shipping-slip-identity__meta"><span>Dự kiến giao</span><strong>{slip.scheduled_delivery_date ? `${dayjs(slip.scheduled_delivery_date).format("DD/MM/YYYY")} (theo GHN)` : "—"}</strong></div>
+          <div className="shipping-slip-identity__meta"><span>Dự kiến giao</span><strong>{slip.scheduled_delivery_date ? `${formatCalendarDate(slip.scheduled_delivery_date)} (theo GHN)` : "—"}</strong></div>
         </div>
       </Card>
       <Card className={`shipping-payment-confirm shipping-payment-confirm--${paymentTone}`} styles={{ body: { padding: 20 } }}>
@@ -127,7 +129,7 @@ export const ExportSlipDetailPage = () => {
         <DetailLine label="Kho xuất">{[slip.warehouse_name, slip.warehouse_address].filter(Boolean).join(" - ") || "—"}</DetailLine>
         <DetailLine icon={<CarOutlined />} label="Đơn vị vận chuyển">{slip.carrier_code?.toLowerCase() === "ghn" ? "Giao Hàng Nhanh (GHN)" : slip.carrier_name || "—"}</DetailLine>
         <DetailLine label="Hình thức giao">{slip.delivery_method ? deliveryLabels[slip.delivery_method] || slip.delivery_method : "—"}</DetailLine>
-        <DetailLine label="Dự kiến giao ngày">{slip.scheduled_delivery_date ? `${dayjs(slip.scheduled_delivery_date).format("DD/MM/YYYY")} (theo GHN)` : "—"}</DetailLine>
+        <DetailLine label="Dự kiến giao ngày">{slip.scheduled_delivery_date ? `${formatCalendarDate(slip.scheduled_delivery_date)} (theo GHN)` : "—"}</DetailLine>
         <DetailLine label="Thu hộ (COD)">{formatDetailVnd(financials?.cod_amount)}</DetailLine>
         <DetailLine label="Ghi chú giao hàng">{slip.note || "Không có ghi chú"}</DetailLine>
       </Card>
@@ -137,11 +139,11 @@ export const ExportSlipDetailPage = () => {
         <DetailLine label="Service ID">{slip.ghn?.service_id ?? "—"}</DetailLine>
         <DetailLine label="Gói hàng">{slip.ghn ? `${slip.ghn.package_count} kiện • ${formatWeight(slip.ghn.total_weight)}` : "—"}</DetailLine>
         <DetailLine label="Kích thước tổng hợp">{slip.ghn ? `${slip.ghn.length} × ${slip.ghn.width} × ${slip.ghn.height} cm` : "—"}</DetailLine>
-        <DetailLine label="Dự kiến giao">{slip.scheduled_delivery_date ? `${dayjs(slip.scheduled_delivery_date).format("DD/MM/YYYY")} (theo GHN)` : "—"}</DetailLine>
+        <DetailLine label="Dự kiến giao">{slip.scheduled_delivery_date ? `${formatCalendarDate(slip.scheduled_delivery_date)} (theo GHN)` : "—"}</DetailLine>
         <DetailLine label="Chế độ"><Tag color={slip.ghn?.mode === "production" ? "red" : "blue"}>{ghnMode}</Tag></DetailLine>
-        <DetailLine label="Đơn GHN thực tế">{slip.shipment?.exists ? `${slip.shipment.tracking_number || slip.shipment.carrier_order_id || "Đã tạo"}${slip.shipment.status ? ` • ${slip.shipment.status}` : ""}` : "Chưa tạo"}</DetailLine>
+        <DetailLine label="Vận đơn GHN">{slip.shipment && (slip.shipment.exists || slip.shipment.carrier_order_id) ? `${slip.shipment.tracking_number || slip.shipment.carrier_order_id || "Đã tạo"}${slip.shipment.status ? ` • ${ghnStatusLabel(slip.shipment.status)}` : ""}` : "Chưa tạo"}</DetailLine>
         <DetailLine label="Phí đã thu / phí hiện tại">{formatDetailVnd(slip.ghn?.collected_fee)} / {formatDetailVnd(slip.ghn?.current_fee)}</DetailLine>
-        <DetailLine label="Chênh lệch preview"><Tag color={feeDifference === 0 ? "success" : "warning"}>{feeDifferenceText}</Tag></DetailLine>
+        <DetailLine label="Chênh lệch báo giá"><Tag color={feeDifference === 0 ? "success" : "warning"}>{feeDifferenceText}</Tag></DetailLine>
       </Card>
       <Card title="Thông tin tài chính đã tất toán" className="shipping-panel shipping-financial-card">
         <DetailLine label="Tiền hàng">{formatDetailVnd(financials?.product_total)}</DetailLine>
@@ -170,7 +172,7 @@ export const ExportSlipDetailPage = () => {
 
     <div className="shipping-detail-bottom-grid">
       <Card title={<span><HistoryOutlined /> Lịch sử xử lý</span>} className="shipping-panel shipping-history-card">
-        {history.length ? <Timeline items={history.map((item) => { const text = historyText(item.action, item.to_status); return { color: item.to_status === "cancelled" ? "red" : "blue", children: <div className="shipping-history-item"><strong>{text.title}</strong><p>{text.description}</p><span>{item.actor_name || "Hệ thống"} • {item.created_at ? dayjs(item.created_at).format("DD/MM/YYYY HH:mm") : "—"}</span></div> }; })} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa có lịch sử xử lý" />}
+        {history.length ? <Timeline items={history.map((item) => { const text = historyText(item.action, item.to_status); return { color: item.to_status === "cancelled" ? "red" : "blue", children: <div className="shipping-history-item"><strong>{text.title}</strong><p>{text.description}</p><span>{item.actor_name || "Hệ thống"} • {formatVietnamDateTime(item.created_at)}</span></div> }; })} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa có lịch sử xử lý" />}
       </Card>
       <div className="shipping-detail-side-stack">
         <Card title={<span><UserOutlined /> Thông tin người nhận</span>} className="shipping-panel">

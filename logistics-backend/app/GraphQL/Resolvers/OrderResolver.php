@@ -262,7 +262,7 @@ class OrderResolver
             if ($nextStatus === 'awaiting_deposit' && ($currentStatus !== 'awaiting_deposit' || (int) ($order->deposit_amount_vnd ?? 0) <= 0)) {
                 $order = $this->createDepositRequest($order, $input);
             } elseif ($currentStatus === 'pending' && $nextStatus === 'purchasing') {
-                $lockedOrder = $order->exchange_rate_locked_at ? $order->fresh('items') : $this->pricingService->lockExchangeRateForOrder($order);
+                $lockedOrder = $this->pricingService->lockExchangeRateForOrder($order, $input['purchase_fee_token'] ?? null);
                 if (Schema::hasTable('order_deposit_policy_snapshots')) {
                     $this->depositPolicyService->assess($lockedOrder, [...$input, 'waive_deposit' => true]);
                 }
@@ -297,7 +297,7 @@ class OrderResolver
             }
 
             if (! $order->exchange_rate_locked_at && $this->shouldLockExchangeRate($currentStatus, (string) $nextStatus)) {
-                $freshOrder = $this->pricingService->lockExchangeRateForOrder($order);
+                $freshOrder = $this->pricingService->lockExchangeRateForOrder($order, $input['purchase_fee_token'] ?? null);
             }
 
             if (array_key_exists('packages', $input) && is_array($input['packages'])) {
@@ -457,7 +457,7 @@ class OrderResolver
 
     private function createDepositRequest(Order $order, array $input): Order
     {
-        $lockedOrder = $order->exchange_rate_locked_at ? $order->fresh('items') : $this->pricingService->lockExchangeRateForOrder($order);
+        $lockedOrder = $this->pricingService->lockExchangeRateForOrder($order, $input['purchase_fee_token'] ?? null);
         $baseAmountVnd = (int) ($lockedOrder->product_total_vnd ?? 0);
         if ($baseAmountVnd <= 0 || ! $lockedOrder->exchange_rate_locked_at) {
             throw new HttpException(422, 'Chua the tao yeu cau dat coc vi chua xac dinh duoc so tien VND.');
@@ -530,7 +530,7 @@ class OrderResolver
         $nonStatusFields = array_values(array_diff(array_keys($input), ['status']));
         $nextStatus = strtolower(trim((string) $input['status']));
 
-        $confirmationFields = ['confirmation_key', 'deposit_percent', 'risk_level', 'risk_reason', 'risk_evidence', 'waive_deposit', 'exception_reason'];
+        $confirmationFields = ['purchase_fee_token', 'confirmation_key', 'deposit_percent', 'risk_level', 'risk_reason', 'risk_evidence', 'waive_deposit', 'exception_reason'];
         if ($nonStatusFields !== [] && ! in_array($nextStatus, ['awaiting_deposit', 'purchasing'], true)) {
             return false;
         }
@@ -837,6 +837,7 @@ class OrderResolver
 
     private function syncOrderTrackings(Order $order, array $trackingsInput, ?string $onlyTrackingId = null): void
     {
+        app(\App\Services\Support\WalletCancellationWorkflow::class)->assertPurchaseAllowed($order);
         abort_if($order->service_order_kind === 'consignment', 422, 'Điều chỉnh vận đơn tại luồng nghiệp vụ ký gửi.');
         $orderItems = $order->items()->get()->keyBy(fn (OrderItem $item) => (string) $item->id);
         $existingTrackingsCollection = $order->orderTrackings()

@@ -6,6 +6,11 @@ use Illuminate\Database\Eloquent\Model;
 
 class ExportSlip extends Model
 {
+    private const STATUSES = [
+        'pending', 'in_transit', 'delivered', 'returned', 'cancelled',
+        'delivery_failed', 'returning', 'partially_delivered',
+    ];
+
     protected $table = 'exports';
 
     protected $fillable = [
@@ -24,6 +29,15 @@ class ExportSlip extends Model
     protected $casts = [
         'scheduled_delivery_date' => 'date',
     ];
+
+    public function setStatusAttribute(string $status): void
+    {
+        if (! in_array($status, self::STATUSES, true)) {
+            throw new \InvalidArgumentException('Trạng thái phiếu xuất không hợp lệ.');
+        }
+
+        $this->attributes['status'] = $status;
+    }
 
     public function task()
     {

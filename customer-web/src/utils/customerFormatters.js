@@ -1,13 +1,12 @@
+import { formatVietnamDateTime } from "../../../config/vietnam-time.mjs";
+
 export const formatVnd = (value) => value === null || value === undefined
   ? "Chưa có dữ liệu"
   : new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND", maximumFractionDigits: 0 }).format(value);
 
-export const formatDateTime = (value) => {
-  if (!value) return "Chưa có dữ liệu";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "Thời gian không hợp lệ";
-  return new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" }).format(date);
-};
+export const formatDateTime = (value) => value
+  ? formatVietnamDateTime(value, "Thời gian không hợp lệ")
+  : "Chưa có dữ liệu";
 
 export const orderStatusMap = Object.freeze({
   pending: { label: "Chờ xử lý", tone: "neutral", group: "processing" },

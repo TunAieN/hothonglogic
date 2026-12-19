@@ -1987,3 +1987,16 @@
     width: 100%;
   }
 }
+
+
+.payment-voucher-print { display: none; }
+
+@media print {
+  body:has(> .payment-voucher-print) > :not(.payment-voucher-print) { display: none !important; }
+  body:has(> .payment-voucher-print) { background: white; color: black; }
+  .payment-voucher-print { display: block; padding: 12mm; }
+  .payment-voucher-print table { width: 100%; border-collapse: collapse; margin: 16px 0; }
+  .payment-voucher-print th, .payment-voucher-print td { padding: 8px; border-bottom: 1px solid #999; text-align: left; }
+  .payment-voucher-print th:last-child, .payment-voucher-print td:last-child { text-align: right; }
+  .payment-voucher-print tr { break-inside: avoid; }
+}

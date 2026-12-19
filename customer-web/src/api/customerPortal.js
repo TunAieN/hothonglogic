@@ -12,6 +12,9 @@ export const acceptValueAddedParcelScope = (taskId, scopeHash) => request(
   `value-added-tasks/${encodeURIComponent(taskId)}/parcel-consent`,
   { method: 'POST', body: JSON.stringify({ scope_hash: scopeHash, accepted: true }) },
 );
+export const decideConsignmentFee = (task, data) => request(`value-added-tasks/${encodeURIComponent(task)}/fee-consent`, {
+  method: 'POST', body: JSON.stringify(data),
+});
 export const getConsignmentOptions = () => request('consignments/options');
 export const getConsignments = (params = {}) => request(`consignments?${new URLSearchParams(params)}`);
 export const getConsignment = (id) => request(`consignments/${encodeURIComponent(id)}`);
@@ -120,6 +123,7 @@ export const getCustomerWarehousePackages = (params = {}) => request(`warehouse-
 export const getCustomerWarehousePackage = (id) => request(`warehouse-packages/${encodeURIComponent(id)}`);
 export const searchCustomerTracking = (code, options = {}) => request(`tracking?${new URLSearchParams({ code })}`, options);
 export const getCustomerOrderShipments = (id) => request(`orders/${encodeURIComponent(id)}/shipments`);
+export const getPickupPasses = id => request("orders/"+encodeURIComponent(id)+"?view=pickup_passes");
 export const getCustomerOrder = (id) => request(`orders/${encodeURIComponent(id)}`);
 export const getCustomerOrderHistory = (id) => request(`orders/${encodeURIComponent(id)}/history`);
 export const customerPurchaseEvidenceUrl = (orderId, evidenceId) =>

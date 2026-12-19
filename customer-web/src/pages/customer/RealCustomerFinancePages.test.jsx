@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -45,6 +45,29 @@ describe("redesigned finance pages", () => {
     payVouchersFromWallet.mockResolvedValue({ intents: [] });
   });
 
+  it("uses the same order-payment label in the list, type filter, detail and payment chooser", async () => {
+    render(<RealOrderPaymentsPage />);
+    const shippingRow = (await screen.findByText("PT0002")).closest("tr");
+    expect(within(shippingRow).getByText("Thanh toán đơn hàng")).toBeInTheDocument();
+    expect(within(shippingRow).getByText("Phí vận chuyển")).toBeInTheDocument();
+    expect(within(screen.getByText("PT0001").closest("tr")).getByText("Đặt cọc")).toBeInTheDocument();
+
+    const filter = screen.getByRole("combobox", { name: "Loại phiếu" });
+    const option = within(filter).getByRole("option", { name: "Thanh toán đơn hàng" });
+    fireEvent.change(filter, { target: { value: option.value } });
+    expect(screen.getByText("PT0002")).toBeInTheDocument();
+    expect(screen.getByText("PT0003")).toBeInTheDocument();
+    expect(screen.queryByText("PT0001")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Xem chi tiết PT0002" }));
+    const detail = await screen.findByRole("dialog", { name: "Chi tiết phiếu thanh toán" });
+    expect(within(detail).getByText("Thanh toán đơn hàng")).toBeInTheDocument();
+    fireEvent.click(within(detail).getByRole("button", { name: "Đóng hộp thoại" }));
+    fireEvent.click(within(shippingRow).getByRole("button", { name: "Thanh toán" }));
+    const chooser = await screen.findByRole("dialog", { name: "Chọn phương thức thanh toán" });
+    expect(within(chooser).getByText("Thanh toán đơn hàng")).toBeInTheDocument();
+  });
+
   it("opens an owned linked voucher outside the current list without creating a payment", async () => {
     window.history.replaceState({}, '', '/tai-khoan/thanh-toan-don?voucher=999');
     getCustomerPaymentVoucher.mockResolvedValue({ voucher: { ...vouchers[0], id: 999, code: 'PT-HISTORICAL' } });
@@ -64,6 +87,94 @@ describe("redesigned finance pages", () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Không tìm thấy phiếu thuộc tài khoản.');
     await screen.findByText('PT0001');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(createVoucherSepayIntent).not.toHaveBeenCalled();
+    expect(payVoucherFromWallet).not.toHaveBeenCalled();
+  });
+
+  it("dismisses the deposit payment chooser when a late webhook settles the voucher", async () => {
+    render(<RealOrderPaymentsPage />);
+    await screen.findByText("PT0001");
+    fireEvent.click(screen.getAllByRole("button", { name: "Thanh toán" })[0]);
+    expect(screen.getByRole("dialog", { name: "Chọn phương thức thanh toán" })).toBeInTheDocument();
+
+    getCustomerPaymentVouchers.mockResolvedValue({ data: [
+      { ...vouchers[0], status: "paid", paid_vnd: 200000, remaining_vnd: 0 },
+      ...vouchers.slice(1),
+    ] });
+    fireEvent(window, new Event("focus"));
+
+    expect(await screen.findByText("Thanh toán phiếu PT0001 đã được xác nhận thành công.")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Chọn phương thức thanh toán" })).not.toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "Chọn phiếu PT0001" })).toBeDisabled();
+    expect(createVoucherSepayIntent).not.toHaveBeenCalled();
+    expect(payVoucherFromWallet).not.toHaveBeenCalled();
+  });
+
+  it("updates an open linked deposit detail after a late webhook settles it", async () => {
+    window.history.replaceState({}, '', '/tai-khoan/thanh-toan-don?voucher=1');
+    getCustomerPaymentVoucher.mockResolvedValue({ voucher: vouchers[0] });
+    render(<RealOrderPaymentsPage />);
+    const dialog = await screen.findByRole("dialog", { name: "Chi tiết phiếu thanh toán" });
+    await screen.findAllByText("PT0001");
+    expect(dialog).toHaveTextContent(/Còn lại200\.000/);
+
+    getCustomerPaymentVouchers.mockResolvedValue({ data: [
+      { ...vouchers[0], status: "paid", paid_vnd: 200000, remaining_vnd: 0 },
+      ...vouchers.slice(1),
+    ] });
+    fireEvent(window, new Event("focus"));
+
+    await waitFor(() => expect(dialog).toHaveTextContent(/Còn lại0 ₫/));
+    expect(dialog).toHaveTextContent(/Đã thanh toán200\.000/);
+    expect(createVoucherSepayIntent).not.toHaveBeenCalled();
+  });
+
+  it("localizes a settled deposit and keeps the order obligation separate from the voucher total", async () => {
+    getCustomerPaymentVouchers.mockResolvedValue({ data: [{
+      ...vouchers[0], status: "paid", paid_vnd: 200000, remaining_vnd: 0,
+      content: "Deposit for order REQ-LONG-ORDER",
+      financial_position: { net_payable_vnd: 200000, net_obligation_vnd: 350000 },
+    }] });
+    render(<RealOrderPaymentsPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Xem chi tiết PT0001" }));
+    const dialog = screen.getByRole("dialog", { name: "Chi tiết phiếu thanh toán" });
+    expect(dialog).toHaveTextContent("Đặt cọc đơn hàng");
+    expect(dialog).toHaveTextContent(/Mã đơn hàngREQ-LONG-ORDER/);
+    expect(dialog).toHaveTextContent(/Tổng tiền phải trả trên phiếu200\.000/);
+    expect(dialog).toHaveTextContent(/Nghĩa vụ còn hiệu lực đơn hàng350\.000/);
+    const adjustments = within(dialog).getByText("Chi tiết điều chỉnh").closest("details");
+    expect(adjustments).not.toHaveAttribute("open");
+    fireEvent.click(within(adjustments).getByText("Chi tiết điều chỉnh"));
+    expect(adjustments).toHaveAttribute("open");
+    expect(within(dialog).queryByRole("button", { name: "Thanh toán" })).not.toBeInTheDocument();
+    expect(within(dialog).queryByText("Thông tin giao dịch")).not.toBeInTheDocument();
+  });
+
+  it("shows an adjusted partial voucher with Customs and opens the existing payment chooser", async () => {
+    getCustomerPaymentVouchers.mockResolvedValue({ data: [{
+      ...vouchers[1], status: "partial_paid", paid_vnd: 40000, remaining_vnd: 100000,
+      financial_position: { net_payable_vnd: 140000, adjustments_vnd: 10000, refunded_vnd: 5000 },
+      charge_breakdown: [
+        { id: "weight_fee", description: "Cước Trung Quốc → Việt Nam", amount_vnd: 150000 },
+        { id: "purchase_fee", description: "Phí mua hộ", amount_vnd: 0 },
+        { id: "import_duty", description: "Thuế nhập khẩu", amount_vnd: 7000 },
+        { id: "deposit_applied", description: "Tiền cọc đã áp dụng", amount_vnd: -10000 },
+      ],
+      import_tax: { duty_vnd: "7000", vat_vnd: "3000" },
+    }] });
+    render(<RealOrderPaymentsPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Xem chi tiết PT0002" }));
+    const dialog = screen.getByRole("dialog", { name: "Chi tiết phiếu thanh toán" });
+    expect(dialog).toHaveTextContent(/Tổng tiền phiếu gốc150\.000/);
+    expect(dialog).toHaveTextContent(/Tổng tiền phải trả trên phiếu140\.000/);
+    expect(dialog).toHaveTextContent(/Còn lại100\.000/);
+    expect(dialog).toHaveTextContent(/Tiền cọc đã áp dụng-10\.000/);
+    expect(within(dialog).getAllByText("Thuế nhập khẩu")).toHaveLength(1);
+    expect(dialog).toHaveTextContent(/VAT nhập khẩu3\.000/);
+    expect(dialog).not.toHaveTextContent("Phí mua hộ");
+    expect(dialog).toHaveTextContent(/Đã hoàn từ phiếu này5\.000/);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Thanh toán" }));
+    expect(screen.getByRole("dialog", { name: "Chọn phương thức thanh toán" })).toBeInTheDocument();
     expect(createVoucherSepayIntent).not.toHaveBeenCalled();
     expect(payVoucherFromWallet).not.toHaveBeenCalled();
   });

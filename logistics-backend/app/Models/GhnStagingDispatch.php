@@ -10,6 +10,7 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
 
 final class GhnStagingDispatch extends Model
 {
+    public const PARTIAL_RETURN_REVIEW = 'partial_return_review';
     protected $fillable = [
         'shipping_task_id', 'payment_voucher_id', 'shipment_id', 'shop_id', 'client_order_code',
         'order_code', 'state', 'payload', 'cod_vnd', 'carrier_status', 'carrier_cod_state', 'carrier_updated_at',
@@ -42,6 +43,12 @@ final class GhnStagingDispatch extends Model
     public function shipment()
     {
         return $this->belongsTo(Shipment::class);
+    }
+
+    public function partialReturnPending(): bool
+    {
+        return ShipmentTrackingEvent::query()->where('shipment_id', $this->shipment_id)
+            ->whereIn('internal_status', [self::PARTIAL_RETURN_REVIEW, 'update_partial_return'])->exists();
     }
 
     public function reconciliationState(): string

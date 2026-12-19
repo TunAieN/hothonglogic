@@ -28,7 +28,8 @@ final class ShippingDispatchDraft
     {
         $ids = $this->ids($orderIds);
         foreach ($this->records() as $record) {
-            if ($record['actor'] === $actor && $record['order_ids'] === $ids && $record['state'] !== 'cancelled') {
+            if ($record['actor'] === $actor && $record['order_ids'] === $ids
+                && ! in_array($record['state'], ['cancelled', 'confirmed'], true) && ! $this->linkedTaskId($record)) {
                 return $this->result($record);
             }
         }
@@ -36,7 +37,35 @@ final class ShippingDispatchDraft
         return null;
     }
 
-    public function issue(array $input, int $actor): array
+    public function historicalRecipient(int $taskId, array $creation): array
+    {
+        $id = $creation['ghn_confirmation_key'] ?? '';
+        if (! Str::isUuid($id)) {
+            return [];
+        }
+        $record = $this->read($id);
+        $label = $creation['ghn_label'] ?? [];
+        if ((int) ($record['task_id'] ?? 0) !== $taskId || empty($label['order_code'])
+            || ($record['order_code'] ?? null) !== $label['order_code']
+            || ($record['client_order_code'] ?? null) !== ($label['client_order_code'] ?? null)) {
+            return [];
+        }
+        $payload = json_decode(Crypt::decryptString($record['recipient_payload']), true, flags: JSON_THROW_ON_ERROR);
+        $address = [
+            'receiver_name' => $payload['to_name'] ?? null,
+            'receiver_phone' => $payload['to_phone'] ?? null,
+            'full_address' => $payload['to_address'] ?? null,
+            'province_name' => $payload['to_province_name'] ?? null,
+            'district_name' => $payload['to_district_name'] ?? null,
+            'ward_name' => $payload['to_ward_name'] ?? null,
+            'district_code' => isset($payload['to_district_id']) ? (string) $payload['to_district_id'] : null,
+            'ward_code' => $payload['to_ward_code'] ?? null,
+        ];
+
+        return array_fill_keys($record['package_ids'], $address);
+    }
+
+    public function issue(array $input, int $actor, bool $retry = false): array
     {
         BusinessWriteGuard::assertEnabled(__METHOD__);
         $authenticated = app(ShippingTaskService::class)->creationActor();
@@ -45,24 +74,38 @@ final class ShippingDispatchDraft
         abort_unless(GhnTaskStagingLabel::available(), 403, 'GHN Staging chưa được bật.');
         $ids = $this->ids($input['order_ids']);
 
-        return $this->locked(function () use ($ids, $input, $actor) {
+        return $this->locked(function () use ($ids, $input, $actor, $retry) {
             $existing = $this->find($ids, $actor);
             if ($existing) {
                 $record = $this->read($existing['id']);
                 $this->assertShop($record);
-                if ($record['state'] === 'unknown') {
-                    $remote = $this->labels->findRemote($record['client_order_code']);
+                if ($record['state'] === 'unknown' || $this->hasCommonCreateError($record) || $record['state'] === 'retry_ready') {
+                    $remote = isset($record['pending_order_code'])
+                        ? $this->client->stagingOrder($record['pending_order_code'])
+                        : $this->labels->findRemote($record['client_order_code']);
                     if ($remote) {
                         $record = $this->labels->withDetail($record, $remote);
                         $record['state'] = ($record['carrier_status'] ?? null) === 'cancel' ? 'cancelled' : 'issued';
                         unset($record['error']);
                         $this->save($record);
+
+                        return $this->result($record);
+                    }
+                    $canRetry = $this->hasCommonCreateError($record) && ! isset($record['pending_order_code']);
+                    // An explicit second action is required after a verified lookup miss.
+                    $sendAgain = $retry && $record['state'] === 'retry_ready' && $canRetry;
+                    $record['state'] = $canRetry ? 'retry_ready' : 'unknown';
+                    $this->save($record);
+                    if (! $sendAgain) {
+                        return $this->result($record);
                     }
                 }
-                if ($record['state'] !== 'failed') {
+                if (! in_array($record['state'], ['failed', 'retry_ready'], true)) {
                     return $this->result($record);
                 }
             }
+            abort_if($retry && ($record['state'] ?? null) !== 'retry_ready', 409,
+                'Chỉ gửi lại sau khi đã đối chiếu hồ sơ và GHN xác nhận chưa tìm thấy mã.');
             $input = Validator::make($input, [
                 'order_ids' => 'required|array|min:1', 'order_ids.*' => 'required|integer|min:1',
                 'delivery_staff_id' => ['required', Rule::exists('users', 'id')->where('status', 'active')],
@@ -86,9 +129,9 @@ final class ShippingDispatchDraft
             $decision = GhnTaskStagingLabel::feeDecision($packages, (float) $quote['current_fee'],
                 (bool) ($input['company_pays_ghn_difference'] ?? false));
             $draftId = $record['id'] ?? (string) Str::uuid();
-            $reference = 'VT-STG-TASK-'.strtoupper(substr(hash('sha256', $draftId), 0, 24));
+            $reference = $record['client_order_code'] ?? 'VT-STG-TASK-'.strtoupper(substr(hash('sha256', $draftId), 0, 24));
             if (isset($record)) {
-                $remote = $this->labels->findRemote($reference);
+                $remote = $retry ? null : $this->labels->findRemote($reference);
                 if ($remote) {
                     $record = $this->labels->withDetail($record, $remote);
                     $record['state'] = ($record['carrier_status'] ?? null) === 'cancel' ? 'cancelled' : 'issued';
@@ -99,6 +142,8 @@ final class ShippingDispatchDraft
                 abort_unless(hash_equals($record['fingerprint'], $fingerprint)
                     && (int) $record['input']['ghn_service_id'] === (int) $input['ghn_service_id'], 409,
                     'Dữ liệu đã thay đổi sau lần gửi. Cần xử lý hồ sơ cũ trước.');
+                abort_if($retry && json_decode(Crypt::decryptString($record['recipient_payload']), true, flags: JSON_THROW_ON_ERROR) !== $payload,
+                    409, 'Dữ liệu gửi GHN đã thay đổi. Hãy đối chiếu hồ sơ trước khi tiếp tục.');
             }
             $record = [
                 'id' => $draftId, 'actor' => $actor, 'order_ids' => $ids, 'package_ids' => $this->ids($packages->pluck('id')->all()),
@@ -150,14 +195,18 @@ final class ShippingDispatchDraft
         });
     }
 
-    public function finish(string $id, int $actor, ShippingTaskService $tasks, ?string $plannedDate = null): ShippingTask
+    /** @return array{task: ShippingTask, recovered: bool} */
+    public function finish(string $id, int $actor, ShippingTaskService $tasks, ?string $plannedDate = null): array
     {
         $authenticated = $tasks->creationActor();
         abort_unless((int) $authenticated->id === $actor, 403, 'Hồ sơ không thuộc tài khoản đang đăng nhập.');
         return $this->locked(function () use ($id, $actor, $tasks, $plannedDate) {
             $record = $this->owned($id, $actor);
             if ($task = $tasks->creationTask($id)) {
-                return $task;
+                abort_if($task->status === ShippingTask::STATUS_CANCELLED, 409,
+                    'Nhiệm vụ của lần xác nhận này đã hủy. Hãy chọn lại kiện từ danh sách chờ xuất.');
+
+                return ['task' => $task, 'recovered' => true];
             }
             $this->assertShop($record);
             abort_unless($record['state'] === 'issued' && ! empty($record['order_code']), 409, 'Hồ sơ chưa có mã GHN hợp lệ.');
@@ -170,7 +219,7 @@ final class ShippingDispatchDraft
             $record['state'] = 'confirmed';
             $this->save($record);
 
-            return $task;
+            return ['task' => $task, 'recovered' => false];
         });
     }
 
@@ -182,7 +231,8 @@ final class ShippingDispatchDraft
             $record = $this->owned($id, $actor);
             $this->assertShop($record);
             abort_if($tasks->creationTask($id), 409, 'Vận đơn đã liên kết nhiệm vụ.');
-            if ($record['state'] === 'failed' && ! $this->labels->findRemote($record['client_order_code'])) {
+            if ($record['state'] === 'failed' && ! $this->hasCommonCreateError($record)
+                && ! $this->labels->findRemote($record['client_order_code'])) {
                 $record['state'] = 'cancelled';
                 $this->save($record);
 
@@ -210,11 +260,35 @@ final class ShippingDispatchDraft
 
     public function assertUnreserved(Collection $packages, ?string $except = null): void
     {
+        $packageIds = $packages->pluck('id')->all();
         foreach ($this->records() as $record) {
-            abort_if($record['id'] !== $except && $record['state'] !== 'cancelled'
-                && array_intersect($record['package_ids'], $packages->pluck('id')->all()), 409,
-                'Kiện đã có hồ sơ chuẩn bị GHN. Hãy tiếp tục hồ sơ đang mở.');
+            if ($record['id'] === $except || $record['state'] === 'cancelled') {
+                continue;
+            }
+            $overlap = array_values(array_intersect($record['package_ids'], $packageIds));
+            if (! $overlap) {
+                continue;
+            }
+            $taskId = $this->linkedTaskId($record);
+            $released = $taskId ? DB::table('collection_released_exports as released')
+                ->join('exports', 'exports.id', '=', 'released.export_id')
+                ->where('exports.shipping_task_id', $taskId)
+                ->whereIn('released.vn_package_id', $overlap)->distinct()->count('released.vn_package_id') : 0;
+            abort_unless($released === count($overlap), 409,
+                'Kiện vẫn thuộc một hồ sơ GHN chưa được giải phóng. Hãy đối chiếu hồ sơ trước khi xuất.');
         }
+    }
+
+    private function linkedTaskId(array $record): ?int
+    {
+        if (isset($record['task_id'])) {
+            return (int) $record['task_id'];
+        }
+
+        // SQL may have committed before the draft file could be marked confirmed.
+        return $record['state'] === 'issued'
+            ? app(ShippingTaskService::class)->creationTaskId($record['id'], (int) $record['actor'])
+            : null;
     }
 
     public function fingerprint(Collection $packages, int $cod): string
@@ -271,13 +345,23 @@ final class ShippingDispatchDraft
     {
         $payload = json_decode(Crypt::decryptString($record['recipient_payload']), true, flags: JSON_THROW_ON_ERROR);
 
-        return $this->labels->publicFields($record) + ['id' => $record['id'], 'state' => $record['state'],
-            'client_order_code' => $record['client_order_code'], 'error' => $record['error'] ?? null,
+        $state = $record['state'] === 'failed' && $this->hasCommonCreateError($record) ? 'unknown' : $record['state'];
+        $error = $state === 'retry_ready'
+            ? 'GHN chưa tìm thấy mã tham chiếu. Có thể gửi lại cùng mã sau khi kiểm tra thông tin.'
+            : ($record['error'] ?? null);
+
+        return $this->labels->publicFields($record) + ['id' => $record['id'], 'state' => $state,
+            'client_order_code' => $record['client_order_code'], 'error' => $error,
             'task_id' => $record['task_id'] ?? null, 'input' => json_encode($record['input'], JSON_THROW_ON_ERROR),
             'shop_id' => $record['shop_id'], 'pickup_address' => $payload['from_address'],
             'recipient_name' => $payload['to_name'], 'recipient_phone' => $payload['to_phone'],
             'recipient_address' => $payload['to_address'], 'recipient_district' => (string) $payload['to_district_id'],
             'recipient_ward' => (string) $payload['to_ward_code']];
+    }
+
+    private function hasCommonCreateError(array $record): bool
+    {
+        return str_ends_with($record['error'] ?? '', '(SERVER_ERR_COMMON).');
     }
 
     private function records(): iterable

@@ -13,6 +13,7 @@ use App\Services\Orders\ConsignmentIntake;
 use App\Services\Orders\ConsignmentDeclarationItems;
 use App\Services\Orders\ConsignmentPilot;
 use App\Services\Orders\ConsignmentReadiness;
+use App\Services\Orders\ConsignmentWarehouseAddress;
 use App\Services\Orders\CrossBorderShipping;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -34,32 +35,36 @@ class ConsignmentController extends Controller
                 (int) $option['route_id'] === config('consignment.pilot.route_id')
                 && (int) $option['vn_warehouse_id'] === config('consignment.pilot.vn_warehouse_id')
                 && in_array((int) $option['id'], config('consignment.pilot.service_ids'), true)));
-            $rates = ConsignmentPilot::rates();
+            $rates = \App\Services\Orders\ValueAddedCatalogue::enrollmentOffers(\App\Services\Orders\ValueAddedCatalogue::published(approvedOnly: true));
             abort_unless($shipping, 503, 'Kho hoặc tuyến vận chuyển đã thay đổi.');
+
+            $entry = ConsignmentWarehouseAddress::directoryEntry($warehouse, (string) $customer->code, true);
 
             return [
                 'finance_hold' => true,
-                'warehouses' => [['id' => $warehouse->id, 'name' => $warehouse->name, 'customer_code' => $customer->code, 'address' => []]],
+                'warehouses' => $entry['can_declare'] ? [$entry] : [],
+                'warehouse_directory' => [$entry],
                 'services' => $rates, 'storage_policies' => [], 'storage_fee_consent_hash' => null,
                 'shipping_options' => array_map(fn ($option) => $option + ['cn_warehouse_id' => $warehouse->id], $shipping),
-                'notice' => ConsignmentPilot::MESSAGE,
+                'notice' => 'Kho có thể tiếp nhận và xử lý hàng. Đơn cần được kiểm tra trước khi gom lô.',
             ];
         }
-        $warehouses = CnWarehouse::where('status', 'active')->where('consignment_enabled', true)->orderBy('name')->get()
-            ->map(function ($warehouse) use ($customer) {
-                $address = json_decode($warehouse->getRawOriginal('consignment_address') ?? 'null', true, flags: JSON_THROW_ON_ERROR);
-
-                return ['id' => $warehouse->id, 'name' => $warehouse->name, 'customer_code' => $customer->code, 'address' => $address];
-            })->filter(fn ($w) => ! empty($w['address']['recipient']) && ! empty($w['address']['phone']) && ! empty($w['address']['address_zh']))->values()->all();
+        $directory = CnWarehouse::where(fn ($q) => $q->where('consignment_enabled', true)
+            ->orWhereNotNull('consignment_address'))->orderBy('name')->get()
+            ->reject(fn ($warehouse) => ConsignmentWarehouseAddress::isLocalDemo(ConsignmentWarehouseAddress::configured($warehouse))
+                && ! ConsignmentWarehouseAddress::localDemoStandardIntake())
+            ->map(fn ($warehouse) => ConsignmentWarehouseAddress::directoryEntry($warehouse, (string) $customer->code))
+            ->values();
+        $warehouses = $directory->where('can_declare', true)->values()->all();
         $shipping = app(CrossBorderShipping::class)->customerOptions();
         $routes = CrossBorderRoute::whereIn('id', array_column($shipping, 'route_id'))->pluck('cn_warehouse_id', 'id');
 
         $storage = app(\App\Services\Orders\ConsignmentStorage::class);
         $policies = $storage->policySnapshot();
-        return ['warehouses' => $warehouses, 'services' => \App\Services\Orders\ValueAddedCatalogue::published(), 'storage_policies' => $policies,
+        return ['warehouses' => $warehouses, 'warehouse_directory' => $directory->all(), 'services' => \App\Services\Orders\ValueAddedCatalogue::enrollmentOffers(\App\Services\Orders\ValueAddedCatalogue::published(approvedOnly: true)), 'storage_policies' => $policies,
             'storage_fee_consent_hash' => $storage->consentHash($policies),
             'shipping_options' => array_map(fn ($o) => $o + ['cn_warehouse_id' => $routes[$o['route_id']] ?? null], $shipping),
-            'notice' => 'Giá trị khai báo không phải tiền hàng phải thu. Chỉ lập cọc vận chuyển sau khi nhận đủ và hoàn tất cân đo, dịch vụ.'];
+            'notice' => 'Quý khách thanh toán phí vận chuyển và dịch vụ khi hàng về kho Việt Nam.'];
     }
 
     public function index(Request $request): array
@@ -76,9 +81,12 @@ class ConsignmentController extends Controller
                     ->orWhereHas('orderTrackings', fn ($trackings) => $trackings->where('tracking_number', 'like', $like)));
             })->latest('id')->paginate(10);
         $states = app(ConsignmentReadiness::class)->inspectPage($page->getCollection());
+        $transport = app(\App\Services\Customer\CustomerCustomsJourney::class)
+            ->forOrders($page->getCollection(), (int) $request->user('customer')->customer_id);
 
         return $page->through(fn (Order $order) => $order->only(['id', 'order_code', 'status', 'created_at']) + [
             'progress' => $this->publicProgress($states[$order->id]['assembly'] ?? []),
+            'transport' => $transport[$order->id] ?? null,
         ])->toArray() + ['stats' => ['total' => $counts->sum(), 'receiving' => (int) $counts->get('waiting_cn_warehouse', 0),
             'processing' => $counts->only(['receiving', 'shipped', 'arrived_vn', 'delivering'])->sum(),
             'completed' => $counts->only(['completed', 'delivered'])->sum()]];
@@ -107,25 +115,46 @@ class ConsignmentController extends Controller
         $declaration['warehouse_snapshot'] = Arr::except($declaration['warehouse_snapshot'] ?? [], ['vn_delivery_address']);
         $readiness['reasons'] = array_map(function ($reason) use ($requests) {
             if (preg_match('/^Dịch vụ #(\d+) chưa hoàn thành cho kiện #(\d+)\.$/u', $reason, $match)) {
-                $name = $requests->firstWhere('id', (int) $match[1])?->price_snapshot['name'] ?? 'dịch vụ đã đăng ký';
+                $service = $requests->firstWhere('id', (int) $match[1]);
+                $name = $service?->price_snapshot['name'] ?? 'dịch vụ đã đăng ký';
+                $task = $service?->tasks->firstWhere('cn_package_id', (int) $match[2]);
+                if ($task?->status === 'in_progress' && ! empty($task->calculation_snapshot['warehouse_only_finance_pending'])) {
+                    return 'Kiện #'.$match[2].' đã thực hiện '.$name.', chờ xác nhận chi phí.';
+                }
                 return 'Kiện #'.$match[2].' đang chờ hoàn thành '.$name.'.';
             }
             return $reason;
         }, $readiness['reasons']);
 
-        return ['order' => $owned->load('items')->only(['id', 'order_code', 'status', 'note', 'created_at', 'items']),
+        $customerId = (int) $request->user('customer')->customer_id;
+        $owned->loadMissing('items');
+        $transport = app(\App\Services\Customer\CustomerCustomsJourney::class)->forOrders(collect([$owned]), $customerId, detailed: true)[$owned->id] ?? null;
+        $packageIds = collect($transport['packages'] ?? [])->pluck('package_id');
+
+        return ['order' => $owned->only(['id', 'order_code', 'status', 'note', 'created_at', 'items']),
+            'transport' => $transport, 'import_tax' => app(\App\Services\Customer\CustomerImportTax::class)
+                ->forOrder($owned, $customerId, $transport['packages'] ?? []),
             'declaration' => $declaration, 'delivery_address' => $record->deliveryAddress(),
             'shipping' => ['cn' => $record->cnWarehouse?->name, 'vn' => DB::table('vn_warehouses')->where('id', $record->vn_warehouse_id)->value('name'),
                 'route' => DB::table('cross_border_routes')->where('id', $record->route_id)->value('name'),
                 'service' => DB::table('cross_border_services')->where('id', $record->transport_service_id)->value('name')],
             'readiness' => Arr::except($readiness, ['assembly', 'package_ids']),
-            'progress' => $this->publicProgress($assembly) + ['trackings' => $assembly['trackings']->map(fn ($row) => Arr::only($row, ['id', 'complete', 'package_ids'])),
-                'packages' => collect($assembly['packages'])->map(fn ($row) => Arr::only($row, ['id', 'status', 'intake', 'received_at']))],
+            'progress' => $this->publicProgress($assembly) + ['trackings' => $assembly['trackings']->map(fn ($row) => Arr::only($row, ['id', 'complete']) + [
+                'package_ids' => collect($row['package_ids'])->intersect($packageIds)->values()->all(),
+            ]), 'packages' => collect($assembly['packages'])->filter(fn ($row) => $packageIds->contains($row['id']))
+                ->map(fn ($row) => Arr::only($row, ['id', 'status', 'intake', 'received_at'])
+                    + ['has_final_measurement' => $row['final'] !== null])->values()],
+            'freight_preview' => app(\App\Services\Orders\ConsignmentEstimate::class)->forOrder($owned, $assembly),
+            'deposit_required' => ! \App\Services\Payments\ConsignmentShippingDeposit::settlementOnly($record),
             'finance_hold' => ConsignmentPilot::financeHeld($owned),
+            'fee_consents' => app(\App\Services\Fees\ConsignmentPriceConsent::class)->customerViews($owned),
             'can_edit_trackings' => app(\App\Services\Orders\ConsignmentTracking::class)->editable($owned),
-            'storage' => app(\App\Services\Orders\ConsignmentStorage::class)->inspect($owned),
+            'storage' => collect(app(\App\Services\Orders\ConsignmentStorage::class)->inspect($owned))
+                ->filter(fn ($row) => $packageIds->contains($row['cn_package_id']))->values(),
             'trackings' => $owned->orderTrackings()->with('trackingItems')->get(),
             'declared_items' => $declarations->list($owned),
+            'declared_totals' => $declarations->totals($owned),
+            'vnd_supplement_allowed' => $declarations->vndSupplementAllowed($owned),
             'shipping_deposit' => $this->depositSummary($owned),
             'settlement_vouchers' => \App\Models\PaymentVoucher::where('customer_id', $owned->customer_id)->where('voucher_type', 'shipping')
                 ->whereNull('cancelled_at')->where(fn ($q) => $q->where('order_id', $order)
@@ -133,8 +162,9 @@ class ConsignmentController extends Controller
                 ->latest('id')->get()->map(fn ($voucher) => $voucher->only(['id', 'voucher_code', 'status', 'total_amount', 'paid_amount', 'remaining_amount'])),
             'value_added_options' => \App\Services\Orders\ValueAddedCatalogue::customerOptions($owned),
             'services' => $requests->map(fn ($r) => ['id' => $r->id, 'name' => $r->price_snapshot['name'], 'status' => $r->status, 'scope' => $r->scope,
-                'tasks' => $r->tasks->map(fn ($t) => \App\Services\Fees\ValueAddedCustomerView::task($t, $r))]),
-            'measurements' => CnPackageMeasurement::whereIn('cn_package_id', $owned->cnPackages()->select('id'))->orderBy('id')->get()->map(fn ($m) => $m->only(['id', 'cn_package_id', 'stage', 'weight_kg', 'length_cm', 'width_cm', 'height_cm', 'volume_m3', 'volumetric_kg', 'chargeable_kg', 'measured_at']))];
+                'tasks' => $r->tasks->filter(fn ($t) => ! $t->cn_package_id || $packageIds->contains($t->cn_package_id))
+                    ->map(fn ($t) => \App\Services\Fees\ValueAddedCustomerView::task($t, $r))->values()]),
+            'measurements' => CnPackageMeasurement::whereIn('cn_package_id', $packageIds)->orderBy('id')->get()->map(fn ($m) => $m->only(['id', 'cn_package_id', 'stage', 'weight_kg', 'length_cm', 'width_cm', 'height_cm', 'volume_m3', 'volumetric_kg', 'chargeable_kg', 'measured_at']))];
     }
 
     private function publicProgress(array $state): array
@@ -183,7 +213,12 @@ class ConsignmentController extends Controller
     public function amend(Request $request, int $order): array
     {
         abort_if($this->available($request), 409, ConsignmentPilot::MESSAGE);
-        $row = app(\App\Services\Orders\ConsignmentAmendment::class)->amend($this->owned($request, $order), $request->all(), (int) $request->user('customer')->id, null);
+        $owned = $this->owned($request, $order);
+        $account = (int) $request->user('customer')->id;
+        if (array_key_exists('vnd_supplement', $request->all())) {
+            return app(\App\Services\Orders\ConsignmentDeclarationItems::class)->supplementVnd($owned, $account, $request->all());
+        }
+        $row = app(\App\Services\Orders\ConsignmentAmendment::class)->amend($owned, $request->all(), $account, null);
         return ['order' => $row->only(['id', 'order_code', 'items'])];
     }
 
@@ -215,8 +250,9 @@ class ConsignmentController extends Controller
 
     private function available(Request $request): bool
     {
-        $pilot = ConsignmentPilot::customer($request->user('customer'));
-        abort_unless(($pilot || config('consignment.enabled') === true) && Schema::hasTable('order_consignment_details'), 503, 'Dịch vụ ký gửi đang được chuẩn bị. Vui lòng liên hệ hỗ trợ.');
+        $enabled = config('consignment.enabled') === true;
+        $pilot = ! $enabled && ConsignmentPilot::customer($request->user('customer'));
+        abort_unless(($pilot || $enabled) && Schema::hasTable('order_consignment_details'), 503, 'Dịch vụ ký gửi đang được chuẩn bị. Vui lòng liên hệ hỗ trợ.');
 
         return $pilot;
     }

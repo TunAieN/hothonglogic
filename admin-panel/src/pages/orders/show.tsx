@@ -1,3 +1,5 @@
+import {feeRequest} from '../shipping-rates/purchaseFeeApi';
+import type {Fee as PurchaseQuote} from './components/PurchaseFeePanel';
 import { ConsignmentOrderDetails } from '../consignments/ConsignmentOrderDetails';
 import { usePurchaseIntake, receivePurchaseOrder } from './usePurchaseIntake';
 import { PurchaseIntakeSummary } from './components/PurchaseIntakeSummary';
@@ -1002,9 +1004,10 @@ const PurchaseOrderShow = () => {
   const canOpenConfirmModal = pendingIntake && intakeComplete;
   const intakePrimaryAction = pendingIntake ? {label: intakeComplete ? "Thiết lập đặt cọc" : "Xác nhận và tiếp nhận đơn", enabled: !!(intakeComplete ? purchasePacket?.can_setup_deposit : purchasePacket?.can_confirm)} : null;
   const canOpenDepositModal = normalizedOrderStatus === "awaiting_deposit";
-  const canStartPurchasing = normalizedOrderStatus === "deposited";
-  const canConfirmPurchased = normalizedOrderStatus === "purchasing";
-  const canManageTrackings = [
+  const purchaseHeld = record?.refund_cancellation?.active === true;
+  const canStartPurchasing = !purchaseHeld && normalizedOrderStatus === "deposited";
+  const canConfirmPurchased = !purchaseHeld && normalizedOrderStatus === "purchasing";
+  const canManageTrackings = !purchaseHeld && [
     "awaiting_tracking",
     "waiting_cn_warehouse",
   ].includes(normalizedOrderStatus ?? "");
@@ -1019,7 +1022,8 @@ const PurchaseOrderShow = () => {
 
     setManualDepositAmount(depositRemainingAmount);
   }, [depositRemainingAmount, hasDepositRequest, isDepositModalOpen]);
-  const primaryAction = getOrderPrimaryAction(normalizedOrderStatus);
+  const sourcePrimaryAction = getOrderPrimaryAction(normalizedOrderStatus);
+  const primaryAction = { ...sourcePrimaryAction, enabled: sourcePrimaryAction.enabled && !purchaseHeld };
 
   const handleUpdateOrderStatus = async (
     nextStatus: string,
@@ -1039,13 +1043,34 @@ const PurchaseOrderShow = () => {
       await query.refetch();
       onSuccessCallback?.();
     } catch (error) {
+      if (isConfirmModalOpen) {
+        setFeeReview(undefined);
+        setPolicyReloadKey(v => v+1);
+      }
       messageApi.error(error instanceof Error ? error.message : "Cập nhật trạng thái đơn hàng thất bại.");
       throw error;
     } finally {
       setIsUpdatingStatus(false);
     }
   };
+  const [feeReview, setFeeReview] = useState<{id:string; fee?:PurchaseQuote; error?:string}>();
+  useEffect(() => {
+    setFeeReview(undefined);
+    if (!isConfirmModalOpen || !record?.id) return;
+    let live = true;
+    const id = String(record.id);
+    feeRequest<PurchaseQuote>('orders/' + id).then(fee => {
+      if (live) setFeeReview({id,fee});
+    }).catch(e => { if (live) setFeeReview({id,error:e.message}); });
+    return () => {live=false;};
+  }, [isConfirmModalOpen, record?.id, policyReloadKey]);
+  const reviewed = feeReview?.id === String(record?.id) ? feeReview : undefined;
   const handleConfirmOrder = async () => {
+    if (!reviewed?.fee || reviewed.fee.status === 'unavailable') {
+      messageApi.warning('Cần tải lại dự toán phí trước khi xác nhận.');
+      setPolicyReloadKey(v => v+1);
+      return;
+    }
     if(!purchasePacket?.can_setup_deposit){messageApi.error(purchasePacket?.confirmation_block_reason||'Cần tiếp nhận đơn trước khi thiết lập đặt cọc.');return;}
     if (!riskLevel || !riskReason.trim()) {
       messageApi.error("Vui lòng chọn mức rủi ro và nhập lý do đánh giá.");
@@ -1062,6 +1087,7 @@ const PurchaseOrderShow = () => {
       return;
     }
     const policyValues = {
+      purchase_fee_token: reviewed.fee.status === 'estimated' ? reviewed.fee.quote_token : undefined,
       confirmation_key: confirmationKey,
       risk_level: riskLevel,
       risk_reason: riskReason.trim(),
@@ -1330,6 +1356,7 @@ const PurchaseOrderShow = () => {
   };
 
   const openTrackingManager = () => {
+    if (purchaseHeld) { messageApi.warning("Đơn đang xử lý hoàn tiền và hủy đơn; tạm dừng mua hàng và cập nhật vận đơn."); return; }
     const drafts = buildTrackingDrafts(orderTrackings);
     setTrackingDrafts(drafts);
     setActiveTrackingKey(undefined);
@@ -1338,6 +1365,7 @@ const PurchaseOrderShow = () => {
   };
 
   const openTaobaoPurchaseModal = () => {
+    if (purchaseHeld) { messageApi.warning("Đơn đang xử lý hoàn tiền và hủy đơn; tạm dừng mua hàng và cập nhật vận đơn."); return; }
     setIsTaobaoPurchaseModalOpen(true);
     void loadTaobaoPurchaseProgress();
   };
@@ -1446,6 +1474,7 @@ const PurchaseOrderShow = () => {
   };
 
   const handlePrimaryAction = async () => {
+    if (purchaseHeld) { messageApi.warning("Đơn đang xử lý hoàn tiền và hủy đơn; tạm dừng mua hàng và cập nhật vận đơn."); return; }
     if (pendingIntake && !intakeComplete) {
       if (!record?.id || !purchasePacket?.can_confirm || isUpdatingStatus) return;
       setIsUpdatingStatus(true);
@@ -1550,6 +1579,8 @@ const PurchaseOrderShow = () => {
   return (
     <>
       {contextHolder}
+      {record?.refund_cancellation?.active && <Alert type="warning" showIcon message="Đang xử lý hoàn tiền và hủy đơn" description="Đơn hàng đang được xử lý yêu cầu hủy. Tạm dừng thao tác mua hàng cho đến khi có kết quả." />}
+
       <Show
         breadcrumb={false}
         isLoading={isLoading}
@@ -2254,6 +2285,7 @@ const PurchaseOrderShow = () => {
         )}
       </Show>
       <OrderConfirmationModal
+        feeReview={reviewed}
         open={isConfirmModalOpen}
         order={record}
         loading={isUpdatingStatus}

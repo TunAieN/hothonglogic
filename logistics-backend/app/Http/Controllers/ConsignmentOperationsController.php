@@ -78,11 +78,20 @@ class ConsignmentOperationsController extends Controller
             $performers = \App\Models\User::whereIn('id', $requests->flatMap->tasks->pluck('performed_by')->filter()->unique())->pluck('name', 'id');
             foreach ($requests->flatMap->tasks as $task) $task->setAttribute('performer', $performers->get($task->performed_by));
         }
+        $consents = app(\App\Services\Fees\ConsignmentPriceConsent::class);
+        $consentHistory = $row->service_order_kind === 'consignment'
+            ? $consents->adminHistory($requests->flatMap->tasks->pluck('id')->all())
+            : collect();
         foreach ($requests as $service) foreach ($service->tasks as $task) {
-            $task->setAttribute('pending_evidence', $task->status === 'completed' ? [] : array_values(array_filter(Storage::disk('local')->files('service-evidence/'.$task->id), fn ($path) => $this->validEvidencePath($path, $task->id))));
+            $task->setAttribute('fee_consent_history', $consentHistory->get($task->id, []));
+            $task->setAttribute('pricing', app(\App\Services\Fees\ValueAddedService::class)->pricingState($task, $service));
+            $task->setAttribute('fee_consent', $consents->adminView($row, $service, $task, (int) $actor->id));
+            $task->setAttribute('pending_evidence', $task->status === 'completed' || ! empty($task->calculation_snapshot['work_confirmed_at'])
+                ? [] : array_values(array_filter(Storage::disk('local')->files('service-evidence/'.$task->id), fn ($path) => $this->validEvidencePath($path, $task->id))));
         }
         $permission = app(PermissionService::class);
         $financeHeld = ConsignmentPilot::financeHeld($row);
+        $readiness = $row->service_order_kind === 'consignment' ? app(ConsignmentReadiness::class)->inspect($row) : null;
         $history = collect();
         $archived = ConsignmentPilot::archived($row);
         if ($detail && $permission->allows($actor, 'audit_logs.read')) {
@@ -130,7 +139,12 @@ class ConsignmentOperationsController extends Controller
         return ['order' => $row, 'detail' => $detail, 'batch_block_reason' => $batchBlock,
             'delivery_address' => $detail?->deliveryAddress(),
             'shipping' => $shipping, 'financial' => $financial, 'history' => $history,
+            'deposit_required' => $detail ? ! ConsignmentShippingDeposit::settlementOnly($detail) : null,
             'finance_hold' => $financeHeld, 'archive_notice' => $archived ? ConsignmentPilot::LEGACY_MESSAGE : null,
+            'pilot_warehouse_work_packages' => $financeHeld && $permission->allows($actor, 'cn_packages.update')
+                ? $row->cnPackages->filter(fn ($package) => ConsignmentPilot::canRecordWarehouseWork($row, $package, (int) $actor->id))
+                    ->pluck('id')->values()->all() : [],
+            'can_confirm_service_cost' => ! $financeHeld && $permission->allows($actor, 'payment_vouchers.update'),
             'can_edit_trackings' => $detail && $permission->allows($actor, 'orders.update')
                 && app(\App\Services\Orders\ConsignmentTracking::class)->editable($row),
             'tracking_revision' => $detail ? app(\App\Services\Orders\ConsignmentTracking::class)->revision($row) : null,
@@ -144,7 +158,8 @@ class ConsignmentOperationsController extends Controller
             'service_proposal_options' => app(PermissionService::class)->allows($actor, 'cn_packages.update')
                 && $row->cnPackages->contains(fn ($package) => $package->received_at !== null)
                 ? (\App\Services\Orders\ValueAddedCatalogue::customerOptions($row)['services'] ?? []) : [],
-            'readiness' => $row->service_order_kind === 'consignment' ? app(ConsignmentReadiness::class)->inspect($row) : null,
+            'readiness' => $readiness,
+            'freight_preview' => $readiness ? app(\App\Services\Orders\ConsignmentEstimate::class)->forOrder($row, $readiness['assembly']) : null,
             'storage' => $row->service_order_kind === 'consignment' ? app(\App\Services\Orders\ConsignmentStorage::class)->inspect($row) : [],
             'services' => $requests, 'measurements' => CnPackageMeasurement::whereIn('cn_package_id', $row->cnPackages->modelKeys())->orderBy('id')->get()];
     }
@@ -215,24 +230,38 @@ class ConsignmentOperationsController extends Controller
         return $receiving->measure($package, $request->user()->id, $request->all())->toArray();
     }
 
+    public function sendFeeConsent(Request $request, int $task): array
+    {
+        $data = $request->validate(['fingerprint' => 'required|string|regex:/\A[a-f0-9]{64}\z/']);
+        return app(\App\Services\Fees\ConsignmentPriceConsent::class)->send($task, (int) $request->user()->id, $data['fingerprint']);
+    }
+
     public function complete(Request $request, int $task): array
     {
-        $data = $request->validate(['evidence' => 'required|array|min:1|max:20', 'evidence.*' => 'required|string']);
+        $data = $request->validate(['evidence' => 'required|array|min:1|max:20', 'evidence.*' => 'required|string|distinct']);
         return DB::transaction(function () use ($request, $task, $data) {
             $hint = OrderServiceTask::findOrFail($task);
             $order = Order::lockForUpdate()->findOrFail(OrderServiceRequest::findOrFail($hint->request_id)->order_id);
-            abort_if(ConsignmentPilot::financeHeld($order), 409, ConsignmentPilot::MESSAGE);
+            $warehouseOnly = ConsignmentPilot::financeHeld($order);
             $work = OrderServiceTask::lockForUpdate()->findOrFail($task);
             if ($order->service_order_kind === 'consignment') {
                 $package = CnPackage::lockForUpdate()->findOrFail($work->cn_package_id);
                 ConsignmentAccess::staff($request->user()->id, 'cn_packages.update', (int) $package->warehouse_id);
+                if ($warehouseOnly) {
+                    abort_unless(ConsignmentPilot::canRecordWarehouseWork($order, $package, (int) $request->user()->id),
+                        409, 'Chưa có phê duyệt xử lý vật lý cho kiện này.');
+                } elseif ($request->filled('confirmed_cost_vnd')) {
+                    app(PermissionService::class)->authorize($request->user(), 'payment_vouchers.update');
+                }
                 $receiving = app(\App\Services\Warehouses\China\ConsignmentReceiving::class);
                 $state = $receiving->packageState($order, (int) $package->id);
                 abort_unless($state['verification'] && $state['status'] !== 'incident', 422, 'Xác minh hàng và xử lý sự cố trước khi thực hiện dịch vụ.');
                 $receiving->snapshotIntake($package, $request->user()->id);
             }
             foreach ($data['evidence'] as $path) abort_unless($this->validEvidencePath($path, $task) && Storage::disk('local')->exists($path), 422, 'Hình ảnh bằng chứng chưa được tải lên đúng nhiệm vụ.');
-            return app(\App\Services\Fees\ValueAddedService::class)->complete($task, $request->user()->id, $request->all())->toArray();
+            $fees = app(\App\Services\Fees\ValueAddedService::class);
+            return ($warehouseOnly ? $fees->recordHeldWarehouseWork($task, $request->user()->id, $request->all())
+                : $fees->complete($task, $request->user()->id, $request->all()))->toArray();
         }, 3);
     }
 
@@ -244,34 +273,51 @@ class ConsignmentOperationsController extends Controller
         $written = [];
         try {
         return DB::transaction(function () use ($request, $task, $data, $orderId, &$written) {
-            Order::lockForUpdate()->findOrFail($orderId);
+            $order = Order::lockForUpdate()->findOrFail($orderId);
             $row = OrderServiceTask::lockForUpdate()->findOrFail($task);
             $package = CnPackage::findOrFail($row->cn_package_id);
             ConsignmentAccess::staff($request->user()->id, 'cn_packages.update', (int) $package->warehouse_id);
+            abort_if(ConsignmentPilot::financeHeld($order)
+                && ! ConsignmentPilot::canRecordWarehouseWork($order, $package, (int) $request->user()->id),
+                409, 'Chưa có phê duyệt xử lý vật lý cho kiện này.');
+            if ($order->service_order_kind === 'consignment') {
+                $state = app(\App\Services\Warehouses\China\ConsignmentReceiving::class)->packageState($order, (int) $package->id);
+                abort_unless($state['verification'] && $state['status'] !== 'incident', 422, 'Cần xác minh hàng và xử lý sự cố trước khi tải ảnh dịch vụ.');
+            }
             abort_unless(in_array($row->status, ['waiting', 'in_progress', 'incident'], true), 409, 'Nhiệm vụ không còn nhận ảnh mới.');
             abort_if($row->calculation_snapshot['work_confirmed_at'] ?? null, 409, 'Bằng chứng công việc đã được xác nhận, không thêm ảnh trực tiếp.');
             $disk = Storage::disk('local');
             $existing = $disk->files('service-evidence/'.$task);
-            abort_if(count($existing) + count($data['images']) > 20, 422, 'Mỗi nhiệm vụ lưu tối đa 20 ảnh; bỏ ảnh chưa dùng trước khi tải thêm.');
+            $byHash = [];
+            foreach ($existing as $path) {
+                if ($this->validEvidencePath($path, $task)) $byHash[hash_file('sha256', $disk->path($path))] = $path;
+            }
             $bytes = array_sum(array_map(fn ($file) => $file->getSize(), $data['images']));
             $free = disk_free_space(storage_path());
             abort_unless($free !== false && $free - $bytes >= 3 * 1024 ** 3, 503, 'Không đủ dung lượng an toàn để lưu ảnh.');
             $paths = []; $files = [];
             try {
                 foreach ($data['images'] as $file) {
+                    $fingerprint = hash_file('sha256', $file->getRealPath());
+                    if (isset($byHash[$fingerprint])) {
+                        $paths[] = $byHash[$fingerprint];
+                        continue;
+                    }
+                    abort_if(count($existing) + count($written) >= 20, 422, 'Mỗi nhiệm vụ lưu tối đa 20 ảnh; bỏ ảnh chưa dùng trước khi tải thêm.');
                     $path = $file->store('service-evidence/'.$task, 'local');
                     abort_unless($path, 503, 'Chưa lưu được ảnh bằng chứng.');
                     $paths[] = $path;
                     $written[] = $path;
+                    $byHash[$fingerprint] = $path;
                     $files[] = ['path' => $path, 'bytes' => $file->getSize(), 'sha256' => hash_file('sha256', $disk->path($path))];
                 }
                 \App\Models\AuditLog::create(['user_id' => $request->user()->id, 'action' => 'service_evidence_uploaded', 'entity_type' => 'OrderServiceTask', 'entity_id' => $task,
                     'after_data' => ['files' => $files], 'created_at' => now()]);
             } catch (\Throwable $error) {
-                foreach ($paths as $path) $disk->delete($path);
+                foreach ($written as $path) $disk->delete($path);
                 throw $error;
             }
-            return ['paths' => $paths, 'total_images' => count($existing) + count($paths)];
+            return ['paths' => array_values(array_unique($paths)), 'total_images' => count($existing) + count($written)];
         });
         } catch (\Throwable $error) {
             foreach ($written as $path) Storage::disk('local')->delete($path);

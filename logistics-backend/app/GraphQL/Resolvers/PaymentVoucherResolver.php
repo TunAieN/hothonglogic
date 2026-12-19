@@ -13,6 +13,7 @@ use App\Services\Payments\CustomerFinanceService;
 use App\Services\Payments\CustomerNotificationService;
 use App\Services\Payments\DepositPaymentAutomationService;
 use App\Services\Payments\PaymentVoucherService;
+use App\Support\BusinessDay;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
@@ -78,6 +79,19 @@ class PaymentVoucherResolver
         return $this->service->eligiblePackages($args['filter'] ?? []);
     }
 
+    public function taxReadiness($_, array $args): array
+    {
+        $ids = Validator::make($args, [
+            'package_ids' => ['required', 'array', 'min:1', 'max:200'],
+            'package_ids.*' => ['required', 'integer', 'distinct', 'min:1'],
+        ])->validate()['package_ids'];
+        $packages = $this->service->eligiblePackages()->whereKey($ids)->get();
+        $rows = app(\App\Services\Payments\VoucherImportTax::class)->eligibility($packages);
+
+        return array_map(fn ($id) => $rows[$id] ?? ['package_id' => $id, 'batch_id' => null, 'state' => 'not_applicable',
+            'eligible' => false, 'reason' => 'package_unavailable', 'message' => 'Vận đơn không còn trong danh sách chờ lập phiếu. Vui lòng tải lại.'], $ids);
+    }
+
     public function preview($_, array $args): array
     {
         return $this->service->preview($args['input'] ?? []);
@@ -98,8 +112,7 @@ class PaymentVoucherResolver
             ->when($filter['status'] ?? null, fn ($query, $value) => $query->where('status', $value))
             ->when($filter['voucher_code'] ?? null, fn ($query, $value) => $query->where('voucher_code', 'like', '%'.trim($value).'%'))
             ->when($filter['created_by'] ?? null, fn ($query, $value) => $query->where('created_by', $value))
-            ->when($filter['created_from'] ?? null, fn ($query, $value) => $query->whereDate('created_at', '>=', $value))
-            ->when($filter['created_to'] ?? null, fn ($query, $value) => $query->whereDate('created_at', '<=', $value))
+            ->tap(fn ($query) => BusinessDay::constrain($query, 'created_at', $filter['created_from'] ?? null, $filter['created_to'] ?? null))
             ->orderByDesc('created_at');
     }
 

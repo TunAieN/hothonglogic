@@ -9,7 +9,7 @@ export function MainKpis({ report }: { report: FinancialReport }) {
     { key: 'payable', title: 'Tổng tiền theo phiếu phát sinh', value: metric(report, 'payable'), hint: 'Phiếu tạo trong kỳ, sau các khoản cấn trừ', icon: <FileTextOutlined />, tone: 'blue' },
     { key: 'cash', title: 'Tiền thực nhận trong kỳ', value: metric(report, 'cash'), hint: 'Gồm tiền cọc, thanh toán phiếu và nạp ví', icon: <WalletOutlined />, tone: 'green' },
     { key: 'remaining', title: 'Số dư còn phải thu', value: metric(report, 'remaining'), hint: 'Số dư hiện tại của các phiếu thuộc kỳ này', icon: <DollarOutlined />, tone: 'amber' },
-    { key: 'freight', title: 'Cước vận chuyển Trung–Việt', value: fee(report, 'weight_fee', 'shipping_fee'), hint: 'Chưa gồm phí giao nội địa và phụ phí', icon: <InboxOutlined />, tone: 'violet' },
+    { key: 'services', title: 'Doanh thu dịch vụ', value: metric(report, 'services'), hint: 'Phí dịch vụ sau điều chỉnh theo ngày lập phiếu', icon: <InboxOutlined />, tone: 'violet' },
   ];
   return <div className="bi-kpis">{rows.map(row => {
     const change = report.metrics.find(m => m.key === row.key)?.changePercent;
@@ -28,6 +28,7 @@ export function SecondaryMetrics({ report }: { report: FinancialReport }) {
       <span>Tiền cọc <b>{money(metric(report, 'deposit_received'))}</b></span>
       <span>Nạp ví <b>{money(metric(report, 'wallet_topup'))}</b></span>
       <Tooltip title="Các khoản đã khấu trừ hoặc cấn trừ trên phiếu, không phải khoản tiền mới nhận"><span>Cấn trừ <b>{money(metric(report, 'adjustments'))}</b></span></Tooltip>
+      <span>Cước Trung–Việt <b>{money(fee(report, "weight_fee", "shipping_fee"))}</b></span>
       <span>Phụ phí <b>{money(fee(report, 'surcharge'))}</b></span>
       <span>Dịch vụ gia tăng <b>{money(metric(report, 'vasRevenue'))}</b></span>
       <Tooltip title="Để trống khi còn dịch vụ chưa xác nhận giá vốn. Giá vốn bằng 0 vẫn là dữ liệu đã xác nhận."><span>Giá vốn dịch vụ <b>{money(metric(report, 'vasConfirmedCost'))}</b></span></Tooltip>

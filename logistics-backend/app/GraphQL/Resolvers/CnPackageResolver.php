@@ -28,6 +28,12 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class CnPackageResolver
 {
+    public function recordedOrderKind(\App\Models\CnPackage $package): ?string
+    {
+        $kind = $package->order?->service_order_kind;
+        return in_array($kind, ['purchase', 'consignment'], true) ? $kind : null;
+    }
+
     public function __construct(
         private readonly PermissionService $permissions,
         private readonly CnPackageTrackingInputPolicy $trackingInputPolicy,
@@ -64,18 +70,33 @@ class CnPackageResolver
             ->filter(fn (User $user) => $this->isEligibleReceiver($user))
             ->values();
 
-        return ['warehouses' => $warehouses, 'receivers' => $receivers];
+        $actor = Auth::user();
+        $receivingWarehouses = $actor instanceof User && $this->isEligibleReceiver($actor)
+            ? $warehouses->filter(fn (CnWarehouse $warehouse) => $this->canReceiveAtWarehouse($actor, (int) $warehouse->id))->values()
+            : [];
+
+        return ['warehouses' => $warehouses, 'receiving_warehouses' => $receivingWarehouses, 'receivers' => $receivers];
     }
 
     public function create($_, array $args): CnPackage
     {
         BusinessWriteGuard::assertEnabled(__METHOD__);
+
+        $receiver = Auth::user();
+        if (! $receiver instanceof User) {
+            throw new CnPackageWarehouseException(401, 'Vui lòng đăng nhập để nhập kiện hàng.');
+        }
+        if (! $this->isEligibleReceiver($receiver)) {
+            throw new CnPackageWarehouseException(403, 'Tài khoản hiện tại không có quyền nhập kiện tại kho Trung Quốc.');
+        }
         $this->assertReceiverSchemaReady();
 
-        return $this->runPackageWrite(function () use ($args) {
+        return $this->runPackageWrite(function () use ($args, $receiver) {
             $input = $args['input'];
             $warehouse = $this->resolveWarehouse($input);
-            $receiver = $this->resolveReceiver($input['receiver_user_id'] ?? null);
+            if (! $this->canReceiveAtWarehouse($receiver, (int) $warehouse->id)) {
+                throw new CnPackageWarehouseException(403, 'Bạn không được phân công kho này.');
+            }
             $trackingNumber = $this->normalizeTrackingNumber($input['tracking_number'] ?? null);
 
             if ($trackingNumber === null) {
@@ -97,9 +118,6 @@ class CnPackageResolver
             $actualLength = array_key_exists('actual_length', $input) ? $this->normalizeFloat($input['actual_length']) : null;
             $actualWidth = array_key_exists('actual_width', $input) ? $this->normalizeFloat($input['actual_width']) : null;
             $actualHeight = array_key_exists('actual_height', $input) ? $this->normalizeFloat($input['actual_height']) : null;
-            $volume = $this->calculateVolume($actualLength, $actualWidth, $actualHeight, $input['volume'] ?? null);
-            $volumetricWeight = $this->calculateVolumetricWeight($actualLength, $actualWidth, $actualHeight, $input['volumetric_weight'] ?? null);
-            $chargeableWeight = $this->calculateChargeableWeight($weight, $volumetricWeight, $input['chargeable_weight'] ?? null);
 
             $package = CnPackage::query()->create([
                 'warehouse_id' => $warehouse->id,
@@ -114,13 +132,10 @@ class CnPackageResolver
                 'actual_length' => $actualLength,
                 'actual_width' => $actualWidth,
                 'actual_height' => $actualHeight,
-                'volume' => $volume,
-                'volumetric_weight' => $volumetricWeight,
-                'chargeable_weight' => $chargeableWeight,
                 'note' => $this->normalizeOptionalString($input['note'] ?? null),
                 'status' => $matchedTracking ? 'matched' : 'unmatched',
                 'package_condition' => $this->normalizeOptionalString($input['package_condition'] ?? null) ?? 'normal',
-                'created_by' => Auth::id(),
+                'created_by' => $receiver->id,
                 'received_at' => $receivedAt,
             ]);
 
@@ -151,15 +166,10 @@ class CnPackageResolver
             }
 
             $warehouse = null;
-            $receiver = null;
 
             if (! empty($input['warehouse_id']) || ! empty($input['warehouse_name']) || ! empty($input['warehouse_code'])) {
                 $warehouse = $this->resolveWarehouse($input);
                 $this->assertConsignmentWarehouseAccess($package->order_id, (int) $warehouse->id, 'cn_packages.update');
-            }
-
-            if (array_key_exists('receiver_user_id', $input)) {
-                $receiver = $this->resolveReceiver($input['receiver_user_id']);
             }
 
             if (array_key_exists('tracking_number', $input)
@@ -173,14 +183,17 @@ class CnPackageResolver
             $actualLength = array_key_exists('actual_length', $input) ? $this->normalizeFloat($input['actual_length']) : $package->actual_length;
             $actualWidth = array_key_exists('actual_width', $input) ? $this->normalizeFloat($input['actual_width']) : $package->actual_width;
             $actualHeight = array_key_exists('actual_height', $input) ? $this->normalizeFloat($input['actual_height']) : $package->actual_height;
-            $volume = $this->calculateVolume($actualLength, $actualWidth, $actualHeight, array_key_exists('volume', $input) ? $input['volume'] : $package->volume);
-            $volumetricWeight = $this->calculateVolumetricWeight($actualLength, $actualWidth, $actualHeight, array_key_exists('volumetric_weight', $input) ? $input['volumetric_weight'] : $package->volumetric_weight);
-            $chargeableWeight = $this->calculateChargeableWeight($weight, $volumetricWeight, array_key_exists('chargeable_weight', $input) ? $input['chargeable_weight'] : $package->chargeable_weight);
+            \App\Services\Shipping\ParcelDimensions::validateReceiving([
+                'weight' => $weight, 'actual_length' => $actualLength, 'actual_width' => $actualWidth, 'actual_height' => $actualHeight,
+            ]);
+            $measurementsChanged = $weight !== $package->weight || $actualLength !== $package->actual_length
+                || $actualWidth !== $package->actual_width || $actualHeight !== $package->actual_height;
+            if ($measurementsChanged && \App\Models\CnPackageMeasurement::where('cn_package_id', $package->id)->exists()) {
+                throw new CnPackageInputException('Kiện đã có lịch sử cân đo. Hãy xử lý số đo qua nghiệp vụ kho thay vì ghi đè.', 'weight');
+            }
 
             $package->update([
                 'warehouse_id' => $warehouse?->id ?? $package->warehouse_id,
-                'receiver_name' => $receiver?->name ?? $package->receiver_name,
-                'receiver_user_id' => $receiver?->id ?? $package->receiver_user_id,
                 'declared_value' => array_key_exists('declared_value', $input)
                     ? $input['declared_value']
                     : $package->declared_value,
@@ -191,9 +204,6 @@ class CnPackageResolver
                 'actual_length' => $actualLength,
                 'actual_width' => $actualWidth,
                 'actual_height' => $actualHeight,
-                'volume' => $volume,
-                'volumetric_weight' => $volumetricWeight,
-                'chargeable_weight' => $chargeableWeight,
                 'note' => array_key_exists('note', $input)
                     ? $this->normalizeOptionalString($input['note'])
                     : $package->note,
@@ -588,22 +598,12 @@ class CnPackageResolver
         return $receivedAtUtc;
     }
 
-    private function resolveReceiver(mixed $receiverUserId): User
+    private function canReceiveAtWarehouse(User $user, int $warehouseId): bool
     {
-        if (blank($receiverUserId)) {
-            throw new CnPackageInputException('Vui lòng chọn người nhận hàng hợp lệ.', 'receiver_user_id');
-        }
+        $assigned = config('cn_warehouse.batch_warehouse_assignments', [])[$user->id] ?? null;
 
-        $receiver = User::query()->with('role')->find($receiverUserId);
-
-        if (! $receiver || ! $this->isEligibleReceiver($receiver)) {
-            throw new CnPackageInputException(
-                'Nhân viên nhận hàng không còn hoạt động hoặc không có quyền tại kho Trung Quốc.',
-                'receiver_user_id',
-            );
-        }
-
-        return $receiver;
+        return $user->role?->key !== 'china_warehouse_partner'
+            && ($assigned === null || in_array((string) $warehouseId, array_map('strval', $assigned), true));
     }
 
     private function isEligibleReceiver(User $user): bool
@@ -806,32 +806,5 @@ class CnPackageResolver
         }
 
         return round((float) $value, 2);
-    }
-
-    private function calculateVolume(?float $length, ?float $width, ?float $height, mixed $fallback = null): ?float
-    {
-        if ($length !== null && $width !== null && $height !== null) {
-            return round(($length * $width * $height) / 1000000, 4);
-        }
-
-        return $this->normalizeFloat($fallback);
-    }
-
-    private function calculateVolumetricWeight(?float $length, ?float $width, ?float $height, mixed $fallback = null): ?float
-    {
-        if ($length !== null && $width !== null && $height !== null) {
-            return round(($length * $width * $height) / 6000, 2);
-        }
-
-        return $this->normalizeFloat($fallback);
-    }
-
-    private function calculateChargeableWeight(?float $weight, ?float $volumetricWeight, mixed $fallback = null): ?float
-    {
-        if ($weight !== null || $volumetricWeight !== null) {
-            return round(max($weight ?? 0, $volumetricWeight ?? 0), 2);
-        }
-
-        return $this->normalizeFloat($fallback);
     }
 }

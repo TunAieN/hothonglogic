@@ -1,18 +1,21 @@
 type DashboardSummary {
   orders: Float!
+  purchaseOrders: Float!
+  consignmentOrders: Float!
   shipments: Float!
-  weight: Float!
-  revenue: Float!
-  receivable: Float!
-  unpaid: Float!
+  weight: Float
+  revenue: Float
+  receivable: Float
   cancelled: Float!
-  delayed: Float!
   days: [DashboardDay!]!
   statuses: [DashboardStatus!]!
   warehouses: [DashboardWarehouse!]!
   customers: [DashboardCustomer!]!
+  alerts: [DashboardAlert!]!
+  notes: [String!]!
 }
 type DashboardDay { label: String! value: Float! }
 type DashboardStatus { status: String value: Float! }
-type DashboardWarehouse { key: String! warehouse: String! inbound: Float! outbound: Float! inventory: Float! }
+type DashboardWarehouse { key: String! country: String! warehouse: String! opening: Float inbound: Float! outbound: Float inventory: Float }
 type DashboardCustomer { key: ID! name: String! totalOrders: Float! revenue: Float! }
+type DashboardAlert { key: String! value: Float! }

@@ -11,18 +11,49 @@ use App\Models\VnPackage;
 use App\Models\VnWarehouse;
 use App\Services\Warehouses\Vietnam\VietnamWarehouseReceiptService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Str;
+use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 class VietnamWarehousePartialReceiptTest extends TestCase
 {
     use DatabaseTransactions;
 
+    public function test_receipt_lookup_distinguishes_tracking_unknown_and_customs_blockers(): void
+    {
+        $this->assertApprovedMysqlTestConnection();
+        [$batch, $receipt, $packages] = $this->createReceiptScenario(['inspected']);
+        $role = \App\Models\Role::create(['name' => 'QA VN receipt '.Str::uuid(), 'permissions' => ['all']]);
+        Sanctum::actingAs(\App\Models\User::query()->create(['name' => 'QA warehouse', 'email' => Str::uuid().'@example.test', 'password' => 'warehouse-test-password', 'role_id' => $role->id, 'status' => 'active']), ['*'], 'api');
+        $query = 'query Receipt($code: String!) { vietnamWarehouseReceipt(batch_code: $code) { batch { batch_code } receipt { status } expectedPackages { tracking_number } } }';
+        $lookup = fn (string $code) => $this->postJson('/graphql', ['query' => $query, 'variables' => ['code' => $code]])->assertOk();
+
+        $tracking = $packages->first()->tracking_number_snapshot;
+        $lookup($tracking)->assertJsonPath('errors.0.message', 'Đây là mã vận đơn của kiện hàng. Vui lòng nhập mã lô hàng để tiếp tục.');
+        $lookup('UNKNOWN-'.Str::uuid())->assertJsonPath('errors.0.message', 'Không tìm thấy mã lô hàng. Vui lòng kiểm tra lại mã lô Trung Quốc.');
+
+        $batch->forceFill(['journey_required' => true, 'journey_status' => 'import_customs_processing'])->save();
+        $lookup($batch->batch_code)->assertJsonPath('errors.0.message', 'Lô hàng chưa hoàn tất thông quan nhập khẩu, chưa thể tiếp nhận tại kho Việt Nam.');
+
+        $batch->forceFill(['journey_status' => 'import_customs_cleared'])->save();
+        $lookup($batch->batch_code)->assertJsonPath('errors.0.message', 'Lô hàng đã thông quan nhập khẩu nhưng chưa xác nhận vận chuyển về kho Việt Nam.');
+
+        $batch->forceFill(['journey_required' => false, 'journey_status' => null])->save();
+        $lookup(strtolower($batch->batch_code))->assertJsonMissingPath('errors')
+            ->assertJsonPath('data.vietnamWarehouseReceipt.expectedPackages.0.tracking_number', $tracking);
+
+        $batch->update(['status' => CnBatch::STATUS_COMPLETED]);
+        $receipt->update(['status' => VnBatchReceipt::STATUS_CONFIRMED]);
+        $lookup($batch->batch_code)->assertJsonMissingPath('errors')
+            ->assertJsonPath('data.vietnamWarehouseReceipt.receipt.status', VnBatchReceipt::STATUS_CONFIRMED);
+    }
+
     public function test_vietnam_overview_uses_native_read_permission_and_keeps_batch_scope(): void
     {
         $this->assertApprovedMysqlTestConnection();
         [$batch] = $this->createReceiptScenario(['inspected']);
         $role = \App\Models\Role::create(['name' => 'QA native VN read only', 'permissions' => ['vn_warehouse.read']]);
-        $actor = \App\Models\User::factory()->create(['role_id' => $role->id, 'status' => 'active', 'department' => 'vietnam_warehouse']);
+        $actor = \App\Models\User::query()->create(['name' => 'QA warehouse', 'email' => Str::uuid().'@example.test', 'password' => 'warehouse-test-password', 'role_id' => $role->id, 'status' => 'active', 'department' => 'vietnam_warehouse']);
         \Laravel\Sanctum\Sanctum::actingAs($actor, ['*'], 'api');
         config(['cn_warehouse.batch_warehouse_assignments' => [$actor->id => [$batch->warehouse_id]]]);
         $query = '{ vietnamWarehouseBatches(first: 20, page: 1) { data { id batch_code vn_batch_receipt { id status } } paginatorInfo { total } } }';
@@ -152,6 +183,79 @@ class VietnamWarehousePartialReceiptTest extends TestCase
         $this->assertNotNull($updated->expected_completion_at);
         $this->assertNull($updated->received_at);
         $this->assertSame(VnBatchReceipt::STATUS_CHECKING, $receipt->fresh()->status);
+    }
+
+    public function test_unknown_receipt_source_is_reported_and_can_be_reconciled(): void
+    {
+        [, $receipt, $packages] = $this->createReceiptScenario(['inspected']);
+        [, , $other] = $this->createReceiptScenario(['inspected']);
+        $expected = $packages->first();
+        $tracking = $expected->tracking_number_snapshot;
+        $expected->delete();
+        $resolver = app(VietnamWarehouseResolver::class);
+        $scan = fn ($code) => $resolver->scanVietnamPackage(null, ['input' => [
+            'receipt_id' => $receipt->id, 'tracking_number' => $code, 'actual_weight' => 1,
+        ]]);
+        $this->assertUserError(fn () => $scan($other->first()->tracking_number_snapshot),
+            'Kiện hàng không thuộc lô đang tiếp nhận.');
+        $scan('QA-UNKNOWN');
+        $extra = $receipt->packages()->sole();
+        $resolve = fn ($source = null) => $resolver->resolveVietnamPackageDiscrepancy(null, [
+            'package_id' => $extra->id, 'resolution_note' => 'Đã xác nhận lại vận đơn',
+            'source_tracking_number' => $source,
+        ]);
+        $this->assertUserError($resolve, 'Chưa xác định được kiện nguồn Trung Quốc.');
+        $this->assertNull($extra->fresh()->cn_package_id);
+        $this->assertNull($extra->fresh()->received_at);
+        $resolve($tracking);
+        $this->assertSame($expected->cn_package_id, $extra->fresh()->cn_package_id);
+        $this->assertNotNull($extra->fresh()->received_at);
+        $this->assertSame(1, $receipt->packages()->count());
+        $this->assertEquals(1, $receipt->packages()->sum('actual_weight'));
+    }
+
+    public function test_unconfirmed_scan_can_be_removed_and_scanned_again(): void
+    {
+        [, $receipt, $packages] = $this->createReceiptScenario(['inspected']);
+        $resolver = app(VietnamWarehouseResolver::class);
+        $tracking = $packages->first()->tracking_number_snapshot;
+        $scan = fn () => $resolver->scanVietnamPackage(null, ['input' => [
+            'receipt_id' => $receipt->id, 'tracking_number' => $tracking, 'actual_weight' => 1,
+        ]]);
+        $this->assertUserError($scan, 'Mã vận đơn này đã được quét trong phiếu nhập kho.');
+        $resolver->removeVietnamPackage(null, ['id' => $packages->first()->id]);
+        $scan();
+        $this->assertSame(1, $receipt->packages()->count());
+        $this->assertNull($receipt->packages()->sole()->received_at);
+    }
+
+    public function test_reopening_cancelled_receipt_keeps_one_identity_for_the_scanned_package(): void
+    {
+        [$batch, $receipt, $packages] = $this->createReceiptScenario(['inspected']);
+        $receipt->update(['status' => VnBatchReceipt::STATUS_CANCELLED]);
+        $resolver = app(VietnamWarehouseResolver::class);
+        $resolver->startVietnamWarehouseReceipt(null, ['input' => [
+            'batch_code' => $batch->batch_code, 'vn_warehouse_id' => $receipt->vn_warehouse_id,
+        ]]);
+        $this->assertSame(VnBatchReceipt::STATUS_MATCHED, $receipt->fresh()->status);
+        $this->assertSame($receipt->id, $batch->vnBatchReceipt()->sole()->id);
+        $this->assertSame($packages->first()->id, $receipt->packages()->sole()->id);
+        $this->assertUserError(fn () => $resolver->scanVietnamPackage(null, ['input' => [
+            'receipt_id' => $receipt->id, 'tracking_number' => $packages->first()->tracking_number_snapshot,
+        ]]), 'Mã vận đơn này đã được quét trong phiếu nhập kho.');
+        $resolver->confirmVietnamWarehouseReceipt(null, ['receipt_id' => $receipt->id]);
+        $this->assertSame(1, $receipt->packages()->count());
+        $this->assertNotNull($packages->first()->fresh()->received_at);
+    }
+
+    private function assertUserError(callable $action, string $message): void
+    {
+        try {
+            $action();
+            $this->fail('Expected GraphQL business error');
+        } catch (\GraphQL\Error\UserError $error) {
+            $this->assertSame($message, $error->getMessage());
+        }
     }
 
     private function createReceiptScenario(array $statuses): array

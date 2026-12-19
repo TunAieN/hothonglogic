@@ -157,6 +157,12 @@ class SupportCaseService
                 }
             }
             $next = $data['status'] ?? $case->status;
+            if (app(WalletCancellationWorkflow::class)->applies($case) && in_array($next, ['rejected', 'closed', 'resolved'], true) && $case->order?->status !== 'cancelled') {
+                abort_if($next !== 'rejected' || $case->refunds()->whereNotNull('credited_ledger_id')->exists() || $case->refunds()->where('status', '!=', 'rejected')->exists()
+                    || \App\Models\FinancialAdjustment::where('support_case_id', $case->id)->whereNotIn('status', ['rejected', 'cancelled'])->exists(),
+                    422, 'Cần kết thúc khoản hoàn và chứng từ điều chỉnh đúng quy trình trước khi đóng hồ sơ hoặc giải phóng khóa.');
+            }
+
             if (array_key_exists('assigned_to', $data) && $case->assigned_to && $data['assigned_to'] !== $case->assigned_to && ! CaseModuleService::incident($case)) {
                 abort_unless(mb_strlen(trim($data['transfer_reason'] ?? '')) >= 5, 422, 'Cần lý do chuyển giao người phụ trách.');
             }
@@ -211,6 +217,11 @@ class SupportCaseService
             if ($targetDepartment !== app(SupportWorkAccess::class)->department($actor)) $auditContext['override_reason'] = 'Super Admin nhận trách nhiệm xuyên bộ phận bằng quyền all.';
         }
         $auditContext += ['customer_account_id' => $accountId, 'support_case_id' => $case->id, 'work_item_id' => $data['work_id'] ?? null, 'action' => $action, 'occurred_at' => now()->toISOString()];
+        if ($actor && ($data['wallet_single_actor_exception'] ?? false) === true) {
+            $auditContext['wallet_single_actor'] = array_intersect_key($data, array_flip([
+                'wallet_single_actor_exception', 'step', 'actor_user_id', 'actor_role', 'reason', 'database_port',
+            ]));
+        }
         if ($internal && $actor) $data['audit_context'] = $auditContext;
         $case->touch();
         if ($actor && !empty($data['super_admin_self_approval']) && app(SupportApprovalPolicy::class)->allowsSelfApproval($actor)) {

@@ -22,6 +22,7 @@
 
 scalar DateTime
     @scalar(class: "Nuwave\\Lighthouse\\Schema\\Types\\Scalars\\DateTime")
+scalar UtcTimestamp @scalar(class: "App\\GraphQL\\Scalars\\UtcTimestamp")
 scalar Date @scalar(class: "Nuwave\\Lighthouse\\Schema\\Types\\Scalars\\Date")
 
 type ProductLookupRequest {
@@ -338,6 +339,10 @@ type Query {
             defaultCount: 20
             builder: "App\\GraphQL\\Resolvers\\PaymentVoucherResolver@eligiblePackages"
         )
+    paymentVoucherTaxReadiness(package_ids: [ID!]!): [PaymentVoucherTaxReadiness!]!
+        @guard(with: ["api"])
+        @permission(requires: "payment_vouchers.read")
+        @field(resolver: "App\\GraphQL\\Resolvers\\PaymentVoucherResolver@taxReadiness")
     previewPaymentVoucher(
         input: PreviewPaymentVoucherInput!
     ): PaymentVoucherPreview!
@@ -865,6 +870,7 @@ type Mutation {
     resolveVietnamPackageDiscrepancy(
         package_id: ID!
         resolution_note: String!
+        source_tracking_number: String
     ): VietnamWarehouseReceiptPayload!
         @guard(with: ["api"])
         @permission(requires: "vn_warehouse.resolve_discrepancy")
@@ -1013,6 +1019,7 @@ type Mutation {
         @field(resolver: "App\\GraphQL\\Resolvers\\ShippingTaskResolver@create")
     issueShippingDispatchDraft(
         input: CreateShippingTaskInput!
+        retry: Boolean
     ): ShippingDispatchDraft!
         @guard(with: ["api"])
         @permission(requires: "shipping_tasks.create")
@@ -1045,10 +1052,12 @@ type Mutation {
         @field(
             resolver: "App\\GraphQL\\Resolvers\\ShippingTaskResolver@recoverLegacyDispatchLabel"
         )
-    updateShippingTaskStatus(id: ID!, status: String!): ShippingTask!
+    updateShippingTaskStatus(id: ID!, status: String!, evidence: String, warehouse_confirmed: Boolean, reason: String, note: String): ShippingTask!
         @guard(with: ["api"])
-        @permission(requires: "shipping_tasks.update")
         @field(
             resolver: "App\\GraphQL\\Resolvers\\ShippingTaskResolver@updateStatus"
         )
+    updateShippingTaskPackages(id: ID!, action: String!, package_ids: [ID!]!, evidence: String, inspection_passed: Boolean): ShippingTask!
+        @guard(with: ["api"])
+        @field(resolver: "App\\GraphQL\\Resolvers\\ShippingTaskResolver@updatePackages")
 }

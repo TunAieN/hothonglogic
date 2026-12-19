@@ -1,9 +1,10 @@
+import { formatCalendarDate, formatVietnamDateTime } from "../../../../config/vietnam-time.mjs";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ManagementFilterPanel } from "../../shared/components/ManagementFilterPanel";
 import { countAppliedFilters } from "../../shared/components/filter-count";
-import dayjs, { type Dayjs } from "dayjs";
+import type { Dayjs } from "dayjs";
 import {
-  Button, Card, DatePicker, Dropdown, Empty, Input, Modal, Pagination, Select, Skeleton, Space, Table, Tooltip,
+  Button, Card, DatePicker, Dropdown, Empty, Input, Pagination, Select, Skeleton, Space, Table, Tooltip,
   Typography, message,
 } from "antd";
 import type { MenuProps, TableColumnsType, TableProps } from "antd";
@@ -17,7 +18,6 @@ import { Link, useNavigate } from "react-router";
 import { useGetIdentity } from "@refinedev/core";
 import {
   fetchExportSlip, fetchExportSlips, fetchShippingTaskOptions, fetchShippingTasks, shippingErrorMessage,
-  updateShippingTaskStatus,
 } from "./api";
 import { formatWeight, ShippingStatusTag } from "./helpers";
 import { downloadExportSlip } from "./exportSlipDocument";
@@ -30,13 +30,18 @@ const emptyList = <T,>(): ShippingListPage<T> => ({
 });
 const emptyTasks = (): ShippingTaskPage => ({
   ...emptyList<ShippingTask>(),
-  stats: { total_tasks: 0, preparing: 0, in_transit: 0, completed: 0, cancelled: 0 },
+  stats: { total_tasks: 0, preparing: 0, ready_for_pickup: 0, in_transit: 0, completed: 0, cancelled: 0 },
 });
 const statusOptions = [
-  { value: "created", label: "Đã tạo" },
   { value: "preparing", label: "Đang chuẩn bị" },
-  { value: "in_transit", label: "Đang giao" },
+  { value: "ready_for_pickup", label: "Chờ khách đến nhận" },
+  { value: "awaiting_handover", label: "Chờ bàn giao" },
+  { value: "in_transit", label: "Đã bàn giao / Đang giao" },
   { value: "completed", label: "Hoàn thành" },
+  { value: "delivery_failed", label: "Giao thất bại" },
+  { value: "returning", label: "Đang hoàn hàng" },
+  { value: "returned", label: "Hoàn hàng" },
+  { value: "partially_delivered", label: "Đã giao một phần" },
   { value: "cancelled", label: "Đã hủy" },
 ];
 const pageSizes = [10, 20, 50, 100];
@@ -73,7 +78,7 @@ export const ShippingTaskListPage = () => {
 
   const permissions = identity?.role?.permissions ?? [];
   const canUpdate = permissions.some((item) => ["all", "exports.update", "export.update"].includes(item));
-  const canCancel = permissions.some((item) => ["all", "exports.cancel", "export.cancel"].includes(item));
+  const canCancel = canUpdate || permissions.some((item) => ["shipping_tasks.update", "exports.cancel", "export.cancel"].includes(item));
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -105,29 +110,17 @@ export const ShippingTaskListPage = () => {
     setFilters({ sort_field: "created_at", sort_direction: "desc" });
   };
 
-  const changeStatus = async (row: ShippingTask, nextStatus: string) => {
-    try {
-      await updateShippingTaskStatus(row.id, nextStatus);
-      message.success("Cập nhật trạng thái nhiệm vụ thành công.");
-      await load();
-    } catch (error) { message.error(shippingErrorMessage(error)); }
-  };
-  const confirmCancel = (row: ShippingTask) => Modal.confirm({
-    title: "Hủy nhiệm vụ xuất hàng?",
-    content: `Nhiệm vụ ${row.task_code} sẽ chuyển sang trạng thái Đã hủy.`,
-    okText: "Hủy nhiệm vụ", cancelText: "Đóng", okButtonProps: { danger: true },
-    onOk: () => changeStatus(row, "cancelled"),
-  });
+  const confirmCancel = (row: ShippingTask) => navigate(`/shipping/tasks/${row.id}`, { state: { openCancellation: true } });
 
   const actionItems = (row: ShippingTask): MenuProps["items"] => {
     const items: MenuProps["items"] = [
       { key: "view", label: "Xem nhiệm vụ", onClick: () => navigate(`/shipping/tasks/${row.id}`) },
     ];
     if (row.export_slip_id) items.push({ key: "slip", label: "Xem phiếu xuất", onClick: () => navigate(`/shipping/slips/${row.export_slip_id}`) });
-    if (canUpdate && row.status === "created") items.push({ key: "prepare", label: "Bắt đầu chuẩn bị", onClick: () => void changeStatus(row, "preparing") });
-    if (canUpdate && row.status === "preparing") items.push({ key: "transit", label: "Chuyển sang đang giao", onClick: () => void changeStatus(row, "in_transit") });
-    if (canUpdate && row.status === "in_transit") items.push({ key: "complete", label: "Hoàn thành", onClick: () => void changeStatus(row, "completed") });
-    if (canCancel && ["created", "preparing"].includes(row.status)) items.push({ type: "divider" }, { key: "cancel", danger: true, label: "Hủy nhiệm vụ", onClick: () => confirmCancel(row) });
+    if (canUpdate && row.dispatch_phase === "awaiting_handover" && !row.cod_amount) items.push({
+      key: "handover", label: "Xác nhận bàn giao", onClick: () => navigate(`/shipping/tasks/${row.id}`),
+    });
+    if (canCancel && ["created", "preparing", "ready_for_pickup"].includes(row.status)) items.push({ type: "divider" }, { key: "cancel", danger: true, label: "Hủy nhiệm vụ", onClick: () => confirmCancel(row) });
     return items;
   };
 
@@ -141,9 +134,9 @@ export const ShippingTaskListPage = () => {
     { title: "Số đơn", dataIndex: "order_count", align: "center", width: 80 },
     { title: "Tổng kiện", dataIndex: "total_packages", align: "center", width: 90 },
     { title: "Tổng khối lượng", dataIndex: "total_weight", align: "right", width: 125, render: formatWeight },
-    { title: "Ngày tạo", dataIndex: "created_at", width: 125, sorter: true, sortOrder: currentSort("created_at"), render: (value) => value ? <div>{dayjs(value).format("DD/MM/YYYY")}<small className="shipping-table__subtext">{dayjs(value).format("HH:mm")}</small></div> : "—" },
-    { title: "Ngày giao dự kiến", dataIndex: "scheduled_delivery_date", width: 145, sorter: true, sortOrder: currentSort("scheduled_delivery_date"), render: (value) => value ? dayjs(value).format("DD/MM/YYYY") : "—" },
-    { title: "Trạng thái", dataIndex: "status", width: 135, render: (value) => <ShippingStatusTag status={value} /> },
+    { title: "Ngày tạo", dataIndex: "created_at", width: 125, sorter: true, sortOrder: currentSort("created_at"), render: (value) => formatVietnamDateTime(value) },
+    { title: "Ngày giao dự kiến", dataIndex: "scheduled_delivery_date", width: 145, sorter: true, sortOrder: currentSort("scheduled_delivery_date"), render: (value, row) => row.carrier_code === "pickup" ? "—" : formatCalendarDate(value) },
+    { title: "Trạng thái", dataIndex: "status", width: 164, render: (value, row) => row.delivery_method==="warehouse_pickup" && value==="completed" ? <span style={{color:"#128445",fontWeight:600}}>Đã nhận hàng</span> : row.status === "ready_for_pickup" ? <span style={{color:"#075cbb",fontWeight:600}}>Chờ khách đến nhận</span> : <ShippingStatusTag status={row.dispatch_phase || value} /> },
     { title: "Thao tác", fixed: "right", width: 128, render: (_, row) => <Space size={6}>
       <Tooltip title="Xem chi tiết nhiệm vụ"><Button size="small" icon={<EyeOutlined />} onClick={() => navigate(`/shipping/tasks/${row.id}`)} /></Tooltip>
       <Tooltip title={row.export_slip_id ? "In phiếu xuất hàng" : "Nhiệm vụ chưa có phiếu xuất"}><Button size="small" icon={<PrinterOutlined />} disabled={!row.export_slip_id} onClick={() => row.export_slip_id && navigate(`/shipping/slips/${row.export_slip_id}?print=1`)} /></Tooltip>
@@ -163,6 +156,7 @@ export const ShippingTaskListPage = () => {
   const firstItem = data.paginatorInfo.total ? (page - 1) * pageSize + 1 : 0;
   const lastItem = Math.min(page * pageSize, data.paginatorInfo.total);
   const total = data.stats.total_tasks;
+  const other=total-data.stats.preparing-data.stats.ready_for_pickup-data.stats.in_transit-data.stats.completed-data.stats.cancelled;
 
   return <div className="shipping-page shipping-task-page">
     <div className="shipping-page__header">
@@ -172,11 +166,13 @@ export const ShippingTaskListPage = () => {
       </div>
     </div>
 
-    <div className="shipping-task-stat-grid">
+    <div className="shipping-task-stat-grid" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(100%, 174px),1fr))"}}>
       <TaskStat icon={<FileDoneOutlined />} label="Tổng nhiệm vụ" value={total} total={total} tone="blue" unit="nhiệm vụ" />
-      <TaskStat icon={<CarOutlined />} label="Đang chuẩn bị" value={data.stats.preparing} total={total} tone="mint" />
-      <TaskStat icon={<CarOutlined />} label="Đang giao" value={data.stats.in_transit} total={total} tone="orange" />
+      <TaskStat icon={<CarOutlined />} label="Chờ bàn giao" value={data.stats.preparing} total={total} tone="mint" />
+      <TaskStat icon={<CheckCircleOutlined />} label="Chờ khách đến nhận" value={data.stats.ready_for_pickup} total={total} tone="blue" />
+      <TaskStat icon={<CarOutlined />} label="Đã bàn giao / Đang giao" value={data.stats.in_transit} total={total} tone="orange" />
       <TaskStat icon={<CheckCircleOutlined />} label="Hoàn thành" value={data.stats.completed} total={total} tone="green" />
+      {other>0 && <TaskStat icon={<CarOutlined />} label="Thất bại / hoàn / một phần" value={other} total={total} tone="orange" />}
       <TaskStat icon={<CloseCircleOutlined />} label="Đã hủy" value={data.stats.cancelled} total={total} tone="red" />
     </div>
 
@@ -273,7 +269,7 @@ export const ExportSlipListPage = () => {
     { title: "Tổng kiện", dataIndex: "total_packages", align: "center", width: 90 },
     { title: "Tổng khối lượng", dataIndex: "total_weight", align: "right", width: 125, render: formatWeight },
     { title: "Tổng giá trị (VND)", dataIndex: "total_value", align: "right", width: 150, render: (value) => new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 }).format(value ?? 0) },
-    { title: "Ngày tạo", dataIndex: "created_at", width: 125, sorter: true, sortOrder: filters.sort_direction === "asc" ? "ascend" : "descend", render: (value) => value ? <div>{dayjs(value).format("DD/MM/YYYY")}<small className="shipping-table__subtext">{dayjs(value).format("HH:mm")}</small></div> : "—" },
+    { title: "Ngày tạo", dataIndex: "created_at", width: 125, sorter: true, sortOrder: filters.sort_direction === "asc" ? "ascend" : "descend", render: (value) => formatVietnamDateTime(value) },
     { title: "Trạng thái", dataIndex: "status", width: 135, render: (value) => <ShippingStatusTag status={value} /> },
     { title: "Thao tác", fixed: "right", width: 128, render: (_, row) => <Space size={6}>
       <Tooltip title="Xem chi tiết phiếu xuất"><Button size="small" icon={<EyeOutlined />} onClick={() => navigate(`/shipping/slips/${row.id}`)} /></Tooltip>

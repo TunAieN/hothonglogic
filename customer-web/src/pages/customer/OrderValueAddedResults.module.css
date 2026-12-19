@@ -1,0 +1,61 @@
+.card,.modal{box-sizing:border-box;min-width:0;color:#132746;background:#fff;border:1px solid #cbdcf6;border-radius:16px;font:14px/1.45 system-ui,sans-serif;container-type:inline-size}
+.card{margin:0 0 22px;padding:0 20px 18px;box-shadow:0 3px 9px #16376805}
+.card:has(>div[hidden]){padding-bottom:0}
+.header,.modal header,.card .header h2,.card .name,.card button,.modal button,.badge{display:flex;align-items:center;gap:9px}
+.header,.modal header{justify-content:space-between;padding:15px 4px}
+.card .header h2,.modal header h2{margin:0;color:#0c2449;font-size:19px;line-height:1.35;font-weight:750}
+.header h2 span{border-radius:20px;background:#eaf3ff;color:#125ac9;font-size:14px;padding:2px 9px}
+.header svg,.name svg{color:#1166ed;flex:none}
+.card .header button,.card .table td>button,.modal header button{cursor:pointer;padding:6px 2px;color:#055ad6;background:transparent;font-size:14px;font-weight:650;line-height:1.4;border:0;white-space:nowrap;gap:6px}
+.card button:hover,.modal button:hover,.register summary:hover{text-decoration:underline}
+.card .table{border-collapse:separate;border-spacing:0;width:100%;table-layout:fixed;text-align:left;font-size:14px}
+.card .table th,.card .table td{padding:10px 16px;overflow-wrap:anywhere;vertical-align:middle;text-align:left}
+.card .table th{background:#edf2f9;color:#394d66;font-weight:650}
+.card .table th:first-child{border-radius:9px 0 0 9px;width:26%}
+.card .table th:nth-child(2){width:15%}
+.card .table th:nth-child(3){width:24%}
+.card .table th:last-child{border-radius:0 9px 9px 0;width:19%}
+.card .table td{border-bottom:1px solid #e2e9f2;color:#122543}
+.name{font-weight:650}
+.card .table :is(td,th):nth-child(4){text-align:right;font-variant-numeric:tabular-nums}
+.card .table td:nth-child(4){font-size:16px;font-weight:750;white-space:nowrap}
+.card .table :is(td,th):nth-child(5){padding-left:4cqw}
+.badge{display:inline-flex;border-radius:16px;gap:6px;padding:4px 10px;color:#0656b5;background:#e9f3ff;font-size:13px;font-weight:650}
+.badge[data-state=done]{background:#e5f9e8;color:#117536}
+.badge[data-state=incident],.badge[data-state=waiting]{background:#fff4d9;color:#905300}
+.badge[data-state=cancelled]{background:#f0f1f5;color:#566174}
+.card .table .notes td{font-size:13px;color:#53647c;background:#f9fbff}
+.notes p{margin:2px 0}
+.register{margin:12px 0;color:#18314e}
+.register summary{cursor:pointer;color:#0956b7;font-weight:600}
+.register fieldset{min-width:0;border:1px solid #d6e3f3;border-radius:12px;margin-top:12px;padding:12px}
+.modal{padding:0;width:min(620px,94vw);max-height:88dvh;overflow:auto;box-shadow:0 12px 50px #0c214635}
+.modal::backdrop{background:#071b3966}
+.modal header{position:sticky;top:0;background:white;border-bottom:1px solid #dae4f2;padding:12px 20px}
+.modal .body{padding:18px 20px;overflow-wrap:anywhere}
+.body p{margin:8px 0;white-space:pre-line}
+.body a{display:block;color:#145fc8;margin-top:14px}
+.body img{display:block;width:100%;max-height:48dvh;object-fit:contain;background:#f4f7fb;border-radius:10px;margin-bottom:6px}
+@container(max-width:930px){
+ .card .table :is(td,th){padding:10px 6px}
+ .card .table :is(td,th):nth-child(5){padding-left:2cqw}
+ .card .table td:nth-child(4){font-size:14px}
+}
+@container(max-width:760px){
+ .card .header h2{font-size:16px;gap:6px}
+ .card .header button{font-size:13px}
+ .card .table,.card .table tbody,.card .table tr,.card .table .notes td{display:block;width:100%}
+ .card .table thead{display:none}
+ .card .table td,.card .table td:nth-child(5){display:flex;align-items:center;justify-content:space-between;text-align:right;gap:8px;padding:5px 4px;border:0}
+ .card .table td:first-child{background:#eef4fc;padding:10px;border-radius:8px;text-align:left}
+ .card .table td[data-label]:before{content:attr(data-label);color:#52657b;font-size:13px;font-weight:500;flex:none}
+ .card .table tr+tr{margin-top:10px}
+ .card .table .notes td{text-align:left}
+}
+@media(max-width:540px){
+ .card{padding:0 11px 12px;border-radius:12px}
+ .card .header{padding:10px 0;flex-wrap:wrap}
+ .card .header h2{font-size:15px}
+ .card .header h2 span{font-size:12px;padding:2px 6px}
+ .card .header h2 svg{width:19px}
+}

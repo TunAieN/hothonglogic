@@ -1,6 +1,7 @@
 export const CN_BATCH_FIELDS = {
   list: `
     id
+    journey_status
     batch_code
     warehouse_id
     destination_warehouse_name

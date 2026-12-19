@@ -12,6 +12,7 @@ use App\Models\VnPackage;
 use App\Support\BusinessWriteGuard;
 use Illuminate\Filesystem\Filesystem;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
 final class GhnTaskStagingLabel
@@ -57,6 +58,86 @@ final class GhnTaskStagingLabel
 
     public function manage(ShippingTask $task, string $action, bool $confirmed, int $actor, ?int $serviceId = null, ?float $expectedFee = null, bool $companyPaysDifference = false): array
     {
+        return DB::transaction(function () use ($task, $action, $confirmed, $actor, $serviceId, $expectedFee, $companyPaysDifference) {
+            $task = ShippingTask::query()->lockForUpdate()->findOrFail($task->id);
+            if (in_array($action, ['quote', 'create'], true)) {
+                abort_unless(in_array($task->status, ['created', 'preparing'], true), 409, 'Nhiệm vụ không còn chờ xuất.');
+            }
+
+            return $this->manageLocked($task, $action, $confirmed, $actor, $serviceId, $expectedFee, $companyPaysDifference);
+        });
+    }
+
+    public function hasCarrierReservation(ShippingTask $task): bool
+    {
+        $record = $this->taskRecord($task);
+
+        return isset($record['order_code']) || (isset($record['attempted_at']) && ! ($record['rejected'] ?? false));
+    }
+
+    public function assertNoCancellationInProgress(ShippingTask $task): void
+    {
+        $record = $this->taskRecord($task);
+        abort_if(isset($record['cancellation_requested_at']) || ($record['carrier_status'] ?? null) === 'cancel',
+            409, 'Vận đơn đang chờ đối soát hủy. Kiểm tra lại trước khi bàn giao.');
+    }
+
+    public function assertHandoverAllowed(ShippingTask $task): void
+    {
+        if (! $this->hasCarrierReservation($task)) {
+            return;
+        }
+        $record = $this->taskRecord($task);
+        abort_unless(self::available() && ! empty($record['order_code']) && ($record['snapshot'] ?? false)
+            && (int) ($record['shop_id'] ?? 0) === (int) config('services.ghn.shop_id'),
+            409, 'Đối chiếu đúng vận đơn GHN trước khi xác nhận bàn giao.');
+        $detail = $this->withDetail($record, $this->client->stagingOrder($record['order_code']), includeFee: false);
+        abort_if($detail['partial_return_pending'] || ! in_array($detail['carrier_status'],
+            ['ready_to_pick', 'picking', 'picked', 'storing', 'transporting', 'sorting', 'delivering'], true),
+            409, 'Trạng thái GHN không cho phép xác nhận bàn giao. Hãy đồng bộ vận đơn.');
+    }
+
+    public function assertReleaseAllowed(ShippingTask $task, bool $physicalReturn, bool $allowCarrierCancellation = true): ?string
+    {
+        $record = $this->taskRecord($task);
+        if (empty($record['order_code'])) {
+            abort_if(isset($record['attempted_at']) && ! ($record['rejected'] ?? false), 409, 'Cần đối chiếu lần gửi vận đơn GHN trước khi giải phóng kiện.');
+
+            return null;
+        }
+        abort_unless(self::available() && ($record['snapshot'] ?? false)
+            && (int) $record['shop_id'] === (int) config('services.ghn.shop_id'), 409, 'Cần đối chiếu vận đơn GHN của nhiệm vụ trước khi giải phóng kiện.');
+        $code = $record['order_code'];
+        $path = $this->path($task);
+        $lookup = function () use ($record, $code, $path) {
+            $raw = $this->client->stagingOrder($code);
+            $detail = $this->withDetail($record, $raw, includeFee: false);
+            if ($detail['partial_return_pending']) {
+                $this->files->ensureDirectoryExists(dirname($path), 0700);
+                $this->save($path, $detail);
+                throw new HttpException(409, 'GHN báo hoàn một phần. Cần đối soát từng kiện trước khi giải phóng.');
+            }
+
+            return $detail + ['status' => $detail['carrier_status']];
+        };
+        $detail = $allowCarrierCancellation && ! $physicalReturn
+            ? $this->client->confirmTaskStagingCancellation($code, $lookup, function () use ($path, $record) {
+                $this->files->ensureDirectoryExists(dirname($path), 0700);
+                $this->save($path, $record + ['cancellation_requested_at' => now()->toISOString()]);
+            }) : $lookup();
+        if (! $detail['partial_return_pending']) {
+            abort_unless($detail['carrier_status'] === ($physicalReturn ? 'returned' : 'cancel'), 409,
+                'GHN chưa xác nhận vận đơn đã hủy trước bàn giao hoặc đã hoàn hàng.');
+        }
+        $this->files->ensureDirectoryExists(dirname($path), 0700);
+        unset($detail['status']);
+        $this->save($path, $detail);
+
+        return $code;
+    }
+
+    private function manageLocked(ShippingTask $task, string $action, bool $confirmed, int $actor, ?int $serviceId, ?float $expectedFee, bool $companyPaysDifference): array
+    {
         BusinessWriteGuard::assertEnabled(__METHOD__);
         abort_unless($this->available(), 403, 'Chưa bật tạo vận đơn GHN Staging cho nhiệm vụ.');
         abort_if(GhnStagingDispatch::query()->where('shipping_task_id', $task->id)->exists(), 409, 'Nhiệm vụ đã có hồ sơ GHN Staging.');
@@ -82,7 +163,19 @@ final class GhnTaskStagingLabel
             if ($action === 'sync') {
                 abort_unless(isset($record['order_code']), 409, 'Nhiệm vụ chưa có mã vận đơn Staging.');
                 if (isset($record['snapshot'])) {
-                    $record = $this->withDetail($record, $this->client->stagingOrder($record['order_code']));
+                    $previous = $record;
+                    abort_unless((int) ($record['shop_id'] ?? 0) === (int) config('services.ghn.shop_id'),
+                        409, 'Vận đơn thuộc Shop GHN khác.');
+                    $raw = $this->client->stagingOrder($record['order_code']);
+                    $record = $this->withDetail($record, $raw);
+                    $lastTime = $previous['timeline'][0]['time'] ?? null;
+                    $time = $raw['updated_date'] ?? null;
+                    if ($lastTime && $time && strtotime($time) < strtotime($lastTime)) {
+                        return $this->view($task);
+                    }
+                    if (! $record['partial_return_pending']) {
+                        app(ShippingTaskService::class)->applyVerifiedLabelStatus($task, $record['order_code'], $record['carrier_status']);
+                    }
                 } else {
                     $carrier = $this->sandbox->lookup($record['order_code']);
                     abort_unless($carrier['client_order_code'] === $record['client_order_code']
@@ -302,13 +395,13 @@ final class GhnTaskStagingLabel
         }
     }
 
-    public function withDetail(array $record, array $detail): array
+    public function withDetail(array $record, array $detail, bool $includeFee = true): array
     {
         $code = (string) ($detail['order_code'] ?? '');
         abort_unless(preg_match('/^[A-Za-z0-9-]{1,50}$/D', $code) && $code === ($record['order_code'] ?? $code)
             && $code === ($record['pending_order_code'] ?? $code)
             && (int) ($detail['shop_id'] ?? 0) === $record['shop_id']
-            && ($detail['client_order_code'] ?? null) === $record['client_order_code']
+            && GhnClient::matchesStoredClientReference($detail, $record['client_order_code'])
             && (int) ($detail['cod_amount'] ?? -1) === $record['cod_vnd']
             && (int) ($detail['payment_type_id'] ?? 0) === 1, 409, 'Kết quả GHN không khớp mã tham chiếu, Shop, COD hoặc bên chịu cước.');
 
@@ -317,14 +410,17 @@ final class GhnTaskStagingLabel
         if ($event['status'] !== '' && ! in_array($event, $timeline, true)) {
             array_unshift($timeline, $event);
         }
-        try {
-            $record['soc_fee_vnd'] = $this->client->stagingOrderFee($code);
-        } catch (HttpException) {
-            // SOC is independent of the create response fee and may arrive later.
+        if ($includeFee) {
+            try {
+                $record['soc_fee_vnd'] = $this->client->stagingOrderFee($code);
+            } catch (HttpException) {
+                // SOC is independent of the create response fee and may arrive later.
+            }
         }
 
         return array_replace($record, [
             'order_code' => $code, 'carrier_status' => $detail['status'] ?? null,
+            'partial_return_pending' => ($record['partial_return_pending'] ?? false) || GhnClient::indicatesPartialReturn($detail),
             'created_at' => $detail['created_date'] ?? ($record['created_at'] ?? null),
             'expected_delivery_at' => $detail['leadtime'] ?? ($record['expected_delivery_at'] ?? null),
             'chargeable_weight_g' => isset($detail['calculate_weight']) ? (int) $detail['calculate_weight'] : null,

@@ -1,3 +1,5 @@
+import { dimensionalKilograms } from "../../shared/utils/parcelMeasures";
+import { formatVietnamDate, formatVietnamDateTime } from "../../../../config/vietnam-time.mjs";
 import { isReadCancellation } from "../../shared/data/readRequests";
 import { consignmentApi } from '../consignments/api';
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -8,11 +10,13 @@ import { useGetIdentity } from "@refinedev/core";
 import { Alert, Button, Card, Checkbox, Form, Input, InputNumber, Modal, Popover, Radio, Select, Space, Spin, Table, Tabs, Tag, Tooltip, Typography, message } from "antd";
 import { ArrowLeftOutlined, ArrowRightOutlined, BankOutlined, CalculatorOutlined, CheckOutlined, CopyOutlined, CreditCardOutlined, DeleteOutlined, DollarOutlined, EnvironmentOutlined, FileDoneOutlined, FileTextOutlined, HomeOutlined, InfoCircleOutlined, InboxOutlined, OrderedListOutlined, PhoneOutlined, PlusOutlined, ReloadOutlined, RightOutlined, ShoppingCartOutlined, ShoppingOutlined, TruckOutlined, UserOutlined, WalletOutlined } from "@ant-design/icons";
 import type { ColumnsType } from "antd/es/table";
-import { createCustomerAddress, createPaymentVoucher, fetchCustomerAddresses, fetchDefaultPaymentAccount, fetchEligiblePaymentPackages, fetchGhnDistricts, fetchGhnProvinces, fetchGhnShippingQuote, fetchGhnWards, fetchPaymentVouchers, getPaymentErrorMessage, notifyPickupWarehouseChange, previewPaymentVoucher, updateCustomerAddress } from "./api";
+import { createCustomerAddress, createPaymentVoucher, fetchCustomerAddresses, fetchDefaultPaymentAccount, fetchEligiblePaymentPackages, fetchVoucherTaxReadiness, fetchGhnDistricts, fetchGhnProvinces, fetchGhnShippingQuote, fetchGhnWards, fetchPaymentVouchers, getPaymentErrorMessage, notifyPickupWarehouseChange, previewPaymentVoucher, updateCustomerAddress } from "./api";
 import type { CustomerAddress, EligiblePaymentPackage, GhnDistrict, GhnProvince, GhnShippingQuote, GhnWard, PaymentAccount, PaymentVoucher, VoucherPreview, VoucherSurchargeInput } from "./types";
+import { hasPermission } from "../../shared/auth/permissions";
 import { Can } from "../../shared/auth/Can";
 import { PaymentCollectionReviews } from "./PaymentCollectionPanel";
 import { GhnCodQaPanel } from "./GhnCodQaPanel";
+import { getVoucherTypeLabel } from "./voucherTypeLabels";
 import type { User } from "../../shared/types";
 import "./payment-vouchers.css";
 
@@ -34,11 +38,13 @@ const buildFullAddress = (...parts: unknown[]) => parts
   .join(", ");
 const getCustomer = (item?: EligiblePaymentPackage) => item?.cn_package?.order?.customer;
 const getOrderCode = (item?: EligiblePaymentPackage) => item?.cn_package?.order?.order_code ?? item?.order_code_snapshot ?? "-";
-const getChargeableWeight = (item: EligiblePaymentPackage) => {
-  const actual = Number(item.actual_weight ?? 0);
-  const volumetric = item.actual_length && item.actual_width && item.actual_height ? (Number(item.actual_length) * Number(item.actual_width) * Number(item.actual_height)) / 6000 : Number(item.actual_volume ?? 0);
-  return Math.max(actual, volumetric);
-};
+const hasFreightMeasurements = (item: EligiblePaymentPackage) =>
+  [item.actual_weight, item.actual_length, item.actual_width, item.actual_height].every((value) => Number.isFinite(Number(value)) && Number(value) > 0);
+
+const getChargeableWeight = (item: EligiblePaymentPackage) =>
+  hasFreightMeasurements(item)
+    ? Math.max(Number(item.actual_weight), dimensionalKilograms(item.actual_length, item.actual_width, item.actual_height) ?? 0)
+    : 0;
 
 const statusLabels: Record<string, { text: string; color: string }> = {
   waiting_payment: { text: "Chờ thanh toán", color: "gold" },
@@ -96,6 +102,9 @@ type PaymentBreakdown = {
   localShippingFee: number;
   shippingSurcharge: number;
   shippingTotal: number;
+  importDuty: number;
+  importVat: number;
+  hasCustomsTax: boolean;
   totalPayable: number;
   depositPaid: number;
   shippingDepositCredit: number;
@@ -153,6 +162,9 @@ const calculatePaymentBreakdown = (selectedPackages: EligiblePaymentPackage[], p
     localShippingFee,
     shippingSurcharge,
     shippingTotal,
+    importDuty: toMoneyNumber(preview?.import_duty_total),
+    importVat: toMoneyNumber(preview?.import_vat_total),
+    hasCustomsTax: Boolean(preview?.customs_tax_batches?.length),
     totalPayable,
     depositPaid,
     shippingDepositCredit: toMoneyNumber(preview?.shipping_deposit_credit),
@@ -194,6 +206,10 @@ const VoucherServiceRows = ({ breakdown }: { breakdown: PaymentBreakdown }) => (
       label={`Lưu kho ${item.site === 'cn' ? 'Trung Quốc' : 'Việt Nam'} · kiện #${item.cn_package_id} · ${item.billable_days} ngày`}
       value={toMoneyNumber(item.amount_vnd)} />)}
     {breakdown.storageTotal > 0 && <PaymentBreakdownRow label="Tổng phí lưu kho" value={breakdown.storageTotal} />}
+    {breakdown.hasCustomsTax && <>
+      <PaymentBreakdownRow label="Thuế nhập khẩu" value={breakdown.importDuty} />
+      <PaymentBreakdownRow label="VAT nhập khẩu" value={breakdown.importVat} />
+    </>}
   </>
 );
 
@@ -347,43 +363,8 @@ const statusToneMap: Record<string, StatusBadgeTone> = {
   cancelled: "danger",
 };
 
-const formatDateTime = (value?: string | null) => {
-  if (!value) {
-    return "-";
-  }
-
-  const date = new Date(value);
-
-  if (Number.isNaN(date.getTime())) {
-    return value;
-  }
-
-  return date.toLocaleString("vi-VN", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-};
-
-const formatDate = (value?: string | null) => {
-  if (!value) {
-    return "-";
-  }
-
-  const date = new Date(value);
-
-  if (Number.isNaN(date.getTime())) {
-    return value;
-  }
-
-  return date.toLocaleDateString("vi-VN", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-  });
-};
+const formatDateTime = (value?: string | null) => formatVietnamDateTime(value, "-");
+const formatDate = (value?: string | null) => formatVietnamDate(value, "-");
 
 const StatusBadge = ({ label, tone = "neutral" }: { label: ReactNode; tone?: StatusBadgeTone }) => (
   <span className={`payment-vouchers__status payment-vouchers__status--${tone}`}>
@@ -490,11 +471,12 @@ const EligibleShipmentTable = ({
       dataSource={dataSource}
       rowSelection={{
         selectedRowKeys: selectedKeys,
-        onChange: onSelectionChange,
+        onChange: (keys) => onSelectionChange(keys.filter((key) => dataSource.some((row) => row.id === key && row.taxReadiness?.eligible && hasFreightMeasurements(row)))),
+        getCheckboxProps: (row) => ({ disabled: loading || !row.taxReadiness?.eligible || !hasFreightMeasurements(row) }),
         columnWidth: 48,
       }}
       pagination={tablePagination("vận đơn")}
-      scroll={{ x: 1100 }}
+      scroll={{ x: 1350 }}
       className="payment-vouchers__table"
     />
     {selectedCount > 0 && (
@@ -547,7 +529,7 @@ const PaymentVoucherSection = ({
             columns={columns}
             dataSource={dataSource}
             pagination={tablePagination("phiếu")}
-            scroll={{ x: 1180 }}
+            scroll={{ x: 1610 }}
             className="payment-vouchers__table"
           />
         ),
@@ -559,6 +541,12 @@ const PaymentVoucherSection = ({
 export const PaymentVouchersPage = () => {
   const navigate = useNavigate();
   const { data: identity } = useGetIdentity<User>();
+  const taxCheck = useRef<AbortController | null>(null);
+  const [taxChecking, setTaxChecking] = useState(false);
+  useEffect(() => () => taxCheck.current?.abort(), []);
+  const canHandleTax = hasPermission(identity, "cn_batches.read")
+    && hasPermission(identity, "cn_batches.journey_read") && hasPermission(identity, "cn_batches.tax_read")
+    && (hasPermission(identity, "cn_batches.tax_calculate") || hasPermission(identity, "cn_batches.customs_import"));
   const [packages, setPackages] = useState<EligiblePaymentPackage[]>([]);
   const [vouchers, setVouchers] = useState<PaymentVoucher[]>([]);
   const [selectedKeys, setSelectedKeys] = useState<Key[]>([]);
@@ -625,9 +613,10 @@ export const PaymentVouchersPage = () => {
     return () => document.removeEventListener("keydown", closeTopAddressModal, true);
   }, [addressEditorOpen, addressPickerOpen]);
 
+  const eligibleTaxPackages = useMemo(() => packages.filter((item) => item.taxReadiness?.eligible && hasFreightMeasurements(item)), [packages]);
   const selectedPackages = useMemo(
-    () => packages.filter((item) => selectedKeys.includes(item.id)),
-    [packages, selectedKeys],
+    () => eligibleTaxPackages.filter((item) => selectedKeys.includes(item.id)),
+    [eligibleTaxPackages, selectedKeys],
   );
   const checkout = selectedPackages.map((item) => item.cn_package?.order?.deliveryRequest)
     .find((item) => item?.checkout_method);
@@ -640,13 +629,13 @@ export const PaymentVouchersPage = () => {
   const canCreate = !eligibleLoading && !eligibleError && selectedPackages.length > 0 && selectedCustomerIds.length === 1;
 
   const totalEligibleActualWeight = useMemo(
-    () => packages.reduce((sum, item) => sum + Number(item.actual_weight ?? 0), 0),
-    [packages],
+    () => eligibleTaxPackages.reduce((sum, item) => sum + Number(item.actual_weight ?? 0), 0),
+    [eligibleTaxPackages],
   );
 
   const totalEligibleChargeableWeight = useMemo(
-    () => packages.reduce((sum, item) => sum + getChargeableWeight(item), 0),
-    [packages],
+    () => eligibleTaxPackages.reduce((sum, item) => sum + getChargeableWeight(item), 0),
+    [eligibleTaxPackages],
   );
 
   const loadDefaultPaymentAccount = useCallback(async () => {
@@ -694,10 +683,32 @@ export const PaymentVouchersPage = () => {
     return () => { listRead.current?.abort(); };
   }, [loadData]);
 
-  const openWizard = () => {
+  const openWizard = async () => {
+    if (taxCheck.current) return;
     if (!canCreate) {
       message.warning(selectedPackages.length === 0 ? "Vui lòng chọn vận đơn." : "Không được trộn vận đơn khác khách.");
       return;
+    }
+    const controller = new AbortController();
+    taxCheck.current = controller;
+    setTaxChecking(true);
+    try {
+      const latest = await fetchVoucherTaxReadiness(selectedPackages.map(({ id }) => id), controller.signal);
+      if (controller.signal.aborted) return;
+      setPackages((current) => current.map((item) => latest.has(item.id) ? { ...item, taxReadiness: latest.get(item.id) } : item));
+      for (const item of selectedPackages) {
+        const state = latest.get(item.id);
+        if (!state?.eligible) {
+          message.warning(state?.message ?? "Chưa kiểm tra được điều kiện thuế. Vui lòng tải lại.");
+          return;
+        }
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) message.error(getPaymentErrorMessage(error));
+      return;
+    } finally {
+      taxCheck.current = null;
+      if (!controller.signal.aborted) setTaxChecking(false);
     }
     if (checkout) {
       const actualWarehouse = selectedPackages[0].receipt?.warehouse;
@@ -1109,6 +1120,7 @@ export const PaymentVouchersPage = () => {
       const voucher = await createPaymentVoucher({
         package_ids: selectedPackages.map((item) => item.id),
         storage_quote_hash: preview?.storage_quote_hash ?? undefined,
+        customs_tax_quote_hash: preview?.customs_tax_quote_hash ?? undefined,
         checkout_revisions: [...new Set(selectedPackages.flatMap((item) => {
           const order = item.cn_package?.order;
           return order?.deliveryRequest?.checkout_version ? [`${order.id}:${order.deliveryRequest.checkout_version}`] : [];
@@ -1156,13 +1168,42 @@ export const PaymentVouchersPage = () => {
     { title: "Mã đơn hàng", width: 170, render: (_, item) => <PaymentCode>{getOrderCode(item)}</PaymentCode> },
     { title: "Khách hàng", width: 190, render: (_, item) => getCustomer(item)?.name ?? item.customer_name_snapshot ?? "-" },
     { title: "Cân thực tế", render: (_, item) => kg(item.actual_weight), align: "right", width: 130 },
-    { title: "Cân tính phí", render: (_, item) => kg(getChargeableWeight(item)), align: "right", width: 130 },
+    { title: "Cân tính phí", render: (_, item) => hasFreightMeasurements(item) ? kg(getChargeableWeight(item)) : <Tag color="warning">Thiếu số đo</Tag>, align: "right", width: 130 },
     { title: "Ngày nhận", render: (_, item) => formatDate(item.received_at), width: 130 },
     { title: "Trạng thái", render: () => <StatusBadge label="Đã kiểm" tone="success" />, width: 130 },
+    {
+      title: "Thuế nhập khẩu",
+      width: 250,
+      render: (_, item) => {
+        const tax = item.taxReadiness;
+        if (!tax) return <Tag>Chưa kiểm tra</Tag>;
+        const label = tax.eligible
+          ? ({ not_applicable: "Không áp dụng", confirmed: "Đã xác nhận thuế", no_tax: "Đã xác nhận không phát sinh thuế" } as Partial<Record<typeof tax.state, string>>)[tax.state]
+          : tax.state === "draft" ? "Đã tính nháp · Chờ xác nhận" : tax.state === "awaiting" ? "Chờ xác nhận thuế" : "Cần đối soát";
+        return <Space direction="vertical" size={2}>
+          <Tag color={tax.eligible ? "green" : "orange"}>{label}</Tag>
+          {tax.message && <Text type="secondary">{tax.message}</Text>}
+          {!tax.eligible && tax.batch_id && canHandleTax && (
+            <Button type="link" size="small" className="payment-vouchers__link-button"
+              onClick={() => navigate(`/cn-batches?batch=${encodeURIComponent(tax.batch_id!)}&tab=customs`)}>
+              Xử lý thuế
+            </Button>
+          )}
+        </Space>;
+      },
+    },
   ];
 
   const voucherColumns: ColumnsType<PaymentVoucher> = [
     { title: "Mã phiếu", dataIndex: "voucher_code", render: (value, item) => <Button type="link" className="payment-vouchers__link-button" onClick={() => navigate(`/payment-vouchers/${item.id}`)}><PaymentCode>{value}</PaymentCode></Button>, width: 170 },
+    {
+      title: "Loại phiếu",
+      key: "voucher_type",
+      width: 220,
+      filters: [...new Set(vouchers.map((voucher) => getVoucherTypeLabel(voucher.voucher_type)))].map((label) => ({ text: label, value: label })),
+      onFilter: (label, voucher) => getVoucherTypeLabel(voucher.voucher_type) === label,
+      render: (_, voucher) => <StatusBadge label={getVoucherTypeLabel(voucher.voucher_type)} tone="info" />,
+    },
     { title: "Khách hàng", render: (_, item) => item.customer?.name ?? "-", width: 180 },
     { title: "Tổng phải trả", render: (_, item) => money(item.total_amount), align: "right", width: 150 },
     { title: "Đã thanh toán", render: (_, item) => money(item.paid_amount), align: "right", width: 150 },
@@ -1278,7 +1319,7 @@ export const PaymentVouchersPage = () => {
       const voucherCreatedAt = new Date().toISOString();
 
       const quoteFee = deliveryMethod === "delivery" ? shippingQuote?.total ?? 0 : 0;
-      const provisionalTotal = paymentBreakdown.productAmount + paymentBreakdown.purchaseFee + paymentBreakdown.foreignDomesticFee + paymentBreakdown.weightShippingFee + quoteFee + paymentBreakdown.shippingSurcharge + paymentBreakdown.vasTotal + paymentBreakdown.storageTotal;
+      const provisionalTotal = paymentBreakdown.totalPayable - paymentBreakdown.localShippingFee + quoteFee;
 
       return <Form
         form={form}
@@ -1369,7 +1410,7 @@ export const PaymentVouchersPage = () => {
             <WizardInfoCard title="Thông tin phiếu" icon={<FileTextOutlined />}>
               <WizardInfoRow label="Mã phiếu dự kiến" value="Tự động tạo" />
               <WizardInfoRow label="Ngày tạo phiếu" value={formatDateTime(voucherCreatedAt)} />
-              <WizardInfoRow label="Loại phiếu" value={<StatusBadge label="Thanh toán đơn hàng" tone="info" />} />
+              <WizardInfoRow label="Loại phiếu" value={<StatusBadge label={getVoucherTypeLabel("shipping")} tone="info" />} />
               <WizardInfoRow label="Nhân viên tạo" value={identity?.name} />
               <WizardInfoRow label="Trạng thái" value={<StatusBadge label="Chưa thanh toán" tone="warning" />} />
             </WizardInfoCard>
@@ -1433,6 +1474,12 @@ export const PaymentVouchersPage = () => {
               <PaymentBreakdownRow label="Phụ phí vận chuyển" value={paymentBreakdown.shippingSurcharge} />
               <PaymentBreakdownRow label="Tổng phí vận chuyển" value={paymentBreakdown.shippingTotal} strong total />
             </PaymentBreakdownGroup>
+            {!!preview?.customs_tax_batches?.length && <PaymentBreakdownGroup title="Thuế nhập khẩu và VAT" icon={<CalculatorOutlined />} tone="blue">
+              <PaymentBreakdownRow label="Thuế nhập khẩu" value={toMoneyNumber(preview.import_duty_total)} />
+              <PaymentBreakdownRow label="VAT nhập khẩu" value={toMoneyNumber(preview.import_vat_total)} />
+              <PaymentBreakdownRow label="Tổng tiền thuế" value={toMoneyNumber(preview.import_duty_total) + toMoneyNumber(preview.import_vat_total)} strong total />
+              <WizardInfoRow label="Nguồn thuế" value={<VoucherSummaryText values={preview.customs_tax_batches} />} />
+            </PaymentBreakdownGroup>}
             <PaymentBreakdownGroup title="3. Phụ phí & giảm giá" icon={<CreditCardOutlined />} tone="purple">
               <PaymentBreakdownRow label="Phụ phí vận chuyển" value={paymentBreakdown.shippingSurcharge} />
               <PaymentBreakdownRow label="Giảm giá" value={paymentBreakdown.discountAmount} />
@@ -1663,7 +1710,7 @@ export const PaymentVouchersPage = () => {
           <WizardInfoCard title="Thông tin phiếu" icon={<FileTextOutlined />}>
             <WizardInfoRow label="Mã phiếu dự kiến" value="Tự động tạo" />
             <WizardInfoRow label="Ngày tạo phiếu" value={formatDateTime(new Date().toISOString())} />
-            <WizardInfoRow label="Loại phiếu" value={<StatusBadge label="Thanh toán đơn hàng" tone="info" />} />
+            <WizardInfoRow label="Loại phiếu" value={<StatusBadge label={getVoucherTypeLabel("shipping")} tone="info" />} />
             <WizardInfoRow label="Nhân viên tạo" value={identity?.name} />
             <WizardInfoRow label="Trạng thái" value={<StatusBadge label={statusLabels.waiting_payment.text} tone="warning" />} />
           </WizardInfoCard>
@@ -1703,30 +1750,30 @@ export const PaymentVouchersPage = () => {
 
   return <div className="payment-vouchers">
     <PaymentPageHeader
-      canCreate={canCreate}
+      canCreate={canCreate && !taxChecking}
       loading={loading}
       onCreate={openWizard}
       onRefresh={() => void loadData()}
     />
 
     <PaymentSummaryCards
-      totalPackages={packages.length}
+      totalPackages={eligibleTaxPackages.length}
       actualWeight={totalEligibleActualWeight}
       chargeableWeight={totalEligibleChargeableWeight}
       selectedCount={selectedPackages.length}
     />
 
     <Card className="payment-vouchers__card">
-      <SectionHeader title="Danh sách vận đơn đủ điều kiện" />
+      <SectionHeader title="Danh sách vận đơn chờ lập phiếu" />
       {eligibleError && <Alert type="error" showIcon title={eligibleError} action={<Button onClick={() => void loadData()}>Thử lại</Button>} />}
       <PaymentToolbar loading={eligibleLoading} onRefresh={() => void loadData()} />
       <EligibleShipmentTable
         columns={packageColumns}
         dataSource={packages}
-        loading={eligibleLoading}
-        selectedKeys={selectedKeys}
+        loading={eligibleLoading || taxChecking}
+        selectedKeys={selectedPackages.map(({ id }) => id)}
         selectedCount={selectedPackages.length}
-        canCreate={canCreate}
+        canCreate={canCreate && !taxChecking}
         onSelectionChange={setSelectedKeys}
         onCreate={openWizard}
       />

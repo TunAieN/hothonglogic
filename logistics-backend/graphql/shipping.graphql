@@ -9,6 +9,7 @@ input ShippingQueueFilterInput {
   date_from: String
   date_to: String
   order_ids: [ID!]
+  receive_method: String
   dispatch_method: String
 }
 
@@ -34,11 +35,12 @@ input ExportSlipFilterInput {
 }
 
 input CreateShippingTaskInput {
+  package_ids: [ID!]
   order_ids: [ID!]!
   delivery_staff_id: ID
-  carrier_code: String!
+  carrier_code: String
   carrier_name: String
-  scheduled_delivery_date: String!
+  scheduled_delivery_date: String
   vn_warehouse_id: ID!
   note: String
   service_type: String
@@ -72,15 +74,15 @@ type ShippingTaskGhnWarehouse {
 }
 
 type ShippingTaskDeliveryAddress {
-  receiver_name: String!
-  receiver_phone: String!
+  receiver_name: String
+  receiver_phone: String
   province_code: String
   province_name: String
-  district_code: String!
+  district_code: String
   district_name: String
-  ward_code: String!
+  ward_code: String
   ward_name: String
-  address_line: String!
+  address_line: String
   full_address: String
 }
 
@@ -147,6 +149,7 @@ type ShippingPaginatorInfo {
 }
 
 type ShippingQueueStats {
+  dispatchable_packages: Int!
   total_orders: Int!
   total_packages: Int!
   total_weight: Float!
@@ -155,6 +158,7 @@ type ShippingQueueStats {
 
 type ShippingPackage {
   id: ID!
+  dispatch_status: String
   tracking_number: String
   payment_status: String
   dispatch_method: String
@@ -162,6 +166,13 @@ type ShippingPackage {
   payment_voucher_id: ID
   cod_held_vnd: Float
   dispatch_reason: String
+  receive_method: String
+  receive_warehouse_id: ID
+  customer_id: ID
+  payment_plan: String
+  paid_vnd: Float
+  voucher_code: String
+  can_dispatch: Boolean
   dispatch_warehouse: String
   order_id: ID
   order_code: String
@@ -223,12 +234,37 @@ type ShippingTaskOptions {
 type ShippingTaskStats {
   total_tasks: Int!
   preparing: Int!
+  ready_for_pickup: Int!
   in_transit: Int!
   completed: Int!
   cancelled: Int!
 }
 
+type PickupTaskVoucher {
+  bank_review: Boolean!
+  receipts: [PickupReceipt!]!
+  id: ID!
+  code: String!
+  subtotal: Float!
+  deposit: Float!
+  credit: Float!
+  paid: Float!
+  remaining: Float!
+  status: String!
+  approval: String!
+}
+
+type PickupTaskDetail {
+  warehouse_id: ID
+  can_invoice: Boolean!
+  can_collect: Boolean!
+  updated_at: DateTime
+  warehouse_address: String
+  vouchers: [PickupTaskVoucher!]!
+}
+
 type ShippingTask {
+  pickup_detail: PickupTaskDetail
   id: ID!
   task_code: String!
   export_slip_id: ID
@@ -243,9 +279,11 @@ type ShippingTask {
   total_packages: Int!
   total_weight: Float!
   total_value: Float!
-  created_at: DateTime
+  created_at: UtcTimestamp
   scheduled_delivery_date: String
   status: String!
+  dispatch_phase: String
+  dispatch_outcome: [ShippingTaskDispatchOutcome!]
   note: String
   service_type: String
   delivery_method: String
@@ -257,6 +295,13 @@ type ShippingTask {
   ghn: ShippingTaskGhnDetail
   shipment: ShippingTaskShipmentDetail
   orders: [ExportSlipOrder!]!
+}
+
+type ShippingTaskDispatchOutcome {
+  id: ID!
+  tracking_number: String
+  status: String!
+  reason: String!
 }
 
 type ShippingTaskFinancials {
@@ -320,7 +365,7 @@ type ExportSlip {
   task_id: ID
   task_code: String
   status: String!
-  created_at: DateTime
+  created_at: UtcTimestamp
   scheduled_delivery_date: String
   creator_name: String
   delivery_staff_name: String
@@ -352,7 +397,7 @@ type ExportSlipPayment {
   status: String!
   paid_package_count: Int!
   total_package_count: Int!
-  paid_at: DateTime
+  paid_at: UtcTimestamp
   payment_method: String
   transaction_code: String
   bank_name: String
@@ -381,10 +426,14 @@ type ExportSlipGhnDetail {
 type ExportSlipHistory {
   id: ID!
   action: String!
+  package_ids: [ID!]!
+  evidence: String
+  reason: String
+  note: String
   from_status: String
   to_status: String
   actor_name: String
-  created_at: DateTime
+  created_at: UtcTimestamp
 }
 
 type ExportSlipPage {
@@ -403,6 +452,7 @@ type ExportSlipStats {
 type CreateShippingTaskPayload {
   task: ShippingTask!
   message: String!
+  recovered: Boolean!
   ghn_order_code: String
   ghn_error: String
   ghn_label: GhnTaskStagingLabel
@@ -435,4 +485,56 @@ type ShippingDispatchDraft {
   recipient_address: String
   recipient_district: String
   recipient_ward: String
+}
+
+type PickupReceipt {
+  code: String!
+  method: String!
+  amount: Float!
+  at: DateTime
+  actor: String
+}
+enum PickupTender { CASH VIETQR }
+input PickupTenderInput {
+  task: ID!
+  warehouse: ID!
+  voucher: ID!
+  expected: Float!
+  amount: Float!
+  method: PickupTender!
+  note: String
+  key: String!
+}
+type PickupBank {
+  name: String!
+  account_number: String!
+  account_holder: String!
+}
+type PickupQr {
+  reference: String!
+  amount_vnd: Float!
+  expires_at: String!
+  bank: PickupBank!
+  qr_url: String!
+}
+type PickupVerification {
+  status: String!
+  seconds: Int!
+}
+extend type Mutation {
+  finalizePickup(task: ID!, warehouse: ID!, version: ID!, confirmed: Boolean!): String! @guard(with: ["api"])
+    @field(resolver: "App\\Services\\Shipping\\PickupDraft@resolve")
+  pickupDraft(task: ID!, warehouse: ID!, input: String): String! @guard(with: ["api"])
+    @field(resolver: "App\\Services\\Shipping\\PickupDraft@resolve")
+  verifyPickupPass(task: ID!, warehouse: ID!, code: String): PickupVerification! @guard(with: ["api"])
+    @field(resolver: "App\\Services\\Shipping\\PickupPass@verify")
+}
+
+type PickupTenderResult {
+  remaining: Float!
+  qr: PickupQr
+}
+extend type Mutation {
+  collectPickup(input: PickupTenderInput!): PickupTenderResult! @guard(with: ["api"])
+    @field(resolver: "App\\Services\\Shipping\\ShippingTaskService@collectPickup")
 }

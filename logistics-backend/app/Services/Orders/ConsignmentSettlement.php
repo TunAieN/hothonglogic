@@ -22,6 +22,8 @@ final class ConsignmentSettlement
             $selected = $packages->pluck('cn_package_id')->map(fn ($id) => (int) $id)->sort()->values()->all();
             if ($all !== $selected) throw new ConsignmentSettlementException(422, 'Quyết toán ký gửi phải chứa toàn bộ kiện đã xác nhận về Việt Nam.');
             $detail = \App\Models\OrderConsignmentDetail::where('order_id', $orderId)->firstOrFail();
+            abort_if(ConsignmentPilot::order($order), 409, ConsignmentPilot::MESSAGE);
+            if (\App\Services\Payments\ConsignmentShippingDeposit::settlementOnly($detail)) continue;
             if (\App\Services\Payments\ConsignmentShippingDeposit::hasZeroPolicy($detail)) {
                 abort_unless(app(ConsignmentScope::class)->matchesConfirmed($detail), 409, 'Phạm vi khác chính sách đã xác nhận.');
                 continue;
@@ -67,7 +69,9 @@ final class ConsignmentSettlement
         $bound = [];
         foreach ($orders as $order) {
             if ($order->service_order_kind !== 'consignment') continue;
+            if (ConsignmentPilot::order($order)) throw new ConsignmentSettlementException(409, ConsignmentPilot::MESSAGE);
             $detail = OrderConsignmentDetail::where('order_id', $order->id)->firstOrFail();
+            if (\App\Services\Payments\ConsignmentShippingDeposit::settlementOnly($detail) && ! $detail->shipping_deposit_voucher_id) continue;
             if (! \App\Services\Payments\ConsignmentShippingDeposit::hasZeroPolicy($detail)) {
                 $bound[] = $this->boundDeposit($order, $detail)->id;
             }

@@ -40,9 +40,14 @@
 .half { grid-column:span 6; }
 .quarter, .sku { grid-column:span 3; }
 .sku { display:grid; grid-template-columns:minmax(0,1.5fr) minmax(0,1fr); gap:7px; }
-.declared { grid-column:span 4; }
-.tracking { grid-column:span 5; }
-.money { display:grid; grid-template-columns:minmax(0,1fr) 67px; gap:5px; }
+.declared { grid-column:span 3; }
+.tracking { grid-column:span 3; }
+.money { position:relative; }
+.money input { width:100%; padding-right:29px; }
+.money span { position:absolute; right:10px; top:50%; transform:translateY(-50%); color:#52617a; pointer-events:none; }
+.declarationHint, .declarationTotals { grid-column:1/-1; margin:0; font-size:13px; color:#52617a; }
+.declarationTotals { display:flex; flex-wrap:wrap; gap:6px 20px; padding:6px 10px; background:#edf3fc; border-radius:6px; }
+.declarationTotals strong { color:var(--navy); margin-left:4px; }
 .trackingRow { display:flex; align-items:end; gap:6px; margin-bottom:4px; }
 .trackingRow > label:first-child { flex:1; }
 .trackingRow > label:nth-child(2) { width:87px; }
@@ -83,7 +88,7 @@
 }
 @media (max-width:450px) {
   .transport { grid-template-columns:1fr; }
-  .productFields > label, .productFields .sku, .productFields .declared { grid-column:span 12; }
+  .productFields > label, .productFields .sku, .productFields .declared, .productFields .tracking { grid-column:span 12; }
   .page .submit { width:100%; }
 }
 

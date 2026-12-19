@@ -6651,7 +6651,7 @@
 }
 .voucherFilterGrid {
   display: grid;
-  grid-template-columns: minmax(250px, 1.25fr) minmax(150px, 0.65fr) minmax(
+  grid-template-columns: minmax(210px, 1.25fr) minmax(216px, 0.8fr) minmax(
       160px,
       0.65fr
     ) minmax(260px, 1fr);
@@ -6795,10 +6795,31 @@
   font-size: 12px;
   vertical-align: middle;
 }
+.voucherTableWrap .voucherMoney {
+  max-width: none;
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.voucherMoney strong {
+  display: block;
+  font-weight: 700;
+}
+.voucherMoney small {
+  display: block;
+  margin-top: 4px;
+  color: #667085;
+  font-size: 12px;
+  line-height: 1.4;
+}
 .voucherTableWrap td:nth-child(5) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.voucherTableWrap th:nth-child(3),
+.voucherTableWrap td:nth-child(3) {
+  min-width: 150px;
 }
 .voucherTableWrap tr.voucherSelected td {
   background: var(--color-primary-soft);
@@ -6821,10 +6842,6 @@
 .voucherType_deposit {
   color: #1c66c7;
   background: #e5f0ff;
-}
-.voucherType_shipping {
-  color: #198c4c;
-  background: #e4f8ec;
 }
 .voucherType_order {
   color: #6b4bc2;

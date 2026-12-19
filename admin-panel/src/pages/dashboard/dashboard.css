@@ -600,7 +600,19 @@
 .dashboard-page__compact-table-wrap {
   width: 100%;
   min-width: 0;
-  overflow: visible;
+  overflow-x: auto;
+}
+
+.dashboard-page__warehouse-table {
+  min-width: 340px;
+}
+
+.dashboard-page__metric-notes {
+  margin: 0;
+  padding-inline-start: 1.5rem;
+  color: #526176;
+  font-size: 12px;
+  line-height: 1.55;
 }
 
 .dashboard-page__compact-table {
@@ -621,6 +633,10 @@
   background: #f7f9fc;
   border-bottom: 1px solid #e6edf5;
   white-space: nowrap;
+}
+
+.dashboard-page__warehouse-table th {
+  white-space: normal;
 }
 
 .dashboard-page__compact-table td {
@@ -788,10 +804,6 @@
 @media (max-width: 760px) {
   .dashboard-page__compact-table-wrap {
     overflow-x: auto;
-  }
-
-  .dashboard-page__warehouse-table {
-    min-width: 560px;
   }
 
   .dashboard-page__operation-card.ant-card {

@@ -104,6 +104,10 @@ class CustomerPurchaseController extends Controller
 
     public function updateCheckout(Request $request, int $order, PurchaseCheckout $checkout): JsonResponse
     {
+        if ($request->input('action') === 'renew_pickup_pass') {
+            $input = $request->validate(['task'=>['required','integer','min:1']]);
+            return $this->pickupPasses($request, $order, (int)$input['task']);
+        }
         $data = $request->validate([
             ...PurchaseCheckout::rules(),
             'delivery_method' => ['required', 'in:delivery,pickup_at_warehouse'],
@@ -273,9 +277,10 @@ class CustomerPurchaseController extends Controller
         }
         $orders = $query->paginate((int) ($filters['per_page'] ?? 20));
         $cancellations = app(\App\Services\Orders\CustomerOrderCancellation::class)->inspectMany($orders->getCollection());
+        $transport = app(\App\Services\Customer\CustomerCustomsJourney::class)->forOrders($orders->getCollection(), $this->customerId($request));
 
         return response()->json([
-            'orders' => collect($orders->items())->map(fn ($order) => $this->orderPayload($order) + ['self_cancellation' => \Illuminate\Support\Arr::except($cancellations[$order->id], ['checks'])]),
+            'orders' => collect($orders->items())->map(fn ($order) => $this->orderPayload($order) + ['transport' => $transport[$order->id] ?? null, 'self_cancellation' => \Illuminate\Support\Arr::except($cancellations[$order->id], ['checks'])]),
             'pagination' => ['current_page' => $orders->currentPage(), 'last_page' => $orders->lastPage(), 'total' => $orders->total()],
             'statistics' => ['total' => (int) $statusCounts->sum(), 'by_status' => $statusCounts->map(fn ($count) => (int) $count)],
             'platform_counts' => $platformCounts,
@@ -362,10 +367,30 @@ class CustomerPurchaseController extends Controller
         ]);
     }
 
+    private function pickupPasses(Request $request, int $order, ?int $renew = null): JsonResponse
+    {
+        $passes = app(\App\Services\Shipping\PickupPass::class)->customer($this->customerId($request), $order, $renew);
+        $overview = app(\App\Services\Shipping\PickupOverview::class)->forOrder($this->customerId($request), $order, $passes);
+        $owned = Order::where('customer_id',$this->customerId($request))->findOrFail($order);
+        $tasks = \App\Models\ShippingTask::where('delivery_method','warehouse_pickup')->where('status','completed')
+            ->whereHas('orders',fn($q)=>$q->where('orders.id',$owned->id)->where('orders.customer_id',$owned->customer_id));
+        $received = \App\Models\AuditLog::where('entity_type','PickupRecord')->whereIn('entity_id',$tasks->select('shipping_tasks.id'))
+            ->latest('id')->get(['created_at'])->map(fn($event)=>$event->created_at->timestamp);
+        return response()->json(['passes'=>$passes,'overview'=>$overview,'received'=>$received,'completed'=>$owned->status==='completed'])->header('Cache-Control','private, no-store');
+    }
+
     public function showOrder(Request $request, int $order): JsonResponse
     {
+        if ($request->query('view') === 'pickup_passes') {
+            return $this->pickupPasses($request, $order);
+        }
         $owned = $this->ordersQuery($request)->findOrFail($order);
+        $transport = app(\App\Services\Customer\CustomerCustomsJourney::class)->forOrders(collect([$owned]), $this->customerId($request), detailed: true);
+        $owned->setRelation('cnPackages', $owned->cnPackages->whereIn('id', array_column($transport[$owned->id]['packages'] ?? [], 'package_id')));
         $payload = $this->orderPayload($owned, true);
+        $payload['transport'] = $transport[$owned->id] ?? null;
+        $payload['import_tax'] = app(\App\Services\Customer\CustomerImportTax::class)
+            ->forOrder($owned, $this->customerId($request), $transport[$owned->id]['packages'] ?? []);
         $payload['cross_border_shipping'] = app(CrossBorderShipping::class)->present($owned);
         if (ChinaPurchaseShipping::available()) {
             $shipping = app(ChinaPurchaseShipping::class);
@@ -416,7 +441,8 @@ class CustomerPurchaseController extends Controller
             ->where(fn ($query) => $query->where('order_id', $owned->id)
                 ->orWhereHas('orderTracking', fn ($tracking) => $tracking->where('order_id', $owned->id))
                 ->orWhereHas('packageItems.orderItem', fn ($item) => $item->where('order_id', $owned->id)))
-            ->with(['batchPackages.batch', 'vnPackages'])->get();
+            ->with(['batchPackages.batch', 'vnPackages', ...\App\Services\Customer\CustomerCustomsJourney::relation('batchPackages.batch')])->get();
+        $owned->setRelation('cnPackages', $owned->cnPackages->whereIn('id', $packages->modelKeys()));
         $audits = AuditLog::query()->where(fn ($query) => $query->where(fn ($q) => $q->where('entity_type', 'Order')->where('entity_id', $owned->id)
             ->whereIn('action', ['request_pickup_warehouse_confirmation', 'customer_self_cancel']))
             ->when($owned->deliveryRequest, fn ($q) => $q->orWhere(fn ($r) => $r->where('entity_type', 'DeliveryRequest')->where('entity_id', $owned->deliveryRequest->id)
@@ -649,7 +675,7 @@ class CustomerPurchaseController extends Controller
 
     private function orderPayload(Order $order, bool $detailed = false): array
     {
-        $payload = ['id' => $order->id, 'purchase_fee' => app(\App\Services\Fees\PurchaseFeeService::class)->forOrder($order,$detailed),
+        $payload = ['refund_cancellation' => app(\App\Services\Support\WalletCancellationWorkflow::class)->publicStatus($order), 'id' => $order->id, 'purchase_fee' => app(\App\Services\Fees\PurchaseFeeService::class)->forOrder($order,$detailed),
             'order_code' => Utf8ValueNormalizer::string($order->order_code, 'orders', (int) $order->id, 'order_code'),
             'status' => Utf8ValueNormalizer::string($order->status, 'orders', (int) $order->id, 'status'),
             'creation_source' => Utf8ValueNormalizer::string($order->creation_source, 'orders', (int) $order->id, 'creation_source'),
@@ -755,7 +781,7 @@ class CustomerPurchaseController extends Controller
                 $events->push(['type' => 'request_pickup_warehouse_confirmation', 'status' => $order->status, 'occurred_at' => $notice->created_at?->toISOString()]);
             }
         }
-        if ($order->updated_at && ! $order->updated_at->equalTo($order->created_at)) {
+        if ($order->updated_at && (! $order->created_at || ! $order->updated_at->equalTo($order->created_at))) {
             $events->push(['type' => 'order_updated', 'status' => Utf8ValueNormalizer::string($order->status, 'orders', (int) $order->id, 'status'), 'occurred_at' => $order->updated_at->toISOString()]);
         }
         foreach ($order->orderTrackings as $tracking) {

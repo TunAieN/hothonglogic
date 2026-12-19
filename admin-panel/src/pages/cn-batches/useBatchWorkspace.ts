@@ -7,7 +7,7 @@ import { dispatchProgressFields } from "./dispatchProgress";
 import { crossBorderRequest } from "../../providers/crossBorderTransport";
 import type { CnPackage } from "../../shared/types";
 
-const query = `query CnBatchWorkspace($id: ID!) {
+const query = `query CnBatchWorkspace($id: ID!, $detail: Boolean!) {
   cnBatch(id: $id) {
     id batch_code warehouse_id status shipping_type created_at note departed_at expected_arrival_at arrived_at
     total_packages total_weight transport_container_count actual_batch_weight handed_over_at carrier_name transport_code dispatch_note
@@ -19,6 +19,7 @@ const query = `query CnBatchWorkspace($id: ID!) {
     packages {
       id warehouse_id tracking_number receiver_name weight volume actual_length actual_width actual_height status received_at package_condition
       order { order_code }
+      recorded_order_kind @include(if: $detail)
       package_items { id order_item_id quantity order_item { id product_name color size } }
     }
   }
@@ -64,7 +65,7 @@ function workspaceError(error: unknown): string {
   return "Đã xảy ra lỗi khi tải dữ liệu lô. Vui lòng tải lại.";
 }
 
-export function useBatchWorkspace(id: string, partner = false) {
+export function useBatchWorkspace(id: string, partner = false, detail = false) {
   const [generation, setGeneration] = useState(0);
   const [result, setResult] = useState<{
     key: string; batch?: BatchApiRecord; review?: BatchDispatchReview; error?: string;
@@ -98,7 +99,7 @@ export function useBatchWorkspace(id: string, partner = false) {
         }
         syncGraphqlAuthToken();
         const data = await client.request<{ cnBatch: BatchApiRecord | null; cnBatchDispatchReview: BatchDispatchReview | null }>({
-          document: query, variables: { id }, requestHeaders: getGraphqlAuthHeaders(),
+          document: query, variables: { id, detail }, requestHeaders: getGraphqlAuthHeaders(),
           signal: request.signal,
         });
         if (request.signal.aborted) return;
@@ -118,7 +119,7 @@ export function useBatchWorkspace(id: string, partner = false) {
       clearTimeout(timeout);
       request.abort();
     };
-  }, [id, key, partner]);
+  }, [detail, id, key, partner]);
   const latest = result?.key === key ? result : undefined;
   const batch = useMemo(() => latest?.batch && latest.review ? mapApiBatchToViewModel(latest.batch) : undefined, [latest]);
   return { batch, review: latest?.review, loading: !latest, error: latest?.error,

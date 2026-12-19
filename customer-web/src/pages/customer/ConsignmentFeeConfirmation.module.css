@@ -1,0 +1,10 @@
+.card{background:#fff;border:1px solid #dce6f3;border-radius:14px;padding:clamp(14px,2vw,22px);margin-block:16px;color:#102548}
+.card h2{display:flex;align-items:center;gap:9px;margin:0 0 14px;font-size:1.1rem}.card h2 svg{color:#1766c4}
+.proposal+.proposal{margin-top:18px;padding-top:18px;border-top:1px solid #dce6f3}.proposal p{margin:10px 0;color:#44536c;overflow-wrap:anywhere}
+.top,.total,.actions,.photos{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.top,.total{justify-content:space-between}.top div{display:grid;gap:4px}.top div span,.facts dt{color:#52617a;font-size:.9rem}
+.badge{background:#eef4fd;color:#114d96;padding:4px 10px;border-radius:16px;font-size:.85rem;font-weight:600}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:12px;margin:14px 0}.facts dd{margin:4px 0 0;font-weight:600}.total{background:#edf5ff;padding:12px;border-radius:9px}.total strong{white-space:nowrap}
+.photos{margin-top:12px}.photos a{display:inline-flex;align-items:center;gap:5px;color:#145da8}.controls{margin-top:14px}.actions{justify-content:flex-end}
+.actions button{padding:8px 12px;background:#fff;color:#103c70;border:1px solid #b9cbe3;border-radius:8px;cursor:pointer}.actions button:disabled{opacity:.55;cursor:default}.actions .primary{background:#145eac;color:#fff;border-color:#145eac}
+.controls label{display:grid;gap:5px}.controls textarea{min-height:70px;margin-bottom:10px;border:1px solid #b9cbe3;border-radius:8px;padding:8px;font:inherit;width:100%;box-sizing:border-box}
+@media(max-width:480px){.actions button{flex:1 1 100%}}

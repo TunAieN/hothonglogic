@@ -133,14 +133,14 @@ class OrderPricingService
         });
     }
 
-    public function lockExchangeRateForOrder(Order $order): Order
+    public function lockExchangeRateForOrder(Order $order, ?string $feeToken = null): Order
     {
         BusinessWriteGuard::assertEnabled(__METHOD__);
 
-        return DB::transaction(function () use ($order) {
+        return DB::transaction(function () use ($order, $feeToken) {
             $lockedOrder = Order::query()->with('items')->lockForUpdate()->findOrFail($order->id);
             if ($lockedOrder->exchange_rate_locked_at) {
-                app(\App\Services\Fees\PurchaseFeeService::class)->confirm($lockedOrder);
+                app(\App\Services\Fees\PurchaseFeeService::class)->confirm($lockedOrder, $feeToken);
                 return $lockedOrder->fresh('items');
             }
 
@@ -160,7 +160,7 @@ class OrderPricingService
             }
 
             $this->recalculateOrderTotals($lockedOrder, (string) $rate->rate, true, false);
-            app(\App\Services\Fees\PurchaseFeeService::class)->confirm($lockedOrder->fresh());
+            app(\App\Services\Fees\PurchaseFeeService::class)->confirm($lockedOrder->fresh(), $feeToken);
 
             return $lockedOrder->fresh('items');
         });

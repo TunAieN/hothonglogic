@@ -1,3 +1,4 @@
+import { dimensionalKilograms } from "../../shared/utils/parcelMeasures";
 import { ClientError } from "graphql-request";
 import dayjs from "dayjs";
 import { GRAPHQL_API_URL, client, getGraphqlAuthHeaders, syncGraphqlAuthToken } from "../../providers/graphqlClient";
@@ -558,18 +559,7 @@ const buildVolumetricWeight = (
   length?: number | null,
   width?: number | null,
   height?: number | null,
-  volume?: number | null,
-) => {
-  if (typeof volume === "number" && volume > 0) {
-    return Math.max(weight ?? 0, (volume * 1_000_000) / 6000);
-  }
-
-  if (length && width && height) {
-    return Math.max(weight ?? 0, (length * width * height) / 6000);
-  }
-
-  return weight ?? 0;
-};
+) => Math.max(weight ?? 0, dimensionalKilograms(length, width, height) ?? 0);
 
 const mapBatch = (batch: RawCnBatch, receipt?: RawReceipt | null): VietnamWarehouseBatch => ({
   id: String(batch.id),
@@ -621,7 +611,6 @@ const mapReceivedPackage = (item: RawVnPackage): ReceivedPackageDraft => ({
     item.actual_length,
     item.actual_width,
     item.actual_height,
-    item.actual_volume,
   ),
   status: normalizeStatus(item.inspection_status) as ReceivedPackageDraft["status"],
   weight: Number(item.actual_weight ?? 0),

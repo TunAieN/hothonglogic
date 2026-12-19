@@ -56,7 +56,7 @@ class CustomerAdvice
                     $range = $this->number($band['amount_from_vnd']).'đ'.($band['amount_to_vnd'] === null ? ' trở lên' : ' – '.$this->number($band['amount_to_vnd']).'đ');
                     $fields['Tiền hàng '.$range] = $this->number($band['percentage']).'%';
                 }
-                $fields['Áp dụng'] = 'Chọn một bậc theo tổng tiền hàng toàn đơn; tỷ lệ của bậc đó áp dụng cho toàn bộ tiền hàng. Phí dự kiến được khóa khi xác nhận đơn; đơn cũ không tự chuyển sang chính sách mới.';
+                $fields['Áp dụng'] = ($fee['card']['calculation_method'] ?? '') === 'progressive_tier' ? $fee['message'] : 'Chọn một bậc theo tổng tiền hàng toàn đơn; tỷ lệ của bậc đó áp dụng cho toàn bộ tiền hàng. Phí dự kiến được khóa khi xác nhận đơn; đơn cũ không tự chuyển sang chính sách mới.';
                 $fields['Hiệu lực từ'] = $this->date($fee['card']['effective_from'] ?? null);
             } else {
                 $fields['Thông tin'] = ($fee['status'] ?? '') === 'disabled' ? 'Chính sách phí mua hộ mới chưa được kích hoạt. Chưa thể báo một tỷ lệ áp dụng; vui lòng xác nhận phí trên báo giá đơn với nhân viên.' : 'Chưa có biểu phí mua hộ hợp lệ để báo tỷ lệ. Nhân viên cần xác nhận theo báo giá đơn.';

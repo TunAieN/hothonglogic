@@ -1,0 +1,46 @@
+.vt-passes{container-type:inline-size;min-width:0;margin:0 0 24px;display:grid;gap:12px}
+.vt-pass{display:grid;grid-template-columns:45% 22% 33%;align-items:center;min-height:116px;padding:12px 0;background:#fff;border:1px solid #d5e1f0;border-radius:16px;color:#374863;font-size:14px;line-height:1.45}
+.vt-pass,.vt-pass *{box-sizing:border-box}
+.vt-pass>div{position:relative;padding:0 2cqw;min-width:0;overflow-wrap:anywhere}
+.vt-pass>div+div:before{content:"";position:absolute;left:0;top:50%;height:62px;transform:translateY(-50%);border-left:1px solid #dce3ed}
+.vt-pass .vt-parcels{padding-left:3.6cqw}
+.vt-pass .vt-ticket{padding-left:4cqw}
+.vt-pass .vt-place,.vt-pass .vt-line,.vt-pass small{display:flex;align-items:center;gap:10px}
+.vt-pass .vt-place{gap:1.45cqw}
+.vt-pass .vt-line{flex-wrap:wrap;row-gap:3px}
+.vt-warehouse{display:grid;place-items:center;flex:none;width:clamp(46px,4.7cqw,66px);aspect-ratio:1;border-radius:14px;background:#ebf3ff;color:#095ac9}
+.vt-pass strong{font-size:clamp(16px,1.46cqw,20px);color:#09234c;font-weight:750}
+.vt-address,.vt-parcels .vt-line{margin-top:5px}
+.vt-ready,.vt-balance{display:inline-block;border-radius:9px;background:#e6f1ff;color:#0759c7;font-size:12px;font-weight:700;line-height:1.4;padding:3px 8px}
+.vt-progress:before{content:"";background:#126ce0;width:6px;height:6px;display:inline-block;border-radius:50%;margin:0 5px 2px 0}
+.vt-balance{color:#914600;background:#fff2d9}
+.vt-balance.vt-paid,.vt-balance.vt-current{background:#e3f9ea;color:#116732}
+.vt-pass button{display:inline-flex;align-items:center;justify-content:center;cursor:pointer;background:white;color:#0956b7;border:1px solid #cfddef;border-radius:10px;padding:7px;font:600 13px/1.2 system-ui}
+.vt-pass button:hover,.vt-pass button:focus-visible{background:#edf5ff}
+.vt-pass .vt-help{position:relative;border:0;color:#415574;padding:3px}
+.vt-help [role=tooltip]{display:none;position:absolute;bottom:calc(100% + 6px);left:50%;transform:translateX(-50%);width:216px;padding:10px;background:#102a4c;border-radius:9px;color:white;font:400 13px/1.45 system-ui;z-index:5;text-align:left}
+.vt-help:hover [role=tooltip],.vt-help:focus [role=tooltip]{display:block}
+.vt-pass .vt-digits{flex-wrap:nowrap;margin:1px 0 3px}
+.vt-digits strong{font:750 clamp(21px,1.8cqw,26px)/1.3 ui-monospace,monospace;letter-spacing:clamp(4px,.6cqw,9px);color:#064797;white-space:nowrap}
+.vt-pass .vt-digits button{width:clamp(36px,3cqw,44px);aspect-ratio:1}
+.vt-pass small{font-size:13px;gap:7px}
+@container (max-width:940px){
+ .vt-pass{font-size:13px}
+ .vt-pass .vt-line{column-gap:5px}
+ .vt-pass .vt-ticket,.vt-pass .vt-parcels{padding:0 1.8cqw}
+ .vt-pass small{font-size:12px}
+}
+@container (max-width:760px){
+ .vt-pass{display:flex;align-items:stretch;flex-direction:column;padding:15px;gap:12px}
+ .vt-pass>div,.vt-pass .vt-ticket,.vt-pass .vt-parcels{padding:0}
+ .vt-pass>div+div:before{display:none}
+ .vt-pass .vt-ticket,.vt-pass .vt-parcels{border-top:1px solid #e0e8f4;padding-top:10px}
+ .vt-pass .vt-place{gap:12px}
+ .vt-pass .vt-parcels{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+ .vt-parcels .vt-line{margin:0 0 0 auto}
+ .vt-parcels>div:not(.vt-line){width:100%;text-align:right}
+ .vt-pass .vt-digits{gap:8px}
+ .vt-digits strong{margin-right:auto;letter-spacing:6px}
+ .vt-pass .vt-digits button{width:40px}
+ .vt-pass .vt-help{padding:5px}
+}

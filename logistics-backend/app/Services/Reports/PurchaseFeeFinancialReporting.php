@@ -26,8 +26,16 @@ final class PurchaseFeeFinancialReporting
             ->leftJoinSub($refunds,'fee_refund','fee_refund.service_charge_id','=','f.id')->leftJoinSub($executed,'fee_execution','fee_execution.order_id','=','o.id');
         $net='GREATEST(0,f.final_amount_vnd-COALESCE(fee_credit.amount,0))';
         $known=fn($sql)=>"CASE WHEN o.financial_policy_version IS NOT NULL THEN $sql ELSE NULL END";
+        // Match the locked snapshot using exact DECIMAL arithmetic, one aggregate per charge.
+        $earned = "CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(f.calculation_snapshot,'$.calculation_method')) = 'progressive_tier'
+            THEN (SELECT ROUND(SUM(GREATEST(0, LEAST(COALESCE(fee_execution.goods,0), COALESCE(b.hi,fee_execution.goods,0))
+                - GREATEST(0,b.lo-1)) * b.pct) / 100,0)
+                FROM JSON_TABLE(f.calculation_snapshot, '$.tiers[*]' COLUMNS (
+                    lo DECIMAL(20,0) PATH '$.amount_from_vnd', hi DECIMAL(20,0) PATH '$.amount_to_vnd',
+                    pct DECIMAL(8,4) PATH '$.percentage')) AS b)
+            ELSE ROUND(COALESCE(fee_execution.goods,0)*f.percentage/100,0) END";
         return ['net'=>$net,'reduced'=>'COALESCE(fee_credit.amount,0)',
-            'performed'=>$known('LEAST(f.final_amount_vnd,ROUND(COALESCE(fee_execution.goods,0)*f.percentage/100,0))'),
+            'performed'=>$known("LEAST(f.final_amount_vnd,$earned)"),
             'allocated'=>$known('COALESCE(fee_paid.amount,0)'), 'external'=>$known('COALESCE(fee_paid.external_amount,0)'), 'wallet'=>$known('COALESCE(fee_paid.wallet_amount,0)'),
             'refunded'=>$known('COALESCE(fee_refund.amount,0)'), 'remaining'=>$known('GREATEST(0,'.$net.'-COALESCE(fee_paid.amount,0))')];
     }

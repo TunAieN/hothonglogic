@@ -88,6 +88,8 @@ class PaymentVoucherAmountsTest extends TestCase
             'status' => CnBatch::STATUS_ARRIVED_VN,
             'shipping_type' => 'normal',
         ]);
+        // Historical payment fixtures precede Customs tax confirmation.
+        $this->batch->forceFill(['tax_confirmation_required' => false])->save();
         $this->receipt = VnBatchReceipt::query()->create([
             'cn_batch_id' => $this->batch->id,
             'vn_warehouse_id' => $vnWarehouse->id,

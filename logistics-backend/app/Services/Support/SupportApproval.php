@@ -51,13 +51,15 @@ class SupportApproval
         $eligible=$this->recipients($case,$request->user_id);
         $self=(int)$actor->id===(int)$request->user_id;
         $inGroup=in_array($actor->id,array_column($eligible,'id'));
-        $superSelf=$self&&app(SupportApprovalPolicy::class)->allowsSelfApproval($actor);
+        $wallet = app(WalletCancellationWorkflow::class)->applies($case);
+        $demo = app(WalletCancellationActorPolicy::class)->allows($case, $actor);
+        $superSelf = $self && ($wallet ? $demo : app(SupportApprovalPolicy::class)->allowsSelfApproval($actor));
         $qaOverride=!$superSelf&&($self||!$inGroup)&&app(SupportApprovalQaOverride::class)->available($actor);
-        if(in_array($status,['pending','reviewing'])&&!$eligible&&!$qaOverride)$status='needs_routing';
+        if(in_array($status,['pending','reviewing'])&&!$eligible&&!$qaOverride&&!$demo)$status='needs_routing';
         $reasons=[];
         if($actor->status!=='active'||!app(PermissionService::class)->allows($actor,'support_cases.approve'))$reasons[]='Tài khoản chưa có quyền support_cases.approve đang hoạt động.';
         if($self&&!$qaOverride&&!$superSelf)$reasons[]='Bạn là người đề xuất; phải có người duyệt độc lập.';
-        elseif(!$inGroup&&!$qaOverride)$reasons[]='Bạn không thuộc nhóm còn đủ quyền duyệt loại hồ sơ này.';
+        elseif(!$inGroup&&!$qaOverride&&!($self&&$demo))$reasons[]='Bạn không thuộc nhóm còn đủ quyền duyệt loại hồ sơ này.';
         if($status==='needs_routing')$reasons[]='Chưa có người duyệt độc lập còn đủ quyền; cần điều phối, không tự bỏ qua chính sách.';
         elseif(!in_array($status,['pending','reviewing']))$reasons[]='Yêu cầu đã được xử lý, cần bổ sung hoặc không còn hiệu lực; không được quyết định lại.';
         if(in_array($case->status,['resolved','closed','rejected']))$reasons[]='Hồ sơ đã kết thúc hoặc khách đã rút yêu cầu.';
@@ -87,6 +89,7 @@ class SupportApproval
         app(SupportCaseService::class)->authorize($actor,$source,'approve');
         return DB::transaction(function()use($source,$request,$actor,$input){
             $case=SupportCase::lockForUpdate()->findOrFail($source->id);
+            if ($input['decision'] === 'approve') app(WalletCancellationWorkflow::class)->assertIndependent($case, $actor);
             abort_unless($request->support_case_id===$case->id&&$request->action==='resolution_propose',404);
             $hashInput=[$request->id,$input['version'],$input['decision'],$input['note']];
             if(!empty($input['qa_override_reason']))$hashInput[]=$input['qa_override_reason'];

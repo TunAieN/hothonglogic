@@ -1,6 +1,7 @@
 <?php
 
 return [
+    'wallet_cancellation_single_actor_qa' => false,
     // Disabled by default, including local databases containing real business data.
     'qa_simulation_enabled' => env('SUPPORT_QA_SIMULATION_ENABLED', false),
     'approval_qa_admin_override' => env('SUPPORT_APPROVAL_QA_ADMIN_OVERRIDE', false),

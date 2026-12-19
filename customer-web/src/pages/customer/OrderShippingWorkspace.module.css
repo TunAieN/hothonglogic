@@ -13,9 +13,6 @@
 .emptyShipment { display: grid; justify-items: center; gap: 12px; padding: 16px; color: #52657e; background: linear-gradient(#fff,#f4f8ff); }
 .emptyShipment p { margin: 0; justify-self: start; font-size: 12px; }
 .emptyShipment > svg { color: #a8c8ef; margin-block: 10px; }
-.progressActions { padding: 14px 16px; border-top: 1px solid #e2e9f2; }
-.progressActions > div { margin: 0; display: flex; flex-wrap: wrap; gap: 8px; }
-.progressActions :is(button,a) { min-height: 39px; border-radius: 9px; font-size: 12px; }
 .card { min-width: 0; border: 1px solid #e2e9f2; border-radius: 14px; background: #fff; overflow: hidden; }
 .header { display: flex; align-items: center; gap: 8px; min-height: 49px; padding: 12px 16px; border-bottom: 1px solid #edf1f7; }
 .header > svg { color: #1769e8; flex: none; }

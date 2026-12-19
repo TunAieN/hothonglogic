@@ -74,3 +74,117 @@
   .cn-batch-detail .cn-workspace-table .ant-table-tbody > tr > .ant-table-cell { padding: 12px 10px !important; }
   .cn-batch-detail .cn-workspace-table .ant-table-content { overflow-x: auto !important; }
 }
+
+/* Batch detail only. The list and dispatch workspace continue to use their own styles. */
+.cn-batch-detail,.cn-journey-confirm,.cn-tax-modal,.cn-batch-cost-modal {
+  --detail-navy:#103254; --detail-blue:#086add; --detail-muted:#526983; --detail-line:#d8e4f2;
+}
+.cn-batch-detail .ant-modal-container,
+.cn-batch-detail .ant-modal-content { max-height:calc(100dvh - 34px); }
+.cn-batch-detail .ant-modal-header,
+.cn-journey-confirm .ant-modal-header,
+.cn-batch-cost-modal .ant-modal-header,
+.cn-tax-modal .ant-modal-header { background:var(--detail-navy); padding:13px 22px; }
+.cn-batch-detail .ant-modal-title,
+.cn-journey-confirm .ant-modal-title,
+.cn-batch-cost-modal .ant-modal-title,
+.cn-tax-modal .ant-modal-title { color:#fff; }
+.cn-journey-confirm .ant-modal-title small,.cn-batch-cost-modal .ant-modal-title small {
+  display:block; margin-top:2px; font-weight:400; color:#d8e6f5; font-size:12px;
+}
+.cn-batch-detail .ant-modal-body { padding:0; background:#f4f8fc; }
+.cn-batch-detail .ant-modal-body > .cn-workspace-stack { gap:0; }
+.cn-batch-detail .cn-workspace-heading { gap:11px; }
+.cn-batch-detail .cn-workspace-logo { display:grid; place-items:center; width:42px; height:42px; border-radius:10px; background:#ffffff1c; font-size:23px; }
+.cn-batch-detail .cn-workspace-heading-text { border:0; padding-left:0; }
+.cn-batch-detail .cn-workspace-heading strong { font-size:20px; }
+.cn-batch-detail .cn-workspace-code { margin-top:0; font-size:13px; color:#d8e6f5; }
+.cn-batch-detail .cn-workspace-title-line { gap:10px; margin-bottom:1px; }
+.cn-batch-detail .cn-workspace-title-line .ant-tag { font-size:12px; padding:0 9px; line-height:23px; }
+.cn-batch-detail .ant-modal-footer { background:#fff; padding:10px 22px; }
+.cn-batch-detail .ant-modal-footer .ant-btn { min-height:35px; padding-inline:15px; }
+.cn-batch-detail .cn-workspace-footer { justify-content:flex-end; }
+.cn-batch-detail .cn-workspace-footer > div { justify-content:flex-end; }
+.cn-detail-overview { padding:2px 22px 0; border:0; border-radius:0; background:#fff; }
+.cn-detail-facts { padding:0; border-bottom:1px solid var(--detail-line); }
+.cn-detail-facts > div { gap:8px; padding:8px 8px 6px 0; }
+.cn-detail-facts > div:nth-child(n+5) { padding-top:4px; padding-bottom:10px; border:0; }
+.cn-detail-facts > div::before { display:none; }
+.cn-detail-facts dt { margin:0 0 1px; }
+.cn-detail-facts dd { font-size:13px; }
+.cn-detail-fact-icon { color:var(--detail-blue); font-size:16px; }
+.cn-detail-journey { padding:13px 22px 5px; background:#fff; overflow-x:auto; }
+.cn-detail-journey .cn-journey-steps { min-width:610px; }
+.cn-detail-journey .cn-journey-steps li { gap:4px; }
+.cn-detail-journey .cn-journey-steps li:before { top:16px; background:#d8e4f2; }
+.cn-detail-journey .cn-journey-steps li.is-done + li.is-done:before { background:#22a05b; }
+.cn-detail-journey .cn-journey-steps li.is-done + li.is-current:before { background:#4a96ee; }
+.cn-detail-journey .cn-journey-dot { width:34px; height:34px; border:0; background:#eaf0f7; color:#617991; font-size:16px; }
+.cn-detail-journey .cn-journey-steps .is-done .cn-journey-dot { background:#e1f4e8; color:#14753e; }
+.cn-detail-journey .cn-journey-steps .is-current .cn-journey-dot { color:#fff; background:#096fdc; box-shadow:0 0 0 3px #d9e9fc; }
+.cn-detail-journey .cn-journey-steps .is-current strong { color:#075bbf; background:transparent; }
+.cn-detail-journey .cn-journey-steps strong { max-width:none; min-height:0; color:#344f71; font-size:12px; line-height:17px; }
+.cn-detail-journey .cn-journey-steps small { font-size:11px; color:#526983; }
+.cn-detail-journey .cn-journey-steps .cn-detail-returning { color:#075bbf; font-weight:600; }
+.cn-batch-detail .cn-detail-tabs > .ant-tabs-nav { background:#fff; margin:0; padding:0 22px; }
+.cn-batch-detail .cn-detail-tabs > .ant-tabs-content-holder { padding:13px 22px 17px; }
+.cn-batch-detail .cn-detail-tabs .ant-tabs-tab { padding:10px 1px; }
+.cn-detail-packages { background:#fff; }
+.cn-batch-detail .cn-workspace-table .ant-table-cell { padding:8px 10px; }
+.cn-detail-operations { grid-template-columns:repeat(2,minmax(0,1fr)); gap:11px; }
+.cn-detail-operations > .cn-detail-draft,.cn-detail-operations > .ant-alert { grid-column:1/-1; }
+.cn-detail-operation-group,.cn-detail-customs-card { min-width:0; border:1px solid var(--detail-line); background:#fff; border-radius:11px; padding:13px 16px; }
+.cn-detail-operation-group dl { margin-top:9px; gap:9px 16px; }
+.cn-detail-customs { display:grid; grid-template-columns:minmax(0,1.1fr) minmax(0,1fr); gap:13px; align-items:start; }
+.cn-detail-customs .cn-customs-grid { display:block; }
+.cn-detail-customs .cn-customs-grid .cn-journey-section { padding:10px 0; border:0; border-radius:0; border-bottom:1px solid var(--detail-line); background:#fff; }
+.cn-detail-customs .cn-customs-grid .cn-journey-section:last-child { border-bottom:0; padding-bottom:0; }
+.cn-detail-customs .cn-customs-grid h4 { display:inline; margin:0 8px 0 0; }
+.cn-detail-customs .cn-customs-grid .ant-tag { margin-inline-end:0; }
+.cn-detail-customs .cn-customs-grid dl { grid-template-columns:minmax(90px, 43%) 1fr; margin:6px 0; }
+.cn-detail-customs .cn-customs-grid dt,.cn-detail-customs .cn-customs-grid dd { padding:4px 0; border:0; font-size:12px; }
+.cn-detail-customs .cn-customs-record { margin:0; }
+.cn-detail-customs .cn-detail-missing { margin:4px 0 0; }
+.cn-detail-customs .cn-journey-documents { padding:5px 7px; }
+.cn-detail-customs-card > h3 { margin:0 0 4px; }
+.cn-detail-customs .cn-detail-tax-card { margin:8px 0 0; padding:0 0 8px; gap:4px; border-bottom:1px solid var(--detail-line); }
+.cn-detail-customs .cn-detail-tax-card h3 { font-size:13px; }
+.cn-detail-customs .cn-detail-tax-card h3 .anticon,
+.cn-detail-customs .cn-tax-coverage { display:none; }
+.cn-detail-customs .cn-detail-tax-card .cn-tax-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px; margin:4px 0; }
+.cn-detail-customs .cn-detail-tax-card .cn-tax-metric { padding:4px 7px; background:#f4f8fc; }
+.cn-detail-customs .cn-detail-tax-card .cn-tax-metric strong { font-size:13px; }
+.cn-detail-cost-compact { display:flex; justify-content:space-between; gap:6px; padding:9px 0; }
+.cn-detail-cost-compact p { margin:2px 0 0; font-size:12px; color:var(--detail-muted); }
+.cn-detail-reconcile { padding-top:8px; border-top:1px solid var(--detail-line); }
+.cn-detail-reconcile summary,.cn-detail-journey-extra summary { cursor:pointer; font-weight:600; color:#163d69; }
+.cn-detail-journey-facts { display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; color:var(--detail-muted); }
+.cn-detail-journey-transition,.cn-detail-cost-preview { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; padding:9px 11px; margin:8px 0 12px; background:#eef5fe; border-radius:8px; }
+.cn-detail-journey-transition dt,.cn-detail-cost-preview dt { color:var(--detail-muted); font-size:12px; }
+.cn-detail-journey-transition dd,.cn-detail-cost-preview dd { margin:2px 0 0; color:var(--detail-navy); font-weight:600; }
+.cn-journey-confirm .ant-modal-body { padding:14px 22px; }
+.cn-journey-confirm .ant-form-item { margin-bottom:11px; }
+.cn-detail-journey-extra { margin:5px 0 12px; border:1px solid var(--detail-line); border-radius:8px; padding:9px 11px; }
+.cn-detail-journey-extra[open] > summary { margin-bottom:10px; }
+.cn-batch-detail .cn-journey-section:has(.cn-journey-timeline) { border:0; background:transparent; padding:0; }
+.cn-batch-detail .cn-journey-timeline article { padding:10px; }
+.cn-batch-detail .cn-journey-timeline h4 { margin-bottom:5px; }
+.cn-batch-detail .cn-journey-timeline p { margin:3px 0; }
+.cn-tax-modal .ant-modal-body { padding:10px 15px; max-height:none; }
+.cn-tax-modal .cn-tax-kpis { grid-template-columns:repeat(auto-fit,minmax(110px,1fr)); gap:5px; margin:5px 0; }
+.cn-tax-modal .cn-tax-metric { padding:5px 8px; gap:2px; }
+.cn-tax-modal .cn-tax-tools { gap:6px; margin:9px 0; }
+.cn-tax-modal .ant-table-cell { padding:6px 8px; }
+.cn-tax-modal .ant-input[aria-label^="Trị giá hải quan"] { text-align:right; font-variant-numeric:tabular-nums; }
+.cn-tax-modal .ant-table-thead th { white-space:normal; }
+.cn-batch-cost-modal .ant-modal-body { padding:14px 18px; }
+.cn-batch-cost-modal .ant-form-item { margin-bottom:10px; }
+@media(max-width:1100px) {
+  .cn-detail-facts { grid-template-columns:repeat(4,minmax(0,1fr)); }
+  .cn-detail-facts > div:nth-child(n+3) { border:0; }
+}
+@media(max-width:760px) {
+  .cn-detail-facts { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .cn-detail-customs,.cn-detail-operations { grid-template-columns:minmax(0,1fr); }
+  .cn-batch-detail .cn-detail-tabs > .ant-tabs-content-holder,.cn-detail-overview,.cn-detail-journey { padding-inline:11px; }
+}

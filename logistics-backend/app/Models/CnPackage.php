@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\Shipping\ParcelDimensions;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -11,6 +12,14 @@ class CnPackage extends Model
     protected static function booted(): void
     {
         static::saving(function (self $package) {
+            if ($package->received_at && (! $package->exists || $package->isDirty(['received_at', 'weight', ...ParcelDimensions::AXES]))) {
+                $measurements = $package->only(['weight', ...ParcelDimensions::AXES]);
+                ParcelDimensions::validateReceiving($measurements);
+                $cm3 = ParcelDimensions::cubicCentimetres($measurements);
+                $package->volume = round($cm3 / 1_000_000, 4);
+                $package->volumetric_weight = round($cm3 / 6000, 2);
+                $package->chargeable_weight = round(max($package->weight, $cm3 / 6000), 2);
+            }
             if (! $package->exists || $package->isDirty(['order_id', 'order_tracking_id', 'warehouse_id', 'tracking_number', 'weight', 'actual_length', 'actual_width', 'actual_height', 'volume', 'volumetric_weight', 'chargeable_weight', 'cross_border_service_id', 'service_snapshot'])) {
                 \App\Services\Orders\ConsignmentScope::assertUnfunded($package->order_id ? (int) $package->order_id : null);
                 if ($package->exists && $package->getOriginal('order_id')) \App\Services\Orders\ConsignmentScope::assertUnfunded((int) $package->getOriginal('order_id'));

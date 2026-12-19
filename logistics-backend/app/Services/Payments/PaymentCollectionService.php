@@ -9,6 +9,7 @@ use App\Models\GhnStagingDispatch;
 use App\Models\PaymentCollectionAuthorization;
 use App\Models\PaymentVoucher;
 use App\Models\ShippingTask;
+use App\Models\Shipment;
 use App\Models\VnPackage;
 use App\Services\Auth\PermissionService;
 use App\Services\Shipping\GhnStagingEnvironment;
@@ -191,7 +192,7 @@ final class PaymentCollectionService
                 default => 'payment_collection.approve_cod',
             });
             $snapshot = null;
-            if ($case->shipping_task_id || $case->handed_over_at) {
+            if ($case->shipping_task_id || $case->handed_over_at || $case->due_at) {
                 throw new HttpException(409, 'Phải hủy nhiệm vụ trước bàn giao hoặc xử lý hoàn hàng.');
             }
             if ($action === 'approve') {
@@ -332,6 +333,7 @@ final class PaymentCollectionService
     {
         BusinessWriteGuard::assertEnabled(__METHOD__);
         $this->authorize($action === 'failure' ? 'payment_collection.report_delivery' : 'payment_collection.receive_return');
+        abort_if(trim($evidence) === '', 422, 'Cần lý do hoặc bằng chứng giao nhận.');
 
         return DB::transaction(function () use ($voucherId, $action, $evidence) {
             $voucher = PaymentVoucher::query()->lockForUpdate()->findOrFail($voucherId);
@@ -347,12 +349,17 @@ final class PaymentCollectionService
             };
             $ids = $task->exportSlip?->items->pluck('vn_package_id') ?? collect();
             $packages = VnPackage::query()->whereIn('id', $ids)->lockForUpdate()->get();
-            if ($packages->isEmpty() || $packages->contains(fn ($package) => (int) $package->payment_voucher_id !== $voucherId)) {
+            if ($packages->isEmpty() || $packages->contains(fn ($package) => (int) $package->payment_voucher_id !== $voucherId
+                || $package->delivery_status === 'delivered')) {
                 throw new HttpException(422, 'Danh sách kiện không khớp phiếu trả sau.');
             }
             $task->update(['status' => $next]);
             $task->exportSlip->update(['status' => $next]);
             $task->deliveryRequests()->update(['status' => $next]);
+            if (Schema::hasTable('shipments')) {
+                Shipment::query()->whereIn('delivery_request_id', $task->deliveryRequests()->pluck('id'))
+                    ->whereNotIn('status', ['cancel', 'cancelled', 'delivered', 'returned', 'partially_delivered'])->update(['status' => $next]);
+            }
             VnPackage::query()->whereIn('id', $ids)->update($action === 'return'
                 ? ['delivery_status' => 'returned', 'inspection_status' => VnPackage::STATUS_PENDING]
                 : ['delivery_status' => 'delivery_failed']);
@@ -640,8 +647,9 @@ final class PaymentCollectionService
     private function assertCreditAvailable(int $customerId, int $amount, int $limit, bool $lock = true): void
     {
         $commitments = PaymentCollectionAuthorization::query()->where('customer_id', $customerId)
-            ->where('method', 'postpaid')->where('status', 'approved')->whereNull('returned_at')
-            ->where(fn ($query) => $query->where('approval_expires_at', '>', now())->orWhereNotNull('shipping_task_id'))
+            ->where('method', 'postpaid')->where('status', 'approved')
+            ->where(fn ($query) => $query->whereNotNull('shipping_task_id')->orWhereNull('returned_at'))
+            ->where(fn ($query) => $query->where('approval_expires_at', '>', now())->orWhereNotNull('shipping_task_id')->orWhereNotNull('due_at'))
             ->with('voucher')->when($lock, fn ($query) => $query->lockForUpdate())->get();
         if ($commitments->contains(fn ($case) => $case->due_at?->isPast() && $this->remaining($case->voucher) > 0)
             || $commitments->sum(fn ($case) => min((int) $case->approved_vnd, $this->remaining($case->voucher))) + $amount > $limit) {

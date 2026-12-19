@@ -335,10 +335,7 @@ export const CN_RECEIVING_OPTIONS_QUERY = `
   query CnReceivingOptions {
     cnReceivingOptions {
       warehouses { id code name address status }
-      receivers {
-        id name email phone department status
-        role { id key name description permissions }
-      }
+      receiving_warehouses { id code name address status }
     }
   }
 `;

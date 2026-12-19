@@ -4,6 +4,7 @@ import { getCustomerOrderShipments, getCustomerWarehousePackage, getCustomerWare
 import ProductThumbnail from "../../components/customer/ProductThumbnail.jsx";
 import { PageHeader } from "../../components/customer/PortalComponents.jsx";
 import { formatDateTime } from "../../utils/customerFormatters.js";
+import { ghnStatusLabel } from "./orderShippingPresentation.js";
 import styles from "../../components/customer/CustomerLogistics.module.css";
 
 
@@ -76,9 +77,9 @@ export function OrderShipmentPanel({ orderId, routes }) {
     )}</div> : !stagingLabels.length && <p>Nhân viên chưa cập nhật mã vận đơn.</p>}
     {stagingLabels.map((label) => <details key={label.order_code}>
       <summary><strong>{label.order_code}</strong> · GHN</summary>
-      <p>GHN báo {label.carrier_status || "chưa cập nhật"}. Trạng thái bàn giao được theo dõi riêng.</p>
+      <p>GHN báo {ghnStatusLabel(label.carrier_status) || "chưa cập nhật"}. Trạng thái bàn giao được theo dõi riêng.</p>
       {label.expected_delivery_at && <p>Dự kiến giao {new Date(label.expected_delivery_at).toLocaleString("vi-VN")}</p>}
-      {!!label.timeline.length && <ul>{label.timeline.map((event, index) => <li key={index}>{event.status}{event.time && ` · ${new Date(event.time).toLocaleString("vi-VN")}`}</li>)}</ul>}
+      {!!label.timeline.length && <ul>{label.timeline.map((event, index) => <li key={index}>{ghnStatusLabel(event.status)}{event.time && ` · ${new Date(event.time).toLocaleString("vi-VN")}`}</li>)}</ul>}
     </details>)}
   </section>;
 }

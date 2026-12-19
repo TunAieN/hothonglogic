@@ -65,3 +65,17 @@ describe('Consignment changes and estimates', () => {
     expect(amendConsignmentDeclaration).not.toHaveBeenCalled();
   });
 });
+
+it('keeps a new consignment finance section free of deposit requirements', () => {
+  render(<ConsignmentManagement section="finance" detail={{ ...detail, deposit_required: false }} />);
+  expect(screen.queryByText(/Cọc vận chuyển|Yêu cầu đặt cọc|Xem phiếu và thanh toán/)).not.toBeInTheDocument();
+});
+
+it('preserves an actual historical advance and its payment link', () => {
+  render(<ConsignmentManagement section="finance" detail={{ ...detail, shipping_deposit: {
+    shipping_deposit_voucher_id: 19, shipping_policy_snapshot: { deposit_amount_vnd: 100000 },
+    voucher: { status: 'partial', paid_amount: 40000, remaining_amount: 60000 },
+  } }} />);
+  expect(screen.getByRole('heading', { name: 'Cọc vận chuyển' })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Xem phiếu và thanh toán' })).toHaveAttribute('href', '/tai-khoan/thanh-toan-don?voucher=19');
+});

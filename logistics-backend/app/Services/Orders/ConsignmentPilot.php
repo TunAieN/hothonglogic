@@ -2,6 +2,8 @@
 
 namespace App\Services\Orders;
 
+use App\Models\AuditLog;
+use App\Models\CnPackage;
 use App\Models\CustomerAccount;
 use App\Models\FeeRateCard;
 use App\Models\Order;
@@ -10,9 +12,12 @@ use Illuminate\Support\Facades\DB;
 
 final class ConsignmentPilot
 {
+    public const WAREHOUSE_WORK_APPROVED = 'consignment_pilot_warehouse_work_approved';
     public const PREFIX = 'KG-UAT-';
     public const RATE_PREFIX = '[UAT MAIN 2026-12-14] ';
-    public const MESSAGE = 'Đơn ký gửi trong phạm vi phát triển chưa được lập nghĩa vụ tài chính.';
+    public const LEGACY_HOLD_INSTRUCTIONS = 'Đơn ký gửi trong phạm vi phát triển chưa được lập nghĩa vụ tài chính.';
+    public const HOLD_REASON = 'pilot_settlement_rollout';
+    public const MESSAGE = ConsignmentReadiness::HOLD_REASON;
     public const LEGACY_MESSAGE = 'Khai báo thử đã đóng theo cơ chế cũ trước khi tiếp nhận tại kho.';
 
     public static function customer(?CustomerAccount $account): bool
@@ -32,7 +37,7 @@ final class ConsignmentPilot
         $db = DB::selectOne('SELECT DATABASE() db, @@port port, @@server_uuid uuid');
 
         return $db->db === 'logistics_system' && (int) $db->port === 3310
-            && $db->uuid === '38314517-e061-11f1-9329-b44506abce66';
+            && $db->uuid === '00000000-0000-0000-0000-000000000000';
     }
 
     public static function order(Order $order): bool
@@ -49,6 +54,56 @@ final class ConsignmentPilot
     {
         return $order->service_order_kind === 'consignment'
             && ($order->consignmentDetail?->warehouse_snapshot['finance_hold'] ?? false) === true;
+    }
+
+    public static function warehouseWorkApproval(Order $order, CnPackage $package, int $actorId): ?AuditLog
+    {
+        $pilot = config('consignment.pilot', []);
+        if (! self::financeHeld($order) || self::archived($order) || ($pilot['enabled'] ?? false) !== true
+            || $actorId !== ($pilot['staff_id'] ?? null) || (int) $order->customer_id !== ($pilot['customer_id'] ?? null)
+            || (int) $package->order_id !== (int) $order->id
+            || (int) $package->warehouse_id !== ($pilot['cn_warehouse_id'] ?? null)
+            || (int) $order->consignmentDetail->cn_warehouse_id !== (int) $package->warehouse_id
+            || in_array($order->status, ['cancelled', 'shipped', 'delivered', 'completed'], true)) {
+            return null;
+        }
+
+        $approval = AuditLog::where('action', self::WAREHOUSE_WORK_APPROVED)
+            ->where('entity_type', 'CnPackage')->where('entity_id', $package->id)->latest('id')->first();
+        $scope = $approval?->after_data;
+        if (($scope['order_id'] ?? null) !== (int) $order->id
+            || ($scope['warehouse_id'] ?? null) !== (int) $package->warehouse_id
+            || ($scope['actor_id'] ?? null) !== $actorId
+            || ($scope['warehouse_work_only'] ?? null) !== true
+            || blank($scope['approval_reference'] ?? null)) {
+            return null;
+        }
+
+        return app(self::class)->mainDevelopmentInstance() || app()->environment('testing') ? $approval : null;
+    }
+
+    public static function canRecordWarehouseWork(Order $order, CnPackage $package, int $actorId): bool
+    {
+        if (self::warehouseWorkApproval($order, $package, $actorId)) return true;
+
+        $pilot = config('consignment.pilot', []);
+        if (! self::financeHeld($order) || self::archived($order) || ($pilot['enabled'] ?? false) !== true
+            || (int) $order->customer_id !== ($pilot['customer_id'] ?? null)
+            || (int) $package->order_id !== (int) $order->id
+            || (int) $package->warehouse_id !== ($pilot['cn_warehouse_id'] ?? null)
+            || (int) $order->consignmentDetail->cn_warehouse_id !== (int) $package->warehouse_id
+            || ! $package->received_at || $package->status !== 'matched'
+            || in_array($order->status, ['cancelled', 'shipped', 'delivered', 'completed'], true)
+            || ! app(self::class)->mainDevelopmentInstance()) return false;
+
+        try {
+            ConsignmentAccess::staff($actorId, 'cn_packages.update', (int) $package->warehouse_id);
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpExceptionInterface $exception) {
+            if ($exception->getStatusCode() === 403) return false;
+            throw $exception;
+        }
+
+        return true;
     }
 
     public static function assertChoice(int $warehouse, int $route, int $service, int $destination): void

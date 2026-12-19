@@ -57,8 +57,8 @@ export type ProductRow = {
   remainingQuantity: number;
   unitPrice: number;
   subtotal: number;
-  unitPriceLabel?: string;
-  subtotalLabel?: string;
+  unitPriceLabel?: React.ReactNode;
+  subtotalLabel?: React.ReactNode;
   imageAction?: () => void;
   imageContent?: ReactNode;
   extras?: ReactNode;
@@ -531,7 +531,7 @@ export const OrderDetailWorkspace = ({
           onChange={setActiveTab}
           destroyOnHidden={false}
           items={[
-            { key: "payment", label: <span><DollarCircleOutlined /> {consignment ? "Cọc vận chuyển & quyết toán" : "Thanh toán & đặt cọc"}</span>, children: consignment?.payment ?? paymentTab },
+            { key: "payment", label: <span><DollarCircleOutlined /> {consignment ? "Thanh toán đơn hàng" : "Thanh toán & đặt cọc"}</span>, children: consignment?.payment ?? paymentTab },
             { key: "shipping", label: <span><TruckOutlined /> Vận chuyển</span>, children: consignment?.shipping ?? shippingTab },
             ...(consignment ? [{ key: "services", label: <span><InboxOutlined /> Dịch vụ gia tăng</span>, children: consignment.services }] : []),
             { key: "notes", label: <span><FileTextOutlined /> Ghi chú & yêu cầu</span>, children: notesTab },

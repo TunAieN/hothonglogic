@@ -1,0 +1,101 @@
+{
+  "WOOD_PACKING_KG": {
+    "combination": "max",
+    "rounding_method": "CEILING",
+    "rounding_step": "1",
+    "measurement_basis": "before_each_service",
+    "volumetric_divisor": "6000",
+    "minimum_fee_vnd": "0",
+    "fixed_fee_vnd": "0",
+    "components": [
+      {
+        "basis_unit": "actual_kg",
+        "method": "base_increment",
+        "bands": [
+          {
+            "from": "0",
+            "to": null,
+            "base_fee_vnd": "70000",
+            "base_quantity": "1",
+            "increment_step": "1",
+            "unit_price_vnd": "3500"
+          }
+        ]
+      }
+    ]
+  },
+  "WOOD_PACKING_M3": {
+    "combination": "max",
+    "rounding_method": "CEILING",
+    "rounding_step": "1",
+    "measurement_basis": "before_each_service",
+    "volumetric_divisor": "6000",
+    "minimum_fee_vnd": "0",
+    "fixed_fee_vnd": "0",
+    "components": [
+      {
+        "basis_unit": "m3",
+        "method": "base_increment",
+        "bands": [
+          {
+            "from": "0",
+            "to": "0.01",
+            "base_fee_vnd": "70000",
+            "base_quantity": "0.01",
+            "increment_step": "0.01",
+            "unit_price_vnd": "0"
+          },
+          {
+            "from": "0.01",
+            "to": "0.1",
+            "base_fee_vnd": "70000",
+            "base_quantity": "0.01",
+            "increment_step": "0.01",
+            "unit_price_vnd": "15000"
+          },
+          {
+            "from": "0.1",
+            "to": "1",
+            "base_fee_vnd": "205000",
+            "base_quantity": "0.1",
+            "increment_step": "0.1",
+            "unit_price_vnd": "50000"
+          },
+          {
+            "from": "1",
+            "to": "1000",
+            "base_fee_vnd": "655000",
+            "base_quantity": "1",
+            "increment_step": "1",
+            "unit_price_vnd": "655000"
+          }
+        ]
+      }
+    ]
+  },
+  "SHOCK_PROTECTION_KG": {
+    "combination": "max",
+    "rounding_method": "CEILING",
+    "rounding_step": "1",
+    "measurement_basis": "before_each_service",
+    "volumetric_divisor": "6000",
+    "minimum_fee_vnd": "0",
+    "fixed_fee_vnd": "0",
+    "components": [
+      {
+        "basis_unit": "chargeable_kg",
+        "method": "base_increment",
+        "bands": [
+          {
+            "from": "0",
+            "to": null,
+            "base_fee_vnd": "28160",
+            "base_quantity": "1",
+            "increment_step": "1",
+            "unit_price_vnd": "5280"
+          }
+        ]
+      }
+    ]
+  }
+}

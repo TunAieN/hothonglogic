@@ -32,6 +32,8 @@ final class FinancialReportService
         $metrics = [];
         $labels += ['vasRevenue' => 'Phí dịch vụ gia tăng sau điều chỉnh', 'vasConfirmedCost' => 'Giá vốn dịch vụ gia tăng đã đủ căn cứ',
             'vasContribution' => 'Chênh lệch dịch vụ gia tăng có đủ giá vốn', 'vasCostCoverage' => 'Bao phủ giá vốn dịch vụ gia tăng (%)'];
+        $labels += ['taxBilled' => 'Thuế đã lập phiếu theo ngày lập', 'taxRecovered' => 'Thuế thu lại theo phân bổ trong kỳ',
+            'partnerTaxSettled' => 'Thuế đã quyết toán đối tác theo ngày chứng từ'];
         foreach ($labels as $key => $label) {
             $value = $current[$key] ?? null;
             $prior = $old[$key] ?? null;
@@ -60,6 +62,7 @@ final class FinancialReportService
     {
         $cash=$this->cash->totals($s);$adjustments=app(FinancialAdjustmentReporting::class)->totals($s);
         return [...$this->sales->totals($s), ...$cash, ...$this->receivables->totals($s), ...$this->freight->totals($s), ...$adjustments, ...app(ValueAddedReporting::class)->totals($s),
+            ...app(CustomsTaxReporting::class)->management($s),
             'net_external_cash'=>$cash['cash']-$adjustments['refund_external']];
     }
 
@@ -69,7 +72,8 @@ final class FinancialReportService
             'Đơn vị VND; dữ liệu lưu UTC, kỳ báo cáo theo Asia/Bangkok (+07), khoảng ngày đầu kỳ đến trước ngày kế tiếp cuối kỳ.',
             'Doanh số: cấu phần phiếu waiting_payment/partial_paid/paid theo created_at. Hàng hóa, đặt cọc, ship nội địa Trung Quốc/Việt Nam tách riêng; không phải doanh thu thuần kế toán.',
             'Nếu có phiếu thiếu toàn bộ dòng cấu phần, KPI cấu phần dương/cấn trừ/dịch vụ trả Chưa đủ dữ liệu. Tổng phải trả vẫn theo chứng từ; sai lệch cấu phần được trình bày trong mục đối soát.',
-            'Cước/dịch vụ quản trị = shipping_fee + weight_fee + surcharge + purchase_fee + vas_fee; ship nội địa chưa có bằng chứng principal/agent nên để ngoài doanh thu dịch vụ. Không ghi nhận lợi nhuận ròng.',
+            'Cước/dịch vụ quản trị = shipping_fee + weight_fee + surcharge + purchase_fee + vas_fee + storage_fee; ship nội địa chưa có bằng chứng principal/agent nên để ngoài doanh thu dịch vụ. Không ghi nhận lợi nhuận ròng.',
+            'Thuế trên phiếu thuộc nghĩa vụ thanh toán và được trình bày riêng. Phân bổ thuế và quyết toán đối tác nằm ngoài doanh thu, giá vốn và biên dịch vụ. Phân bổ thuế dùng ngày nhận tiền của giao dịch, hoặc ngày ghi sổ với cấn trừ, hoàn và đảo.',
             'Dịch vụ gia tăng dùng khoản phí theo task và chứng từ giảm/đảo trỏ về đúng dòng gốc. Giá vốn chưa có nguồn không được xem là 0. KPI và nhóm VAS chỉ gồm dịch vụ/loại đơn đã lọc; dòng thiếu nguồn không được tự gán khi lọc chi tiết.',
             'Tiền thực nhận: payment_transactions confirmed theo received_at, loại customer_balance và GHN QA; cộng nạp ví có intent completed, ledger và webhook processed theo occurred_at. Không cộng intent/webhook của thanh toán phiếu lần nữa.',
             'Phân bổ tin cậy trình bày cấu phần và nguồn cọc/ví/khoản thu còn áp dụng của tập phiếu, gồm các dịch chuyển và hoàn đã ghi sổ; không phải dòng tiền nhận mới theo kỳ. Nguồn lịch sử chưa phân bổ không tự gán cho dịch vụ. Phương thức thiếu chứng từ ngân hàng không gọi là tiền vào ngân hàng.',
@@ -82,7 +86,7 @@ final class FinancialReportService
             'Lọc dịch vụ/tuyến/giá vốn chọn tập phiếu có kiện phù hợp; tổng phiếu vẫn gồm tất cả cấu phần. Phân tích cước và giá vốn chỉ gồm kiện phù hợp, không phân bổ hàng hóa cấp phiếu theo suy đoán.',
             'Giá vốn: allocation confirmed VND nối đúng kiện CN qua kiện VN, loại quan hệ sử dụng kiện mơ hồ. CNY thiếu hợp đồng snapshot tỷ giá: Chưa đủ dữ liệu; không dùng tỷ giá hiện hành.',
             'Giá vốn dự kiến hiển thị ở cấp lô, không cộng lặp cho từng kiện. Chênh lệch cước = cước snapshot kiện − allocation confirmed trong phạm vi bao phủ; không phải lãi thực nhận.',
-            'Demo xác định qua cờ is_demo của dịch vụ/tuyến/đối tác/bảng giá vốn và quan hệ bảng cước đã áp dụng. Phiếu hỗn hợp có demo được loại toàn phiếu khi không chọn demo; legacy không tự gắn demo.',
+            'Demo xác định qua cờ is_demo của dịch vụ/tuyến/đối tác/bảng giá vốn và quan hệ bảng cước đã áp dụng. Main Local mặc định tính cả nghiệp vụ dùng danh mục demo và lọc mã kiểm thử. Production mặc định loại toàn phiếu có danh mục demo.',
             'Kho NULL thuộc Chưa xác định. Số đơn distinct từ order_id của phiếu/kiện; số phiếu và số kiện đếm riêng. Đối soát chỉ cảnh báo, không sửa lịch sử.',
         ];
     }

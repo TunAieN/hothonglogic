@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\AuditLog;
 use App\Models\CnBatch;
 use App\Models\CnPackage;
 use App\Models\CnWarehouse;
@@ -10,6 +11,7 @@ use App\Models\DeliveryAddress;
 use App\Models\DeliveryRequest;
 use App\Models\ExportItem;
 use App\Models\ExportSlip;
+use App\Models\Invoice;
 use App\Models\Order;
 use App\Models\PaymentTransaction;
 use App\Models\PaymentVoucher;
@@ -22,13 +24,16 @@ use App\Models\User;
 use App\Models\VnBatchReceipt;
 use App\Models\VnPackage;
 use App\Models\VnWarehouse;
+use App\Services\Shipping\GhnClient;
 use App\Services\Shipping\GhnService;
 use App\Services\Shipping\ShippingTaskService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Laravel\Sanctum\Sanctum;
 use Mockery;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TestCase;
 
@@ -581,6 +586,7 @@ class ShippingTaskWorkflowTest extends TestCase
     {
         [$user, $warehouse, $order, $package] = $this->shippingFixture();
         Auth::login($user);
+        [, $request] = $this->attachPreviewDelivery($user, $warehouse, $order, $package, 38500);
         $service = app(ShippingTaskService::class);
         $task = $service->create([
             'order_ids' => [(string) $order->id],
@@ -590,11 +596,319 @@ class ShippingTaskWorkflowTest extends TestCase
             'vn_warehouse_id' => (string) $warehouse->id,
         ]);
 
-        $this->assertSame('preparing', $service->updateStatus($task->id, 'preparing')['status']);
-        $this->assertSame('in_transit', $service->updateStatus($task->id, 'in_transit')['status']);
+        $this->assertSame('awaiting_handover', $service->task($task->id)['dispatch_phase']);
+        $this->assertContains((string) $task->id, array_column($service->tasks(['status' => 'awaiting_handover'], 1, 100)['data'], 'id'));
+        try {
+            $service->updateStatus($task->id, 'in_transit');
+            $this->fail('Expected a physical handover confirmation.');
+        } catch (HttpException $error) {
+            $this->assertSame(422, $error->getStatusCode());
+        }
+        $this->assertSame('handed_over', $service->updateStatus($task->id, 'in_transit', warehouseConfirmed: true)['dispatch_phase']);
+        try {
+            $service->updateStatus($task->id, 'cancelled', null, true, 'created_by_mistake');
+            $this->fail('Handed over tasks must stay reserved.');
+        } catch (HttpException $error) {
+            $this->assertNotNull($package->fresh()->exportItem);
+        }
+        $this->assertSame('in_transit', $service->updateStatus($task->id, 'start_delivery')['dispatch_phase']);
         $this->assertSame('completed', $service->updateStatus($task->id, 'completed')['status']);
         $this->assertSame('delivered', $task->exportSlip->fresh()->status);
         $this->assertSame('delivered', $package->fresh()->delivery_status);
+        $request->address()->update(['receiver_name' => 'Cập nhật sau giao hàng']);
+        $this->assertSame('Nguyễn Minh Anh', $service->task($task->id)['delivery_address']['receiver_name']);
+    }
+
+    public function test_prepaid_cancellation_can_be_repeated_and_keeps_every_export_in_history(): void
+    {
+        [$user, $warehouse, $order, $package] = $this->shippingFixture();
+        Auth::login($user);
+        [$voucher, $request] = $this->attachPreviewDelivery($user, $warehouse, $order, $package, 38500);
+        $originalVoucher = $voucher->fresh()->getRawOriginal();
+        $service = app(ShippingTaskService::class);
+        $input = $this->redispatchInput($warehouse, $order) + ['delivery_method' => 'door_delivery', 'estimated_shipping_fee' => 38500];
+        for ($attempt = 1; $attempt <= 3; $attempt++) {
+            $request->address()->update(['receiver_name' => 'Người nhận lượt '.$attempt]);
+            $task = $service->create($input);
+            if ($attempt === 2) {
+                $service->updateStatus($task->id, 'preparing');
+            }
+            $service->updateStatus($task->id, 'cancelled', null, true, 'created_by_mistake');
+            $service->updateStatus($task->id, 'cancelled', null, true, 'created_by_mistake');
+            $this->assertSame('ready_for_delivery', $package->fresh()->delivery_status);
+            $this->assertDatabaseMissing('export_items', ['vn_package_id' => $package->id]);
+            $slip = $service->slip($task->exportSlip->id);
+            $detail = $service->task($task->id);
+            $this->assertSame('cancelled', $slip['packages'][0]['dispatch_status']);
+            $this->assertSame('ready', $detail['dispatch_outcome'][0]['status']);
+            $this->assertSame(1, $service->queue(['order_ids' => [$order->id]], 1, 10)['stats']['total_packages']);
+            $this->assertNull($request->fresh()->shipping_task_id);
+            $this->assertSame('Người nhận lượt '.$attempt, $detail['delivery_address']['receiver_name']);
+            $this->assertSame($detail['delivery_address'], $slip['delivery_address']);
+            $this->assertSame(38500.0, $detail['ghn']['collected_fee']);
+            $this->assertSame(0.0, $detail['ghn']['fee_difference']);
+            $this->assertSame($attempt, DB::table('collection_released_exports')->where('vn_package_id', $package->id)->count());
+        }
+        $history = $service->customerHistory($order);
+        $this->assertSame(['Người nhận lượt 3', 'Người nhận lượt 2', 'Người nhận lượt 1'],
+            array_column(array_column($history, 'delivery_address'), 'receiver_name'));
+        $this->assertSame($originalVoucher, $voucher->fresh()->getRawOriginal());
+        Http::assertNothingSent();
+    }
+
+    public function test_released_cod_without_approval_is_in_attention_queue_with_reason(): void
+    {
+        [$user, $warehouse, $order, $package] = $this->shippingFixture();
+        Auth::login($user);
+        [$voucher, $request] = $this->attachPreviewDelivery($user, $warehouse, $order, $package, 12000);
+        $service = app(ShippingTaskService::class);
+        $task = $service->create($this->redispatchInput($warehouse, $order) + ['delivery_method' => 'door_delivery']);
+        $service->updateStatus($task->id, 'cancelled', null, true, 'created_by_mistake');
+        // Reproduce the persisted state after a VIP COD reservation is released.
+        $voucher->update(['status' => 'waiting_payment', 'paid_amount' => 0]);
+        $package->update(['payment_status' => 'unpaid', 'delivery_status' => 'waiting_payment']);
+        $request->update(['status' => 'awaiting_payment', 'checkout_selection' => ['collection_method' => 'cod']]);
+        DB::table('payment_collection_authorizations')->insert([
+            'payment_voucher_id' => $voucher->id, 'customer_id' => $voucher->customer_id,
+            'method' => 'cod', 'status' => 'requested', 'requested_vnd' => $voucher->total_amount,
+            'approval_expires_at' => now()->subDay(), 'vip_cod_released_at' => now(),
+        ]);
+        $filter = ['search' => $package->tracking_number_snapshot];
+        $waiting = $service->queue($filter, 1, 10);
+        $this->assertSame(1, $waiting['stats']['total_packages']);
+        $this->assertSame(0, $waiting['stats']['dispatchable_packages']);
+        $this->assertFalse($waiting['data'][0]['packages'][0]['can_dispatch']);
+        $this->assertSame([], $service->queueOptions([$order->id]));
+        $attention = $service->queue($filter + ['dispatch_method' => 'attention'], 1, 10);
+        $this->assertSame(1, $attention['stats']['total_packages']);
+        $outcome = $service->cancellationOutcome($task->id)[0];
+        $this->assertSame('blocked', $outcome['status']);
+        $this->assertStringContainsString('Cần xét duyệt lại COD', $outcome['reason']);
+        $this->assertSame($outcome['reason'], $attention['data'][0]['packages'][0]['dispatch_reason']);
+        $this->assertDatabaseHas('payment_collection_authorizations', [
+            'payment_voucher_id' => $voucher->id, 'status' => 'requested', 'approved_vnd' => null, 'shipping_task_id' => null,
+        ]);
+        $this->assertDatabaseMissing('export_items', ['vn_package_id' => $package->id]);
+        Http::assertNothingSent();
+    }
+
+    public function test_legacy_cancelled_reservation_requires_evidence_that_the_package_remained_in_stock(): void
+    {
+        [$user, $warehouse, $order, $package] = $this->shippingFixture();
+        Auth::login($user);
+        $service = app(ShippingTaskService::class);
+        $task = $service->create($this->redispatchInput($warehouse, $order));
+        $task->update(['status' => 'cancelled']);
+        $package->update(['delivery_status' => 'export_cancelled']);
+        $audit = AuditLog::query()->where('entity_type', 'ShippingTask')->where('entity_id', $task->id)->firstOrFail();
+        $audit->update(['after_data' => $audit->after_data + ['ghn_label' => [
+            'snapshot' => true, 'shop_id' => 242498, 'order_code' => 'QA411-LEGACY', 'client_order_code' => 'QA411-CHECK', 'cod_vnd' => 0,
+        ]]]);
+        config([
+            'services.ghn.mode' => 'test', 'services.ghn.staging_task_label_enabled' => true, 'services.ghn.staging_credentials_confirmed' => true,
+            'services.ghn.test_base_url' => GhnClient::STAGING_URL, 'services.ghn.shop_id' => 242498, 'services.ghn.token' => 'qa-fixture',
+        ]);
+        $status = 'ready_to_pick';
+        Http::fake(function (\Illuminate\Http\Client\Request $request) use (&$status) {
+            $data = str_ends_with($request->url(), '/soc?order_code=QA411-LEGACY')
+                ? ['order_code' => 'QA411-LEGACY', 'detail' => ['total' => 0]]
+                : ['order_code' => 'QA411-LEGACY', 'client_order_code' => $status === 'cancel' ? '' : 'QA411-CHECK', 'shop_id' => 242498,
+                    'cod_amount' => 0, 'payment_type_id' => 1, 'status' => $status];
+
+            return Http::response(['code' => 200, 'data' => $data]);
+        });
+        foreach ([false => 422, true => 409] as $confirmed => $expected) {
+            try {
+                $service->updateStatus($task->id, 'cancelled', null, (bool) $confirmed, 'created_by_mistake');
+                $this->fail('Thiếu xác nhận kho hoặc hãng vận chuyển vẫn phải giữ liên kết.');
+            } catch (HttpException $exception) {
+                $this->assertSame($expected, $exception->getStatusCode());
+            }
+            $this->assertDatabaseHas('export_items', ['export_id' => $task->exportSlip->id, 'vn_package_id' => $package->id]);
+        }
+        $status = 'cancel';
+        $service->updateStatus($task->id, 'cancelled', null, true, 'created_by_mistake');
+        Http::assertNotSent(fn ($request) => $request->method() !== 'GET');
+        $this->assertSame('ready_for_delivery', $package->fresh()->delivery_status);
+        $this->assertDatabaseHas('collection_released_exports', ['export_id' => $task->exportSlip->id, 'vn_package_id' => $package->id]);
+    }
+
+    public function test_cancellation_graphql_requires_reason_and_stock_confirmation_without_warehouse_evidence(): void
+    {
+        [$user, $warehouse, $order, $package] = $this->shippingFixture();
+        Sanctum::actingAs($user, ['*'], 'api');
+        $service = app(ShippingTaskService::class);
+        $task = $service->create($this->redispatchInput($warehouse, $order));
+        $query = 'mutation($id: ID!, $reason: String, $confirmed: Boolean, $note: String) {
+            updateShippingTaskStatus(id: $id, status: "cancelled", reason: $reason, warehouse_confirmed: $confirmed, note: $note) { status }
+        }';
+        $call = fn (array $vars) => $this->postJson('/graphql', [
+            'query' => $query, 'variables' => ['id' => (string) $task->id] + $vars,
+        ])->assertOk();
+        foreach ([['confirmed' => true], ['reason' => 'change_carrier'], ['reason' => 'other', 'confirmed' => true, 'note' => '  ']] as $invalid) {
+            $this->assertNotEmpty($call($invalid)->json('errors'));
+            $this->assertDatabaseHas('export_items', ['export_id' => $task->exportSlip->id, 'vn_package_id' => $package->id]);
+        }
+        $call(['confirmed' => true, 'reason' => 'change_carrier'])->assertJsonPath('data.updateShippingTaskStatus.status', 'cancelled');
+        $history = collect($service->slip($task->exportSlip->id)['history'])->firstWhere('action', 'update_shipping_task_status');
+        $this->assertSame('change_carrier', $history['reason']);
+        $this->assertSame($user->name, $history['actor_name']);
+        $this->assertNotNull($history['created_at']);
+        $this->assertNull($history['evidence']);
+        $this->assertNull($history['note']);
+        $this->assertNotSame($task->id, $service->create($this->redispatchInput($warehouse, $order))->id);
+    }
+
+    #[DataProvider('ghnCancellationOutcomes')]
+    public function test_task_cancellation_waits_for_confirmed_ghn_result(string $scenario, bool $released, int $cancelCalls): void
+    {
+        [$user, $warehouse, $order, $package] = $this->shippingFixture();
+        Auth::login($user);
+        $voucher = $this->attachVoucher($user, $warehouse, $order, collect([$package]), 100000, 20000, 80000);
+        $financial = $voucher->fresh()->getRawOriginal();
+        $service = app(ShippingTaskService::class);
+        $input = $this->redispatchInput($warehouse, $order);
+        $task = $service->create($input);
+        $audit = AuditLog::query()->where('entity_type', 'ShippingTask')->where('entity_id', $task->id)->firstOrFail();
+        $audit->update(['after_data' => $audit->after_data + ['ghn_label' => [
+            'snapshot' => true, 'shop_id' => 242498, 'order_code' => 'QA411-ACTIVE', 'client_order_code' => 'QA411-REF', 'cod_vnd' => 0,
+        ]]]);
+        config([
+            'services.ghn.mode' => 'test', 'services.ghn.staging_task_label_enabled' => true, 'services.ghn.staging_credentials_confirmed' => true,
+            'services.ghn.test_base_url' => GhnClient::STAGING_URL, 'services.ghn.shop_id' => 242498, 'services.ghn.token' => 'qa-fixture',
+        ]);
+        $carrier = $scenario === 'handed_over' ? 'picked' : 'ready_to_pick';
+        $sent = 0;
+        Http::fake(function (\Illuminate\Http\Client\Request $request) use (&$carrier, &$sent, $scenario) {
+            if ($request->method() === 'POST') {
+                $this->assertStringEndsWith('/v2/switch-status/cancel', $request->url());
+                $this->assertSame(['QA411-ACTIVE'], $request['order_codes']);
+                $sent++;
+                if (in_array($scenario, ['success', 'timeout_confirmed', 'wrong_client_reference'], true)) {
+                    $carrier = 'cancel';
+                }
+                if (str_starts_with($scenario, 'timeout')) {
+                    return (Http::failedConnection())($request);
+                }
+
+                return Http::response(['code' => 200, 'data' => [['order_code' => 'QA411-ACTIVE',
+                    'result' => in_array($scenario, ['success', 'wrong_client_reference'], true)]]]);
+            }
+
+            $reference = $carrier === 'cancel' ? ($scenario === 'wrong_client_reference' ? 'OTHER-TASK' : '') : 'QA411-REF';
+            return Http::response(['code' => 200, 'data' => [
+                'order_code' => 'QA411-ACTIVE', 'client_order_code' => $reference, 'shop_id' => 242498,
+                'cod_amount' => 0, 'payment_type_id' => 1, 'status' => $carrier,
+            ]]);
+        });
+        try {
+            $result = $service->updateStatus($task->id, 'cancelled', null, true, 'created_by_mistake');
+            $this->assertTrue($released);
+            $this->assertSame('cancelled', $result['status']);
+            $service->updateStatus($task->id, 'cancelled', null, true, 'created_by_mistake');
+            $newTask = $service->create($input);
+            $this->assertNotSame($task->id, $newTask->id);
+            $this->assertSame($newTask->exportSlip->id, $package->fresh()->exportItem->export_id);
+        } catch (HttpException $exception) {
+            $this->assertFalse($released, $exception->getMessage());
+            $this->assertSame('created', $task->fresh()->status);
+            $this->assertSame($task->exportSlip->id, $package->fresh()->exportItem->export_id);
+        }
+        $this->assertSame($cancelCalls, $sent);
+        $this->assertSame($financial, $voucher->fresh()->getRawOriginal());
+    }
+
+    public static function ghnCancellationOutcomes(): array
+    {
+        return [
+            'confirmed' => ['success', true, 1],
+            'refused' => ['refused', false, 1],
+            'timeout with remote confirmation' => ['timeout_confirmed', true, 1],
+            'timeout still unresolved' => ['timeout_unknown', false, 1],
+            'already handed over' => ['handed_over', false, 0],
+            'different order reference after cancel' => ['wrong_client_reference', false, 1],
+        ];
+    }
+
+    public function test_mixed_delivery_retries_in_place_and_reexports_only_the_checked_return(): void
+    {
+        [$user, $warehouse, $order, $delivered] = $this->shippingFixture();
+        $user->role->update(['permissions' => [...$user->role->permissions, 'payment_collection.report_delivery', 'payment_collection.receive_return']]);
+        $returned = $delivered->replicate();
+        $returned->tracking_number_snapshot .= '-RETURN';
+        $returned->save();
+        Auth::login($user);
+        $voucher = $this->attachVoucher($user, $warehouse, $order, collect([$delivered, $returned]), 100000, 20000, 80000);
+        $voucherSnapshot = $voucher->fresh()->getRawOriginal();
+        $transaction = PaymentTransaction::query()->create([
+            'payment_voucher_id' => $voucher->id, 'transaction_code' => 'QA411-'.uniqid(), 'amount' => 80000,
+            'payment_method' => 'bank_transfer', 'status' => PaymentTransaction::STATUS_CONFIRMED, 'received_at' => now(),
+        ]);
+        $invoice = Invoice::query()->create([
+            'payment_voucher_id' => $voucher->id, 'customer_id' => $order->customer_id, 'invoice_code' => 'QA411-'.uniqid(),
+            'total_amount' => 80000, 'paid_amount' => 80000, 'status' => Invoice::STATUS_ISSUED,
+        ]);
+        $invoiceSnapshot = $invoice->fresh()->getRawOriginal();
+        $transactionSnapshot = $transaction->fresh()->getRawOriginal();
+        $request = DeliveryRequest::query()->create([
+            'customer_id' => $order->customer_id, 'order_id' => $order->id, 'payment_voucher_id' => $voucher->id,
+            'delivery_method' => DeliveryRequest::METHOD_DELIVERY, 'status' => DeliveryRequest::STATUS_READY_TO_SHIP,
+        ]);
+        $request->address()->create(['receiver_name' => 'Người nhận ban đầu', 'receiver_phone' => '0900000000',
+            'address_line' => 'Địa chỉ QA', 'full_address' => 'Địa chỉ QA']);
+        $shipment = Shipment::query()->create(['delivery_request_id' => $request->id, 'carrier_code' => 'ghn', 'status' => 'pending']);
+        $taskService = app(ShippingTaskService::class);
+        $input = $this->redispatchInput($warehouse, $order);
+        $task = $taskService->create($input);
+        $user->refresh();
+        Sanctum::actingAs($user, ['*'], 'api');
+        $taskService->updateStatus($task->id, 'preparing');
+        $taskService->updateStatus($task->id, 'in_transit', warehouseConfirmed: true);
+        $update = fn ($action, $package, $evidence = '', $inspected = false) => $taskService->updatePackages($task->id, $action, [$package->id], $evidence, $inspected);
+        $update('failure', $returned, 'Khách vắng mặt');
+        $update('retry', $returned);
+        $this->assertSame($task->exportSlip->id, $returned->fresh()->exportItem->export_id);
+        $this->assertSame('in_transit', $shipment->fresh()->status);
+        $update('failure', $returned, 'Không liên hệ được');
+        $update('delivered', $delivered);
+        $this->assertSame('delivery_failed', $task->fresh()->status);
+        foreach ([fn () => $taskService->create($input), fn () => $taskService->updateStatus($task->id, 'cancelled'),
+            fn () => $update('receive_return', $returned)] as $invalid) {
+            try {
+                $invalid();
+                $this->fail('Kiện chưa có xác nhận kho vẫn phải giữ liên kết xuất.');
+            } catch (\Symfony\Component\HttpKernel\Exception\HttpExceptionInterface|\Illuminate\Validation\ValidationException) {
+                $this->assertNotNull($returned->fresh()->exportItem);
+            }
+        }
+        $response = $this->postJson('/graphql', [
+            'query' => 'mutation($id: ID!, $pkg: ID!) { updateShippingTaskPackages(id: $id, action: "receive_return", package_ids: [$pkg], evidence: "Kho đã nhận, kiểm tra đạt", inspection_passed: true) { status } }',
+            'variables' => ['id' => (string) $task->id, 'pkg' => (string) $returned->id],
+        ])->assertOk()->assertJsonPath('data.updateShippingTaskPackages.status', 'partially_delivered');
+        $this->assertArrayNotHasKey('errors', $response->json());
+        $update('receive_return', $returned, 'Gửi lại cùng xác nhận', true);
+        $request->address()->update(['receiver_name' => 'Người nhận hàng hoàn']);
+        $new = $taskService->create($input);
+        $this->assertSame('Người nhận ban đầu', $taskService->task($task->id)['delivery_address']['receiver_name']);
+        $this->assertSame('Người nhận hàng hoàn', $taskService->task($new->id)['delivery_address']['receiver_name']);
+        $this->assertSame(['Người nhận ban đầu', 'Người nhận ban đầu'], collect($taskService->customerHistory($order))
+            ->where('task_code', $task->task_code)->pluck('delivery_address.receiver_name')->values()->all());
+        $this->assertSame([$returned->id], $new->exportSlip->items->pluck('vn_package_id')->all());
+        $this->assertSame('partially_delivered', $shipment->fresh()->status);
+        $this->assertSame('processing', $request->fresh()->status);
+        $this->assertSame($voucherSnapshot, $voucher->fresh()->getRawOriginal());
+        $this->assertSame([$invoiceSnapshot], Invoice::query()->where('payment_voucher_id', $voucher->id)->get()->map->getRawOriginal()->all());
+        $this->assertSame([$transactionSnapshot], PaymentTransaction::query()->where('payment_voucher_id', $voucher->id)->get()->map->getRawOriginal()->all());
+        $this->assertDatabaseHas('exports', ['id' => $new->exportSlip->id, 'invoice_id' => $invoice->id]);
+        $this->assertSame(['delivered', 'return_received'], collect($taskService->slip($task->exportSlip->id)['packages'])->pluck('dispatch_status')->all());
+    }
+
+    private function redispatchInput(VnWarehouse $warehouse, Order $order): array
+    {
+        return [
+            'order_ids' => [$order->id], 'carrier_code' => 'ghn',
+            'scheduled_delivery_date' => now()->addDay()->toDateString(), 'vn_warehouse_id' => $warehouse->id,
+        ];
     }
 
     public function test_export_slip_list_supports_stats_search_filters_and_task_status(): void

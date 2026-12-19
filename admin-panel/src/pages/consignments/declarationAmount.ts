@@ -1,7 +1,7 @@
 export function formatDeclarationAmount(amount: string, currency: string): string {
   const [whole, fraction = ''] = amount.split('.');
   const decimals = fraction.replace(/0+$/, '').padEnd(currency === 'CNY' || currency === 'USD' ? 2 : 0, '0');
-  return `${BigInt(whole).toLocaleString('vi-VN')}${decimals ? ',' + decimals : ''} ${currency}`;
+  return `${BigInt(whole).toLocaleString('vi-VN')}${decimals ? ',' + decimals : ''} ${currency === 'VND' ? 'đ' : currency}`;
 }
 
 export function declarationLineAmount(amount?: string | null, currency?: string | null, quantity = 1): string {

@@ -5,9 +5,11 @@ const fields = {
   warehouse_id: "warehouseId",
   warehouse_name: "warehouseId",
   warehouse_code: "warehouseId",
-  receiver_user_id: "receiverUserId",
   weight: "weight",
   received_at: "receivedDate",
+  actual_length: "actualLength",
+  actual_width: "actualWidth",
+  actual_height: "actualHeight",
   note: "note",
 } satisfies Record<string, keyof PackageFormValues>;
 
@@ -17,8 +19,6 @@ const safeMessages = [
   "Mã vận đơn đã tồn tại trong kho Trung Quốc.",
   "Kho Trung Quốc không tồn tại hoặc đã ngừng hoạt động.",
   "Vui lòng chọn kho Trung Quốc đang hoạt động.",
-  "Vui lòng chọn người nhận hàng hợp lệ.",
-  "Nhân viên nhận hàng không còn hoạt động hoặc không có quyền tại kho Trung Quốc.",
   "Khối lượng thực tế phải lớn hơn 0.",
   "Vui lòng nhập thời gian nhận hàng.",
   "Thời gian nhận hàng không được ở tương lai.",
@@ -58,6 +58,9 @@ export const getReceivingError = (error: unknown, action: "create" | "update" | 
   }
   if (httpStatus === 403 || status === 403 || code === "FORBIDDEN" || category === "authorization"
     || rawMessage === "Bạn không có quyền thực hiện thao tác này." || rawMessage === "This action is unauthorized.") {
+    if (code === "CN_PACKAGE_WAREHOUSE_FORBIDDEN" && rawMessage === "Bạn không được phân công kho này.") {
+      return { message: rawMessage, field: "warehouseId" };
+    }
     return { message: action === "create" ? "Bạn không có quyền nhập kiện tại kho Trung Quốc." : "Bạn không có quyền thực hiện thao tác này." };
   }
   if (code === "CN_PACKAGE_DUPLICATE_TRACKING" || rawMessage === DUPLICATE_CN_TRACKING) {

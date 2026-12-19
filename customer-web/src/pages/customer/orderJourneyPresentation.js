@@ -8,6 +8,8 @@ const dateParts = (value) => {
 export function journeyTime(value) { const p = dateParts(value); return p ? `${p.day}/${p.month}/${p.year} · ${p.hour}:${p.minute}` : 'Chưa có thời điểm xác định'; }
 export function journeyDay(value) { const p = dateParts(value); return p ? `${p.day}/${p.month}/${p.year}` : 'Chưa rõ ngày'; }
 export const journeyFlags = { missing_time: 'Thiếu thời điểm nguồn', future_time: 'Thời điểm nguồn ở tương lai, cần kiểm tra', before_order: 'Mốc có trước ngày tạo đơn, cần đối chiếu liên kết' };
+const customsStages = ['export_customs_processing', 'export_customs_cleared', 'international_in_transit',
+  'import_customs_processing', 'import_customs_cleared', 'vn_warehouse_in_transit'];
 const timestamp = e => Number.isFinite(Date.parse(e.occurred_at)) ? Date.parse(e.occurred_at) : null;
 export function sortJourney(events, newest = false) {
   return [...events].sort((a,b) => {
@@ -31,10 +33,11 @@ export function prepareJourney(order, journey, now = Date.now()) {
   const verified = sortJourney(events.filter(e => e.verified));
   const parcels = (journey?.packages || []).map(parcel => {
     const own = events.filter(e => e.package_ids?.includes(parcel.id));
-    const last = sortJourney(own.filter(e => e.verified && ['cn_received','batch_departed','batch_arrived','vn_scanned','vn_received'].includes(e.stage))).at(-1);
+    const last = sortJourney(own.filter(e => e.verified && ['cn_received','batch_departed','batch_arrived','vn_scanned','vn_received', ...customsStages].includes(e.stage))).at(-1);
     return { ...parcel, events: own, latest: last,
       locationLabel: last && ['vn_scanned','vn_received'].includes(last.stage) ? 'tại kho VN' : last?.stage === 'batch_arrived' ? 'lô đã tới VN' : last?.stage === 'batch_departed' ? 'đã xuất kho TQ' : last?.stage === 'cn_received' ? 'đã nhận tại kho TQ' : 'chờ xác nhận vị trí',
       statusLabel: own.some(e => e.stage === 'delivery_snapshot' && !e.flags.length) ? 'Có hồ sơ kiện VN đã ghi nhận đã giao; chưa rõ thời điểm giao'
+        : customsStages.includes(last?.stage) ? last.title
         : last && ['vn_scanned','vn_received'].includes(last.stage) ? 'Đã ghi nhận tại kho Việt Nam'
         : last?.stage === 'batch_arrived' ? 'Lô đã đến Việt Nam; chờ xác nhận nhận kho'
           : last?.stage === 'batch_departed' ? 'Lô đã xuất kho Trung Quốc'
@@ -59,7 +62,7 @@ export function mainJourneyGroups(events) {
   const keys = new Map();
   for (const event of sortJourney(events.filter(e => e.important && !e.duplicate_of))) {
     // Only package records with the same meaning, day and time certainty can share a row.
-    const key = event.package_ids?.length && ['cn_matched','cn_received','batch_departed','batch_arrived','vn_scanned','vn_received'].includes(event.stage) ? JSON.stringify([journeyDay(event.occurred_at),event.stage,event.batch_code || '',event.snapshot, [...event.flags].sort()]) : null;
+    const key = event.package_ids?.length && ['cn_matched','cn_received','batch_departed','batch_arrived','vn_scanned','vn_received', ...customsStages].includes(event.stage) ? JSON.stringify([journeyDay(event.occurred_at),event.stage,event.batch_code || '',event.snapshot, [...event.flags].sort()]) : null;
     const existing = key && keys.get(key);
     if (existing && !existing.events.some(e => e.package_ids.some(id => event.package_ids.includes(id)))) existing.events.push(event);
     else { const row = { id:event.id, events:[event] }; rows.push(row); if (key) keys.set(key,row); }

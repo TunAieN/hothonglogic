@@ -11,6 +11,7 @@ use App\Models\OrderServiceRequest;
 use App\Models\OrderServiceTask;
 use App\Services\Orders\ConsignmentAccess;
 use App\Services\Orders\ConsignmentPilot;
+use App\Services\Orders\ValueAddedCatalogue;
 use App\Support\BusinessWriteGuard;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -32,13 +33,21 @@ final class ValueAddedService
             'services.*.item_ids' => 'present|array|max:100', 'services.*.item_ids.*' => 'integer|distinct',
             'services.*.item_positions' => 'sometimes|array|max:100',
             'services.*.item_positions.*' => 'integer|min:0|max:499',
+            'services.*.offer_fingerprint' => 'sometimes|required|string|size:64',
             'services.*.consent_evidence' => 'required|string|min:5|max:2000'];
     }
 
     public function enroll(Order $order, array $input, ?int $accountId, ?int $actorId): void
     {
         $itemIds = null;
-        foreach ($input['services'] ?? [] as $service) {
+        $services = $input['services'] ?? [];
+        $verifyEnrollmentOffer = $accountId !== null && $order->service_order_kind === 'consignment';
+        if ($verifyEnrollmentOffer && $services) {
+            abort_unless(($input['terms_version'] ?? null) === ValueAddedCatalogue::ENROLLMENT_TERMS, 409,
+                'Điều khoản dịch vụ đã thay đổi; tải lại trang và xem biểu phí mới trước khi đăng ký.');
+            usort($services, static fn ($a, $b) => (int) $a['service_id'] <=> (int) $b['service_id']);
+        }
+        foreach ($services as $service) {
             abort_unless($order->wasRecentlyCreated && DB::transactionLevel() > 0, 409, 'Đăng ký dịch vụ khi tạo đơn cần cùng giao dịch với đơn mới.');
             $positions = array_map('intval', $service['item_positions'] ?? []);
             abort_unless($service['item_ids'] === [] && count(array_unique($positions)) === count($positions)
@@ -50,26 +59,55 @@ final class ValueAddedService
                     $service['item_ids'][] = $itemIds[$position];
                 }
             }
-            $this->storeRequest($order->id, $service, $accountId, $actorId, creatingOrder: true);
+            $this->storeRequest($order->id, $service, $accountId, $actorId, creatingOrder: true,
+                verifyEnrollmentOffer: $verifyEnrollmentOffer);
         }
     }
 
-    public function catalogue(): array
+    public function catalogue(?int $enrollmentService = null, bool $approvedOnly = false): array
     {
-        return DB::table('fee_services')->whereIn('code', self::CODES)->where('is_active', true)->get()->map(function ($service) {
+        return DB::table('fee_services')->whereIn('code', self::CODES)->where('is_active', true)
+            ->when($enrollmentService !== null, fn ($q) => $q->where('id', $enrollmentService)->lockForUpdate())
+            ->get()->map(function ($service) use ($enrollmentService, $approvedOnly) {
             $cards = FeeRateCard::where('service_id', $service->id)->where('status', 'published')->whereNotNull('quantity_rules')
                 ->where('name', 'not like', ConsignmentPilot::RATE_PREFIX.'%')
-                ->where('effective_from', '<=', now())->where(fn ($q) => $q->whereNull('effective_to')->orWhere('effective_to', '>', now()))->get();
-            if ($cards->count() !== 1) {
-                return null;
+                ->where('effective_from', '<=', now())->where(fn ($q) => $q->whereNull('effective_to')->orWhere('effective_to', '>', now()))
+                ->when($approvedOnly || $enrollmentService !== null, fn ($q) => $q->whereNotNull('approved_at'))
+                ->when($enrollmentService !== null, fn ($q) => $q->orderBy('id')->lockForUpdate())->get();
+            foreach ($cards as $card) foreach ($cards as $other) {
+                if ($card->id !== $other->id && ! self::distinctWoodMethods($service->code, json_decode($card->quantity_rules, true), json_decode($other->quantity_rules, true))) return [];
             }
-            $card = $cards->first();
-            $rules = json_decode($card->getRawOriginal('quantity_rules'), true, flags: JSON_THROW_ON_ERROR);
-            $this->calculator->validate($rules);
+            $offers = $cards->map(function ($card) use ($service) {
+                $rules = json_decode($card->getRawOriginal('quantity_rules'), true, flags: JSON_THROW_ON_ERROR);
+                $this->calculator->validate($rules);
+                return ['service_id' => $service->id, 'code' => $service->code, 'name' => $service->name, 'description' => $service->description,
+                    'rate_card_id' => $card->id, 'version' => $card->version, 'rules' => $rules];
+            })->all();
+            return count($offers) === 2 ? [self::woodMaxOffer($offers)] : $offers;
+        })->flatMap(fn ($rows) => $rows)->values()->all();
+    }
 
-            return ['service_id' => $service->id, 'code' => $service->code, 'name' => $service->name, 'description' => $service->description,
-                'rate_card_id' => $card->id, 'version' => $card->version, 'rules' => $rules];
-        })->filter()->values()->all();
+    public static function distinctWoodMethods(string $code, array $left, array $right): bool
+    {
+        if ($code !== 'WOOD_PACKING') return false;
+        $basis = static fn ($rules) => count($rules['components'] ?? []) === 1
+            && ($rules['components'][0]['method'] ?? null) === 'base_increment'
+            ? $rules['components'][0]['basis_unit'] : null;
+        $a = $basis($left); $b = $basis($right);
+        return in_array($a, ['actual_kg', 'm3'], true) && in_array($b, ['actual_kg', 'm3'], true) && $a !== $b;
+    }
+
+    public static function woodMaxOffer(array $offers): array
+    {
+        usort($offers, fn ($a, $b) => strcmp($a['rules']['components'][0]['basis_unit'], $b['rules']['components'][0]['basis_unit']));
+        [$kg, $m3] = $offers;
+        abort_unless($kg['code'] === 'WOOD_PACKING' && $m3['code'] === 'WOOD_PACKING'
+            && $kg['service_id'] === $m3['service_id'] && self::distinctWoodMethods('WOOD_PACKING', $kg['rules'], $m3['rules']), 409, 'Cần đủ hai bảng giá đóng gỗ kg và m³.');
+        $headers = static fn ($rules) => array_diff_key($rules, ['components' => true]);
+        abort_unless(\App\Services\Finance\FinancialCommandService::hash($headers($kg['rules'])) === \App\Services\Finance\FinancialCommandService::hash($headers($m3['rules']))
+            && $kg['rules']['combination'] === 'max', 409, 'Hai bảng giá đóng gỗ không đồng nhất giai đoạn cân đo hoặc quy tắc làm tròn.');
+        return array_replace($kg, ['paired_prices' => [$kg, $m3], 'pricing_policy' => 'wood_max_kg_m3_v1',
+            'rules' => array_replace($kg['rules'], ['components' => [$kg['rules']['components'][0], $m3['rules']['components'][0]], 'pricing_policy' => 'wood_max_kg_m3_v1'])]);
     }
 
     public function customerOptions(Order $order): ?array
@@ -133,14 +171,16 @@ final class ValueAddedService
         return $this->storeRequest($orderId, $input, $accountId, $actorId);
     }
 
-    private function storeRequest(int $orderId, array $input, ?int $accountId, ?int $actorId, bool $creatingOrder = false): OrderServiceRequest
+    private function storeRequest(int $orderId, array $input, ?int $accountId, ?int $actorId, bool $creatingOrder = false,
+        bool $verifyEnrollmentOffer = false): OrderServiceRequest
     {
         BusinessWriteGuard::assertEnabled(__METHOD__);
         $data = Validator::make($input, ['service_id' => 'required|integer', 'rate_card_id' => 'required|integer',
             'scope' => 'required|in:order,items', 'item_ids' => 'present|array|max:100', 'item_ids.*' => 'integer|distinct',
-            'consent_evidence' => 'required|string|min:5|max:2000'])->validate();
+            'consent_evidence' => 'required|string|min:5|max:2000',
+            'offer_fingerprint' => $verifyEnrollmentOffer ? 'required|string|size:64' : 'sometimes|required|string|size:64'])->validate();
 
-        return DB::transaction(function () use ($orderId, $data, $accountId, $actorId, $creatingOrder) {
+        return DB::transaction(function () use ($orderId, $data, $accountId, $actorId, $creatingOrder, $verifyEnrollmentOffer) {
             $order = Order::lockForUpdate()->findOrFail($orderId);
             abort_if($creatingOrder && $actorId && (int) $order->created_by !== $actorId, 403);
             $this->assertActor($order, $accountId, $actorId, $creatingOrder ? 'orders.create' : 'orders.update');
@@ -150,12 +190,19 @@ final class ValueAddedService
                 $order->forceFill(['financial_policy_version' => 1])->save();
             }
             abort_if(! $accountId && $order->cnPackages()->whereNotNull('received_at')->exists(), 409, 'Hàng đã về kho; khách cần trực tiếp đồng ý bổ sung dịch vụ.');
-            $catalogue = ConsignmentPilot::order($order) && $creatingOrder && $accountId
-                && ConsignmentPilot::customer(\App\Models\CustomerAccount::find($accountId))
-                ? ConsignmentPilot::rates()
-                : $this->catalogue();
+            if ($verifyEnrollmentOffer) {
+                // Lock in the same order as publication and read the current approved versions.
+                $catalogue = ValueAddedCatalogue::enrollmentOffers($this->catalogue((int) $data['service_id']));
+            } else {
+                $catalogue = ConsignmentPilot::order($order) && $creatingOrder && $accountId
+                    && ConsignmentPilot::customer(\App\Models\CustomerAccount::find($accountId))
+                    ? (ValueAddedCatalogue::published() ?: ConsignmentPilot::rates())
+                    : $this->catalogue();
+            }
             $card = collect($catalogue)->first(fn ($c) => $c['service_id'] === (int) $data['service_id'] && $c['rate_card_id'] === (int) $data['rate_card_id']);
-            abort_unless($card, 409, 'Phiên bản giá đã thay đổi; xem lại bảng giá và xác nhận.');
+            abort_unless($card && (! $verifyEnrollmentOffer || hash_equals($card['offer_fingerprint'], $data['offer_fingerprint'])),
+                409, 'Phiên bản giá đã thay đổi; xem lại bảng giá và xác nhận.');
+            unset($card['offer_fingerprint']);
             $itemIds = array_map('intval', $data['item_ids']);
             sort($itemIds);
             abort_if(($data['scope'] === 'order' && $itemIds !== []) || ($data['scope'] === 'items' && ($itemIds === [] || $order->items()->whereIn('id', $itemIds)->where('quantity', '>', 0)->count() !== count($itemIds))), 422, 'Phạm vi sản phẩm không hợp lệ.');
@@ -313,13 +360,24 @@ final class ValueAddedService
 
     public function complete(int $taskId, int $actorId, array $input): OrderServiceTask
     {
+        return $this->perform($taskId, $actorId, $input, false);
+    }
+
+    public function recordHeldWarehouseWork(int $taskId, int $actorId, array $input): OrderServiceTask
+    {
+        return $this->perform($taskId, $actorId, $input, true);
+    }
+
+    private function perform(int $taskId, int $actorId, array $input, bool $warehouseOnly): OrderServiceTask
+    {
         BusinessWriteGuard::assertEnabled(__METHOD__);
         $data = Validator::make($input, ['quantity' => 'required|integer|min:0|max:100000', 'evidence' => 'required|array|min:1|max:20',
-            'evidence.*' => 'required|string|max:2000', 'note' => 'required|string|max:2000', 'confirmed_cost_vnd' => 'nullable|integer|min:0|max:9999999999999'])->validate();
+            'evidence.*' => 'required|string|max:2000|distinct', 'note' => 'nullable|string|max:2000', 'confirmed_cost_vnd' => 'nullable|integer|min:0|max:9999999999999'])->validate();
+        $data['note'] = $data['note'] ?? '';
         $requestId = OrderServiceTask::findOrFail($taskId)->request_id;
         $orderId = OrderServiceRequest::findOrFail($requestId)->order_id;
 
-        return DB::transaction(function () use ($taskId, $requestId, $orderId, $actorId, $data) {
+        return DB::transaction(function () use ($taskId, $requestId, $orderId, $actorId, $data, $warehouseOnly) {
             $order = Order::lockForUpdate()->findOrFail($orderId);
             $this->assertMutable($order);
             $request = OrderServiceRequest::lockForUpdate()->findOrFail($requestId);
@@ -329,6 +387,21 @@ final class ValueAddedService
             abort_unless((int) $package->order_id === (int) $orderId && $package->received_at, 422, 'Kiện chưa được tiếp nhận đúng đơn.');
             $hash = hash('sha256', json_encode($data, JSON_THROW_ON_ERROR));
             $work = $task->calculation_snapshot ?? [];
+            $pilot = \App\Services\Orders\ConsignmentPilot::class;
+            $approval = null;
+            if ($warehouseOnly) {
+                $approval = $pilot::warehouseWorkApproval($order, $package, $actorId);
+                abort_unless($approval || $pilot::canRecordWarehouseWork($order, $package, $actorId), 409, 'Nhân viên chưa được cấp quyền thực hiện dịch vụ tại kho.');
+                abort_unless(in_array($request->price_snapshot['code'] ?? null, ['SHOCK_PROTECTION', 'WOOD_PACKING'], true)
+                    && (int) $data['quantity'] === 1 && ! isset($data['confirmed_cost_vnd']), 422,
+                    'Phạm vi này chỉ ghi nhận gia cố một kiện và không nhận giá vốn.');
+                $state = app(\App\Services\Warehouses\China\ConsignmentReceiving::class)->packageState($order, (int) $package->id);
+                abort_unless($state['verification'] && $state['status'] !== 'incident', 422, 'Xác minh hàng và xử lý sự cố trước khi thực hiện dịch vụ.');
+                abort_if(($task->status === 'completed' || $task->amount_vnd !== null)
+                    && empty($work['calculation_only_finance_held']), 409, 'Công việc đã có kết quả tính phí; cần đối soát.');
+            } else {
+                abort_if($pilot::financeHeld($order) || ! empty($work['warehouse_only_finance_pending']), 409, $pilot::MESSAGE);
+            }
             $workHash = \App\Services\Finance\FinancialCommandService::hash([...$data, 'confirmed_cost_vnd' => $data['confirmed_cost_vnd'] ?? null]);
             if ($work['work_confirmed_at'] ?? null) {
                 abort_unless(hash_equals((string) $work['work_hash'], $workHash), 409, 'Kết quả công việc đã xác nhận; không sửa bằng chứng hoặc giá vốn trực tiếp.');
@@ -336,7 +409,7 @@ final class ValueAddedService
             if ($task->status === 'completed') {
                 abort_unless(($task->calculation_snapshot['request_hash'] ?? null) === $hash || ($work['work_confirmed_at'] ?? null), 409, 'Dịch vụ đã hoàn thành với kết quả khác.');
 
-                app(ServiceChargeBilling::class)->record($task, $request);
+                if (! $warehouseOnly) app(ServiceChargeBilling::class)->record($task, $request);
                 return $task;
             }
             abort_unless($request->status === 'requested' && in_array($task->status, ['waiting', 'in_progress'], true), 409, 'Dịch vụ không ở trạng thái thực hiện được.');
@@ -356,12 +429,53 @@ final class ValueAddedService
                     && ! ($earlierTask->status === 'in_progress' && ($earlierTask->calculation_snapshot['work_confirmed_at'] ?? null)), 422, 'Cần hoàn thành kiểm đếm/chống sốc theo thứ tự trước khi gia cố tiếp.');
             }
             abort_unless($package->received_at && (int) $package->order_id === (int) $orderId, 422, 'Kiện chưa được tiếp nhận đúng đơn.');
+            $separateWork = $order->service_order_kind === 'consignment' && $package->order_tracking_id;
+            $shockMeasurement = null;
+            $waitingForApprovedBasis = false;
+            if (($request->price_snapshot['rules']['measurement_basis'] ?? null) === 'before_each_service'
+                && $code === 'WOOD_PACKING') {
+                foreach ($earlierRequests->filter(fn ($r) => $r->price_snapshot['code'] === 'SHOCK_PROTECTION') as $earlier) {
+                    $shock = $earlier->tasks()->where('cn_package_id', $package->id)->first();
+                    if (! $shock || $shock->status === 'cancelled') continue;
+                    $afterShock = CnPackageMeasurement::where('cn_package_id', $package->id)
+                        ->where('stage', 'after_shock')->where('service_task_id', $shock->id)->latest('id')->first();
+                    $workAt = $shock->calculation_snapshot['work_confirmed_at'] ?? $shock->completed_at;
+                    if ($afterShock && $workAt && $afterShock->measured_at->gte($workAt)) {
+                        $shockMeasurement = $afterShock;
+                    } elseif ($separateWork) {
+                        $waitingForApprovedBasis = true;
+                    } else {
+                        abort(422, 'Ghi thông số sau chống sốc trước khi thực hiện đóng gỗ.');
+                    }
+                }
+            }
+            if ($warehouseOnly) {
+                if (empty($work['work_confirmed_at'])) {
+                    $task = $this->savePhysicalWork($task, $package, $actorId, $data, $proof + [
+                        'warehouse_only_finance_pending' => true,
+                        'warehouse_approval_id' => $approval?->id,
+                        'warehouse_authorization' => $approval ? 'previous_grant' : 'warehouse_role',
+                    ], $workHash, $hash, 1);
+                }
+                return $this->priceHeldPhysicalWork($task, $request, $actorId);
+            }
+
+            if ($waitingForApprovedBasis) {
+                if ($work['work_confirmed_at'] ?? null) return $task;
+
+                return $this->savePhysicalWork($task, $package, $actorId, $data, $proof + [
+                    'approved_price_basis_pending' => true,
+                ], $workHash, $hash, 1);
+            }
+
             $rules = $request->price_snapshot['rules'];
             $stage = match ($rules['measurement_basis']) {
                 'initial' => 'initial', 'before_service' => 'before_service', 'final' => 'final',
+                'before_each_service' => $shockMeasurement ? 'after_shock' : 'initial',
             };
             $measurement = CnPackageMeasurement::where('cn_package_id', $package->id)->where('stage', $stage)
                 ->when($stage === 'before_service', fn ($q) => $q->where('service_task_id', $taskId))->orderBy('id', $stage === 'initial' ? 'asc' : 'desc')->first();
+            if ($shockMeasurement) $measurement = $shockMeasurement;
             $quantities = ['package' => '1'];
             $offsets = [];
             if ($request->price_snapshot['code'] === 'INSPECTION') {
@@ -374,13 +488,7 @@ final class ValueAddedService
             $usableFinal = isset($work['work_confirmed_at']) && $measurement && (int) $measurement->id > (int) ($work['measurement_floor_id'] ?? PHP_INT_MAX);
             if ($needsMeasurement && $stage === 'final' && ! $usableFinal) {
                 if ($work['work_confirmed_at'] ?? null) return $task;
-                $task->update(['status' => 'in_progress', 'actual_quantity' => $code === 'INSPECTION' ? $data['quantity'] : 1,
-                    'evidence' => $data['evidence'], 'note' => $data['note'], 'confirmed_cost_vnd' => $data['confirmed_cost_vnd'] ?? null,
-                    'performed_by' => $actorId, 'calculation_snapshot' => $proof + ['work_confirmed_at' => now()->toIso8601String(),
-                        'work_hash' => $workHash, 'work_request_hash' => $hash, 'work_quantity_input' => $data['quantity'],
-                        'measurement_floor_id' => (int) CnPackageMeasurement::where('cn_package_id', $package->id)->max('id')]]);
-                $this->audit($orderId, $actorId, 'vas_work_recorded', ['task_id' => $taskId, 'work_hash' => $workHash, 'awaiting_final_measurement' => true]);
-                return $task;
+                return $this->savePhysicalWork($task, $package, $actorId, $data, $proof, $workHash, $hash, $code === 'INSPECTION' ? (int) $data['quantity'] : 1);
             }
             abort_if($needsMeasurement && ! $measurement, 422, 'Chưa có cân đo đúng giai đoạn của bảng giá đã chấp thuận.');
             if ($measurement) {
@@ -397,7 +505,10 @@ final class ValueAddedService
             $task->update(['status' => 'completed', 'actual_quantity' => $request->price_snapshot['code'] === 'INSPECTION' ? $data['quantity'] : 1,
                 'amount_vnd' => $quote['amount_vnd'], 'confirmed_cost_vnd' => $data['confirmed_cost_vnd'] ?? null,
                 'calculation_snapshot' => $quote + $proof + ['price' => $request->price_snapshot, 'measurement_id' => $measurement?->id,
-                    'request_hash' => $work['work_request_hash'] ?? $hash]
+                    'request_hash' => $work['work_request_hash'] ?? $hash,
+                    'measurement_stage' => $measurement?->stage,
+                    'measurement_input' => $measurement?->only(['weight_kg', 'length_cm', 'width_cm', 'height_cm']),
+                    'quantity_inputs' => $quantities]
                     + (isset($work['work_confirmed_at']) ? collect($work)->only(['work_confirmed_at', 'work_hash', 'work_quantity_input', 'measurement_floor_id'])->all() + ['priced_by' => $actorId] : []),
                 'evidence' => $data['evidence'], 'note' => $data['note'], 'performed_by' => isset($work['work_confirmed_at']) ? $task->performed_by : $actorId, 'completed_at' => now()]);
             $this->audit($orderId, $actorId, 'vas_completed', ['task_id' => $taskId, 'amount_vnd' => $task->amount_vnd, 'snapshot' => $task->calculation_snapshot]);
@@ -410,15 +521,203 @@ final class ValueAddedService
         }, 3);
     }
 
+    private function savePhysicalWork(OrderServiceTask $task, CnPackage $package, int $actorId, array $data, array $proof, string $workHash, string $requestHash, int $quantity): OrderServiceTask
+    {
+        $task->update(['status' => 'in_progress',
+            'actual_quantity' => $quantity,
+            'evidence' => $data['evidence'], 'note' => $data['note'], 'confirmed_cost_vnd' => $data['confirmed_cost_vnd'] ?? null,
+            'performed_by' => $actorId, 'calculation_snapshot' => $proof + ['work_confirmed_at' => now()->toIso8601String(),
+                'work_hash' => $workHash, 'work_request_hash' => $requestHash, 'work_quantity_input' => $data['quantity'],
+                'measurement_floor_id' => (int) CnPackageMeasurement::where('cn_package_id', $package->id)->max('id')]]);
+        $this->audit((int) $package->order_id, $actorId, 'vas_work_recorded', ['task_id' => $task->id,
+            'work_hash' => $workHash, 'awaiting_final_measurement' => true] + $proof);
+        return $task;
+    }
+
+    /** Calculation is independent of charge lines, vouchers, wallets and dispatch admission. */
+    public function pricingState(OrderServiceTask $task, OrderServiceRequest $request): array
+    {
+        if ($task->amount_vnd !== null) return ['status' => 'calculated', 'reasons' => []];
+        [$measurement, $reasons] = $this->pricingMeasurement($task, $request);
+        $sources = $request->price_snapshot['paired_prices'] ?? [$request->price_snapshot];
+        if (isset($request->price_snapshot['paired_prices'])) {
+            $expected = self::woodMaxOffer($sources);
+            if (\App\Services\Finance\FinancialCommandService::hash($expected) !== \App\Services\Finance\FinancialCommandService::hash($request->price_snapshot)) {
+                $reasons[] = 'Snapshot MAX không khớp hai phiên bản giá đã chấp thuận.';
+            }
+        }
+        foreach ($sources as $source) {
+        $card = FeeRateCard::find($source['rate_card_id'] ?? 0);
+        if (! $card || ! in_array($card->status, ['published', 'retired'], true) || ! $card->approved_at) {
+            $reasons[] = 'Bảng giá #'.($source['rate_card_id'] ?? '?').' phiên bản '.($source['version'] ?? '?').' chưa được công bố/phê duyệt.';
+        } elseif (! $request->accepted_at || $card->approved_at->gt($request->accepted_at)
+            || $card->effective_from->gt($request->accepted_at)
+            || ($card->effective_to && $card->effective_to->lte($request->accepted_at))) {
+            $reasons[] = 'Bảng giá chưa có hiệu lực tại thời điểm khách chấp thuận; cần xác nhận phiên bản áp dụng.';
+        }
+        if ($card && ((int) $card->service_id !== (int) $request->service_id
+            || (int) $card->version !== (int) ($source['version'] ?? 0)
+            || (int) $card->id !== (int) ($source['rate_card_id'] ?? 0)
+            || \App\Services\Finance\FinancialCommandService::hash(json_decode($card->getRawOriginal('quantity_rules') ?? 'null', true, flags: JSON_THROW_ON_ERROR) ?? [])
+                !== \App\Services\Finance\FinancialCommandService::hash($source['rules'] ?? []))) {
+            $reasons[] = 'Snapshot giá không khớp phiên bản đã chấp thuận; không tự thay bảng giá.';
+        }
+        }
+        if (! $reasons) {
+            try {
+                $rules = $request->price_snapshot['rules'];
+                $this->calculator->calculate($rules, ['package' => '1'] + ($measurement
+                    ? $this->calculator->measurements($measurement->only(['weight_kg', 'length_cm', 'width_cm', 'height_cm']), $rules['volumetric_divisor']) : []));
+            } catch (\DomainException $exception) { $reasons[] = $exception->getMessage(); }
+        }
+        return ['status' => $reasons ? 'blocked' : 'ready', 'reasons' => $reasons];
+    }
+
+    private function pricingMeasurement(OrderServiceTask $task, OrderServiceRequest $request): array
+    {
+        $basis = $request->price_snapshot['rules']['measurement_basis'] ?? null;
+        $stage = $basis === 'before_each_service' ? 'initial' : $basis;
+        $shock = null;
+        if ($basis === 'before_each_service' && $request->price_snapshot['code'] === 'WOOD_PACKING') {
+            $shock = OrderServiceTask::where('cn_package_id', $task->cn_package_id)->where('status', '!=', 'cancelled')
+                ->whereIn('request_id', OrderServiceRequest::where('order_id', $request->order_id)->where('status', '!=', 'cancelled')
+                    ->where('price_snapshot->code', 'SHOCK_PROTECTION')->select('id'))->first();
+            if ($shock) $stage = 'after_shock';
+        }
+        if (! in_array($stage, ['initial', 'after_shock', 'before_service', 'final'], true)) return [null, ['Chưa xác định được giai đoạn cân đo theo bảng giá.']];
+        $measurement = CnPackageMeasurement::where('cn_package_id', $task->cn_package_id)->where('stage', $stage)
+            ->when($shock, fn ($q) => $q->where('service_task_id', $shock->id))
+            ->when($stage === 'before_service', fn ($q) => $q->where('service_task_id', $task->id))
+            ->orderBy('id', $stage === 'initial' ? 'asc' : 'desc')->first();
+        $needs = collect($request->price_snapshot['rules']['components'] ?? [])->contains(fn ($c) => in_array($c['basis_unit'], ['actual_kg', 'm3', 'volumetric_kg', 'chargeable_kg'], true));
+        if ($needs && (! $measurement || ($shock && (! ($shock->calculation_snapshot['work_confirmed_at'] ?? $shock->completed_at)
+            || $measurement->measured_at->lt($shock->calculation_snapshot['work_confirmed_at'] ?? $shock->completed_at)))
+            || ($stage === 'final' && (int) $measurement->id <= (int) ($task->calculation_snapshot['measurement_floor_id'] ?? PHP_INT_MAX)))) {
+            $label = match ($stage) {
+                'initial' => 'nhập kho', 'after_shock' => 'sau bọc chống sốc',
+                'before_service' => 'trước khi gia cố', default => 'tính cước cuối',
+            };
+            return [null, ['Bảng giá đã chấp thuận cần thông số '.$label.' của đúng kiện.']];
+        }
+        return [$measurement, []];
+    }
+
+    private function priceHeldPhysicalWork(OrderServiceTask $task, OrderServiceRequest $request, ?int $actorId): OrderServiceTask
+    {
+        // Called only inside perform(), under the existing order/request/task/package locks and grant.
+        FeeRateCard::whereIn('id', array_column($request->price_snapshot['paired_prices'] ?? [$request->price_snapshot], 'rate_card_id'))->orderBy('id')->lockForUpdate()->get();
+        $state = $this->pricingState($task, $request);
+        if ($state['status'] !== 'ready') return $task;
+        [$measurement] = $this->pricingMeasurement($task, $request);
+        $rules = $request->price_snapshot['rules'];
+        $quantities = ['package' => '1'] + ($measurement ? $this->calculator->measurements(
+            $measurement->only(['weight_kg', 'length_cm', 'width_cm', 'height_cm']), $rules['volumetric_divisor']) : []);
+        $quote = $this->calculator->calculate($rules, $quantities);
+        $task->update(['status' => 'completed', 'amount_vnd' => $quote['amount_vnd'], 'completed_at' => $task->calculation_snapshot['work_confirmed_at'],
+            'calculation_snapshot' => array_replace($task->calculation_snapshot, $quote, ['price' => $request->price_snapshot,
+                'measurement_id' => $measurement?->id, 'measurement_stage' => $measurement?->stage,
+                'measurement_input' => $measurement?->only(['weight_kg', 'length_cm', 'width_cm', 'height_cm']),
+                'quantity_inputs' => $quantities, 'warehouse_only_finance_pending' => false,
+                'calculation_only_finance_held' => true, 'priced_at' => now()->toIso8601String()])]);
+        $this->audit((int) $request->order_id, $actorId, 'vas_cost_calculated_finance_held', ['task_id' => $task->id,
+            'amount_vnd' => $task->amount_vnd, 'snapshot' => $task->calculation_snapshot]);
+        return $task;
+    }
+
+    /** Explicit owner-approved correction, never an implicit replacement of accepted prices. */
+    public function adoptPublishedHeldPrice(int $taskId, int $actorId, int $cardId, string $approvalReference): OrderServiceTask
+    {
+        BusinessWriteGuard::assertEnabled(__METHOD__);
+        abort_unless(mb_strlen(trim($approvalReference)) >= 10, 422, 'Cần tham chiếu phê duyệt chuyển giá.');
+        $hint = OrderServiceTask::findOrFail($taskId);
+        $requestId = $hint->request_id;
+        $orderId = OrderServiceRequest::findOrFail($requestId)->order_id;
+        return DB::transaction(function () use ($taskId, $requestId, $orderId, $actorId, $cardId, $approvalReference) {
+            $order = Order::lockForUpdate()->findOrFail($orderId);
+            $request = OrderServiceRequest::lockForUpdate()->findOrFail($requestId);
+            $task = OrderServiceTask::lockForUpdate()->findOrFail($taskId);
+            $package = CnPackage::lockForUpdate()->findOrFail($task->cn_package_id);
+            ConsignmentAccess::staff($actorId, 'cn_packages.update', (int) $package->warehouse_id);
+            abort_unless(ConsignmentPilot::warehouseWorkApproval($order, $package, $actorId), 409, 'Chỉ điều chỉnh giá trong phạm vi kiện có grant và finance_hold.');
+            \App\Services\Orders\ConsignmentScope::assertUnfunded((int) $orderId);
+            abort_unless($request->tasks()->count() === 1 && $request->status === 'requested'
+                && ! in_array($order->status, ['cancelled', 'completed', 'shipped', 'delivered'], true)
+                && ! $package->batchPackages()->exists(), 409, 'Phạm vi đã thay đổi hoặc có nhiều kiện; cần review riêng.');
+            $offer = collect($this->catalogue())->first(fn ($row) => $row['rate_card_id'] === $cardId && $row['service_id'] === (int) $request->service_id);
+            abort_unless($offer, 409, 'Bảng giá chính thức không còn khả dụng.');
+            $hash = \App\Services\Finance\FinancialCommandService::hash($offer);
+            $amendment = $task->calculation_snapshot['price_amendment'] ?? null;
+            if ($amendment) {
+                abort_unless($amendment['reference'] === $approvalReference && $amendment['price_hash'] === $hash, 409, 'Đã chuyển giá theo phê duyệt khác.');
+                return $task;
+            }
+            abort_unless($task->status === 'in_progress' && $task->amount_vnd === null
+                && ! empty($task->calculation_snapshot['work_confirmed_at']) && ! $task->confirmed_cost_vnd, 409, 'Chỉ chuyển nhiệm vụ đã làm nhưng chưa chốt phí.');
+            abort_if(\App\Models\OrderServiceChargeLine::where('service_task_id', $taskId)->exists(), 409, 'Đã có khoản phí; không thay lịch sử.');
+            $before = $request->only(['rate_card_id', 'price_snapshot', 'accepted_at', 'consent_evidence']);
+            $request->update(['rate_card_id' => $offer['rate_card_id'], 'price_snapshot' => $offer, 'accepted_at' => now(),
+                'consent_evidence' => $request->consent_evidence.' | Owner approval: '.$approvalReference]);
+            $task->update(['calculation_snapshot' => $task->calculation_snapshot + ['price_amendment' => [
+                'reference' => $approvalReference, 'price_hash' => $hash, 'prior' => $before, 'accepted_at' => now()->toIso8601String()]]]);
+            $this->audit((int) $orderId, $actorId, 'vas_recorded_work_price_amended', ['task_id' => $taskId, 'before' => $before, 'after' => $offer, 'approval_reference' => $approvalReference]);
+            return $this->priceHeldPhysicalWork($task, $request, $actorId);
+        }, 3);
+    }
+
+    /** The accepted successor applies only to the recorded package. Preserve the shared request and its older agreement. */
+    public function applyCustomerHeldPriceConsent(OrderServiceTask $task, OrderServiceRequest $request, Order $order,
+        \App\Models\CustomerAccount $account, array $consent): void
+    {
+        abort_unless(DB::transactionLevel() > 0 && ConsignmentPilot::financeHeld($order)
+            && (int) $account->customer_id === (int) $order->customer_id && (int) $request->order_id === (int) $order->id
+            && (int) $task->request_id === (int) $request->id && $task->status === 'in_progress'
+            && $task->amount_vnd === null && ! empty($task->calculation_snapshot['warehouse_only_finance_pending']),
+            409, 'Dịch vụ đã thay đổi, vui lòng tải lại chi tiết đơn.');
+        $accepted = clone $request;
+        $accepted->forceFill(['price_snapshot' => $consent['offer'], 'rate_card_id' => $consent['offer']['rate_card_id'], 'accepted_at' => now()]);
+        $task->forceFill(['calculation_snapshot' => $task->calculation_snapshot + ['customer_price_consent' => [
+            'token' => $consent['token'], 'customer_account_id' => $account->id, 'accepted_at' => now()->toIso8601String(),
+            'prior' => $consent['before'], 'fingerprint' => $consent['fingerprint'],
+        ]]]);
+        $priced = $this->priceHeldPhysicalWork($task, $accepted, null);
+        abort_unless($priced->status === 'completed' && (int) $priced->amount_vnd === (int) $consent['amount_vnd']
+            && (int) $priced->calculation_snapshot['measurement_id'] === (int) $consent['measurement_id'],
+            409, 'Không thể tính đúng chi phí đã đề xuất. Kho cần gửi yêu cầu mới.');
+    }
+
+    public function priceRecordedHeldPackage(int $packageId, int $actorId): void
+    {
+        abort_unless(DB::transactionLevel() > 0, 409, 'Tính phí bổ sung cần khóa kiện và đơn.');
+        $package = CnPackage::findOrFail($packageId);
+        $order = Order::findOrFail($package->order_id);
+        abort_unless(ConsignmentPilot::canRecordWarehouseWork($order, $package, $actorId), 409, 'Chưa có quyền xử lý số đo trong phạm vi giữ khóa tài chính.');
+        foreach (OrderServiceTask::where('cn_package_id', $packageId)->where('status', 'in_progress')->orderBy('id')->lockForUpdate()->get() as $task) {
+            if (empty($task->calculation_snapshot['work_confirmed_at'])) continue;
+            $request = OrderServiceRequest::lockForUpdate()->findOrFail($task->request_id);
+            if ($request->status === 'requested') $this->priceHeldPhysicalWork($task, $request, $actorId);
+        }
+    }
+
     /** Caller holds order/package locks. Final-basis physical work is frozen before pricing. */
-    public function assertFinalMeasurementAllowed(int $packageId, array $values): void
+    public function assertFinalMeasurementAllowed(int $packageId, array $values, bool $separateWork = false): void
     {
         $tasks = OrderServiceTask::where('cn_package_id', $packageId)->where('status', '!=', 'cancelled')->get();
         $requests = OrderServiceRequest::whereIn('id', $tasks->pluck('request_id'))->get()->keyBy('id');
         foreach ($tasks as $task) {
+            $price = $requests[$task->request_id]->price_snapshot;
+            if (! $separateWork && ($price['rules']['measurement_basis'] ?? null) === 'before_each_service'
+                && in_array($price['code'], ['SHOCK_PROTECTION', 'WOOD_PACKING'], true)) {
+                $stage = $price['code'] === 'SHOCK_PROTECTION' ? 'after_shock' : 'after_wood';
+                $after = CnPackageMeasurement::where('cn_package_id', $packageId)->where('service_task_id', $task->id)
+                    ->where('stage', $stage)->first();
+                abort_unless($after && $after->measured_at->gte($task->calculation_snapshot['work_confirmed_at'] ?? $task->completed_at),
+                    422, 'Thiếu thông số sau dịch vụ đã thực hiện.');
+            }
             $finalBasis = ($requests[$task->request_id]->price_snapshot['rules']['measurement_basis'] ?? null) === 'final';
             if ($task->status !== 'completed') {
-                abort_unless($finalBasis && $task->status === 'in_progress' && ($task->calculation_snapshot['work_confirmed_at'] ?? null),
+                abort_unless(($finalBasis || ! empty($task->calculation_snapshot['warehouse_only_finance_pending'])
+                    || ($separateWork && ! empty($task->calculation_snapshot['approved_price_basis_pending'])))
+                    && $task->status === 'in_progress' && ($task->calculation_snapshot['work_confirmed_at'] ?? null),
                     422, 'Cần hoàn thành/hủy hợp lệ dịch vụ hoặc ghi nhận công việc chờ tính phí theo cân cuối.');
             } elseif ($finalBasis && ($task->calculation_snapshot['measurement_id'] ?? null)) {
                 $pricedMeasurement = CnPackageMeasurement::findOrFail($task->calculation_snapshot['measurement_id']);
@@ -434,7 +733,9 @@ final class ValueAddedService
     {
         abort_unless(DB::transactionLevel() > 0 && $measurement->stage === 'final', 409, 'Chốt phí theo cân cuối cần transaction và số đo cuối thực tế.');
         $tasks = OrderServiceTask::where('cn_package_id', $measurement->cn_package_id)->where('status', 'in_progress')->get()
-            ->filter(fn ($task) => $task->calculation_snapshot['work_confirmed_at'] ?? null);
+            ->filter(fn ($task) => ! empty($task->calculation_snapshot['work_confirmed_at'])
+                && empty($task->calculation_snapshot['warehouse_only_finance_pending'])
+                && empty($task->calculation_snapshot['approved_price_basis_pending']));
         $requests = OrderServiceRequest::whereIn('id', $tasks->pluck('request_id'))->get()->keyBy('id');
         foreach ($tasks->sortBy(fn ($task) => array_search($requests[$task->request_id]->price_snapshot['code'], ['INSPECTION', 'SHOCK_PROTECTION', 'WOOD_PACKING'], true)) as $task) {
             $this->complete($task->id, $actorId, ['quantity' => $task->calculation_snapshot['work_quantity_input'],

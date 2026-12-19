@@ -7,9 +7,14 @@ export const formatVnd = (value?: number | null) =>
 export const formatWeight = (value?: number | null) =>
   `${new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 }).format(value ?? 0)} kg`;
 
+export { ghnStatusLabel } from "../../shared/ghn";
+
 export const taskStatusLabels: Record<string, string> = {
   created: "Đã tạo",
   preparing: "Đang chuẩn bị",
+  ready_for_pickup: "Chờ khách đến nhận",
+  awaiting_handover: "Chờ bàn giao",
+  handed_over: "Đã bàn giao",
   in_transit: "Đang giao",
   completed: "Hoàn thành",
   cancelled: "Đã hủy",
@@ -18,6 +23,12 @@ export const taskStatusLabels: Record<string, string> = {
   returned: "Hoàn trả",
   returning: "Đang hoàn trả",
   delivery_failed: "Giao thất bại",
+  partially_delivered: "Đã giao một phần",
+  return_received: "Kho đã nhận hàng hoàn",
+  in_delivery: "Đang giao",
+  export_task_created: "Chờ bàn giao",
+  export_preparing: "Chờ bàn giao",
+  export_cancelled: "Đã hủy, chờ đối chiếu",
 };
 
 export const ShippingStatusTag = ({ status }: { status: string }) => {

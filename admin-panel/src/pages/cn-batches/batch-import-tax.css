@@ -1,0 +1,72 @@
+.cn-import-tax { margin-top: 16px; display: grid; gap: 12px; }
+.cn-tax-title { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.cn-tax-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 8px; margin: 10px 0; }
+.cn-tax-metric { padding: 10px 12px; border-radius: 8px; background: #f0f5fc; display: grid; gap: 4px; }
+.cn-tax-metric strong { color: #10335d; font-size: 16px; font-variant-numeric: tabular-nums; }
+.cn-tax-metric span, .cn-tax-product small { color: #53647b; }
+.cn-tax-tools { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 8px; margin: 14px 0; }
+.cn-tax-modal .ant-modal-title { color: #fff; }
+.cn-tax-modal .ant-modal-header small { display: block; color: #dbe7f7; font-weight: normal; margin-top: 4px; }
+.cn-tax-modal .ant-modal-body { max-height: 76vh; overflow: auto; padding: 16px 20px; }
+.cn-tax-modal .ant-modal-body > .ant-alert { margin-bottom: 8px; }
+.cn-tax-order { display: grid; gap: 8px; margin-bottom: 12px; min-width: 0; }
+.cn-tax-product { display: flex; gap: 8px; }
+.cn-tax-product small { display: block; }
+.cn-tax-product img { width: 38px; height: 38px; object-fit: cover; border-radius: 6px; }
+.cn-tax-summary { overflow-x: auto; }
+.cn-tax-summary table { width: 100%; min-width: 650px; border-collapse: collapse; }
+.cn-tax-summary th, .cn-tax-summary td { padding: 8px 10px; text-align: left; border-bottom: 1px solid #dce5ef; }
+.cn-tax-summary th { background: #edf3fa; }
+
+.cn-tax-modal.cn-tax-direct .ant-modal-header { padding: 13px 48px 13px 22px; background: linear-gradient(105deg,#112e4f,#153c62); }
+.cn-tax-direct .ant-modal-body { display: flex; flex: 1 1 auto; flex-direction: column; gap: 8px; overflow: hidden; padding: 0 18px 8px; min-height: 0; }
+.cn-tax-direct .ant-modal-body > :not(.cn-tax-entry-scroll) { flex-shrink: 0; }
+.cn-tax-direct .ant-modal-footer { padding: 10px 18px; border-top: 1px solid #d9e5f3; }
+.cn-tax-entry-heading, .cn-tax-entry-context, .cn-tax-entry-tabs, .cn-tax-entry-progress,
+.cn-tax-entry-filters, .cn-tax-entry-totals, .cn-tax-entry-footer { display: flex; align-items: center; gap: 12px; }
+.cn-tax-entry-heading, .cn-tax-entry-tabs, .cn-tax-entry-footer { justify-content: space-between; }
+.cn-tax-entry-heading > :first-child { min-width: 0; }
+.cn-tax-entry-heading small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cn-tax-entry-heading .anticon { margin-right: 5px; }
+.cn-tax-entry-context { flex-shrink: 0; font-size: 13px; font-weight: 500; }
+.cn-tax-entry-context .ant-btn { background: #234d73; color: white; border-color: #557394; }
+.cn-tax-entry-tabs { border-bottom: 1px solid #d9e5f3; }
+.cn-tax-entry-tabs .ant-tabs-nav { margin-bottom: 0; }
+.cn-tax-entry-tabs .ant-tabs-content-holder { display: none; }
+.cn-tax-entry-progress { font-size: 13px; white-space: nowrap; }
+.cn-tax-entry-progress .ant-progress { width: 100px; margin: 0; }
+.cn-tax-entry-progress .ant-btn { color: #8b4200; background: #fff1d9; }
+.cn-tax-entry-filters { flex-wrap: wrap; }
+.cn-tax-entry-filters > .ant-input-affix-wrapper { flex: 1 1 270px; min-width: min(100%, 210px); }
+.cn-tax-entry-filters .ant-select { width: 154px; }
+.cn-tax-entry-filters .ant-btn { padding-inline: 3px; }
+.cn-tax-entry-filters > span:last-child { margin-left: auto; color: #536985; white-space: nowrap; font-size: 13px; }
+.cn-tax-entry-scroll { flex: 1 1 0; min-height: 0; min-width: 0; overflow: auto; border: 1px solid #d5e2f2; border-radius: 8px; }
+.cn-tax-entry-scroll .ant-table { min-width: 940px; }
+.cn-tax-entry-legacy .ant-table { min-width: 1280px; }
+.cn-tax-entry-scroll .ant-table-thead > tr > th { position: sticky; z-index: 1; top: 0; white-space: nowrap; background: #eef3fa; }
+.cn-tax-entry-scroll .ant-table-cell .ant-tag { margin-inline-end: 0; }
+.cn-tax-entry-scroll .ant-table-cell { color: #16314e; }
+.cn-tax-entry-scroll .ant-table-thead .cn-tax-entry-field, .cn-tax-entry-scroll .cn-tax-entry-field { background: #eef5ff; }
+.cn-tax-entry-scroll .ant-input { width: 100%; min-width: 0; text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+.cn-tax-entry-scroll .ant-input::placeholder { color: #607691; }
+.cn-tax-product { align-items: center; min-width: 0; }
+.cn-tax-product-text { min-width: 0; }
+.cn-tax-product-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; line-height: 1.25; }
+.cn-tax-product-text small, .cn-tax-secondary { font-size: 12px; line-height: 1.3; }
+.cn-tax-product-text small, .cn-tax-single-line { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cn-tax-product img, .cn-tax-product-icon { flex: 0 0 32px; height: 32px; width: 32px; }
+.cn-tax-product-icon { display: grid; place-items: center; border-radius: 7px; background: #e9f1fb; color: #155191; }
+.cn-tax-secondary { display: block; color: #536985; }
+.cn-tax-entry-totals { flex-wrap: wrap; background: #f0f6ff; border: 1px solid #d5e2f2; border-radius: 7px; padding: 8px 12px; justify-content: end; font-variant-numeric: tabular-nums; }
+.cn-tax-entry-totals > strong:first-child { margin-right: auto; }
+.cn-tax-entry-totals span strong { margin-left: 4px; white-space: nowrap; }
+.cn-tax-entry-totals span:last-child strong { color: #154f92; font-size: 18px; }
+.cn-tax-entry-footer { font-size: 13px; color: #536985; flex-wrap: wrap; }
+.cn-tax-entry-footer .ant-space { margin-left: auto; }
+.cn-tax-document-box { background: #f0f6ff; border-radius: 6px; padding: 8px 12px; max-height: 115px; overflow: auto; }
+@media (max-width: 950px) {
+  .cn-tax-entry-heading, .cn-tax-entry-context, .cn-tax-entry-tabs { flex-wrap: wrap; }
+  .cn-tax-entry-progress { padding-bottom: 6px; }
+  .cn-tax-entry-filters > .ant-input-affix-wrapper { flex-grow: 1; }
+}

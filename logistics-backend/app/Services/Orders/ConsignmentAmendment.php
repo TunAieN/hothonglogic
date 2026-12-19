@@ -20,6 +20,8 @@ final class ConsignmentAmendment
             'items.*.product_name' => 'required|string|max:255', 'items.*.quantity' => 'required|integer|min:1|max:100000',
             'items.*.declared_value' => 'nullable|decimal:0,4|min:0|max:9999999999999',
             'items.*.declared_currency' => 'nullable|required_with:items.*.declared_value|in:CNY,VND,USD',
+            'items.*.unit_cny' => 'sometimes|'.ConsignmentDeclaredMoney::CNY_RULE,
+            'items.*.unit_vnd' => 'sometimes|'.ConsignmentDeclaredMoney::VND_RULE,
         ])->validate();
         return DB::transaction(function () use ($order, $data, $accountId, $actorId, $approvedValuesOnly, $preservedVoucherId) {
             \App\Models\Customer::lockForUpdate()->findOrFail($order->customer_id);
@@ -55,6 +57,21 @@ final class ConsignmentAmendment
             foreach ($data['items'] as $row) {
                 $item = isset($row['id']) ? $existing->get($row['id']) : null;
                 abort_if(isset($row['id']) && ! $item, 422, 'Sản phẩm không thuộc đơn.');
+                $priorDeclaration = $item ? DB::table('consignment_item_declarations')->where('order_item_id', $item->id)->first() : null;
+                $metadata = json_decode($priorDeclaration?->attributes ?? '{}', true, flags: JSON_THROW_ON_ERROR);
+                $oldQuantity = (int) ($item?->quantity ?? 0);
+                $hasDual = isset($metadata['declared_unit_vnd']);
+                $newDual = isset($row['unit_cny']) || isset($row['unit_vnd']);
+                abort_if(($newDual || ! $item) && (! isset($row['unit_cny'], $row['unit_vnd']) || $approvedValuesOnly),
+                    422, 'Cần khai đồng thời đơn giá CNY và VND cho sản phẩm.');
+                if ($hasDual && ! $newDual) {
+                    $original = (string) \Brick\Math\BigDecimal::of($priorDeclaration->declared_value)->stripTrailingZeros();
+                    $submitted = isset($row['declared_value'])
+                        ? (string) \Brick\Math\BigDecimal::of($row['declared_value'])->stripTrailingZeros() : null;
+                    abort_unless($submitted === $original && ($row['declared_currency'] ?? null) === 'CNY'
+                        && (int) $row['quantity'] === $oldQuantity, 409,
+                        'Khai báo đã có hai loại tiền. Cần gửi đủ đơn giá CNY và VND khi điều chỉnh.');
+                }
                 if ($approvedValuesOnly) {
                     abort_unless($item && $item->product_name === $row['product_name'] && (int) $item->quantity === (int) $row['quantity'],
                         409, 'Phương án sửa giá trị khai báo phải giữ nguyên tên và số lượng từng sản phẩm.');
@@ -70,8 +87,14 @@ final class ConsignmentAmendment
                 } elseif (! $item) {
                     $item = $order->items()->create(collect($row)->only(['product_name', 'quantity'])->all());
                 }
-                DB::table('consignment_item_declarations')->updateOrInsert(['order_id' => $order->id, 'order_item_id' => $item->id],
-                    ['declared_value' => $row['declared_value'] ?? null, 'declared_currency' => $row['declared_currency'] ?? null, 'updated_at' => now()]);
+                $declaration = ['declared_value' => $row['declared_value'] ?? null, 'declared_currency' => $row['declared_currency'] ?? null, 'updated_at' => now()];
+                if ($newDual) {
+                    $metadata['declared_unit_vnd'] = ConsignmentDeclaredMoney::multiply((string) $row['unit_vnd'], 1);
+                    $declaration['declared_value'] = ConsignmentDeclaredMoney::multiply((string) $row['unit_cny'], (int) $row['quantity']);
+                    $declaration['declared_currency'] = 'CNY';
+                    $declaration['attributes'] = json_encode($metadata, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+                }
+                DB::table('consignment_item_declarations')->updateOrInsert(['order_id' => $order->id, 'order_item_id' => $item->id], $declaration);
                 $retained[] = $item->id;
             }
             abort_unless($existing->keys()->diff($retained)->isEmpty(), 422, 'Giữ lại dòng khai báo đã tồn tại để bảo toàn lịch sử; xử lý loại bỏ qua hỗ trợ.');

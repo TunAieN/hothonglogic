@@ -27,15 +27,50 @@ class VietnamWarehouseReceiptService
             ->where('batch_code', $normalizedCode)
             ->first();
 
-        if (! $batch) {
-            throw new HttpException(404, 'Khong tim thay ma lo.');
+        return $batch ?? $this->missingBatch($normalizedCode);
+    }
+
+    public function assertReceiptLookupAllowed(CnBatch $batch): void
+    {
+        if ($batch->status !== CnBatch::STATUS_CANCELLED
+            && $batch->vnBatchReceipt?->status === VnBatchReceipt::STATUS_CONFIRMED) {
+            return;
         }
 
-        if (in_array($batch->status, [CnBatch::STATUS_COMPLETED, CnBatch::STATUS_CANCELLED], true)) {
-            throw new HttpException(422, 'Lo hang nay khong con kha dung de nhap kho Viet Nam.');
+        $this->assertBatchCanStartReceipt($batch);
+    }
+
+    private function missingBatch(?string $code): never
+    {
+        abort_if($code === null, 422, 'Vui lòng nhập mã lô hàng.');
+        abort_if(CnPackage::query()->where('tracking_number', $code)->exists(), 422,
+            'Đây là mã vận đơn của kiện hàng. Vui lòng nhập mã lô hàng để tiếp tục.');
+
+        throw new HttpException(404, 'Không tìm thấy mã lô hàng. Vui lòng kiểm tra lại mã lô Trung Quốc.');
+    }
+
+    private function assertBatchCanStartReceipt(CnBatch $batch, ?CarbonImmutable $receivedAt = null): void
+    {
+        abort_if($batch->status === CnBatch::STATUS_CANCELLED, 422, 'Lô hàng đã hủy, không thể nhập kho Việt Nam.');
+        abort_if(in_array($batch->status, [CnBatch::STATUS_COMPLETED, CnBatch::STATUS_ARRIVED_VN], true), 422,
+            'Lô hàng đã nhập kho Việt Nam.');
+        abort_unless($batch->status === CnBatch::STATUS_EXPORTING, 422,
+            'Lô hàng chưa xuất kho Trung Quốc, chưa thể tiếp nhận tại Việt Nam.');
+
+        if (! $batch->journey_required && $batch->journey_status === null) {
+            return;
         }
 
-        return $batch;
+        if ($batch->journey_status !== 'vn_warehouse_in_transit') {
+            throw new HttpException(409, $batch->journey_status === 'import_customs_cleared'
+                ? 'Lô hàng đã thông quan nhập khẩu nhưng chưa xác nhận vận chuyển về kho Việt Nam.'
+                : 'Lô hàng chưa hoàn tất thông quan nhập khẩu, chưa thể tiếp nhận tại kho Việt Nam.');
+        }
+
+        $transit = $batch->partnerTransportEvents()->where('event_code', 'vn_warehouse_in_transit')->whereNotNull('request_key')->latest('id')->first();
+        abort_unless($transit, 422, 'Chưa có mốc xác nhận vận chuyển về kho Việt Nam.');
+        abort_if($receivedAt && $receivedAt->lt($transit->occurred_at), 422,
+            'Thời gian tiếp nhận phải từ mốc vận chuyển về kho Việt Nam trở đi.');
     }
 
     public function buildReceiptPayload(CnBatch $batch, ?VnBatchReceipt $receipt): array
@@ -78,7 +113,7 @@ class VietnamWarehouseReceiptService
         $batchCode = $this->normalizeBatchCode($input['batch_code'] ?? null);
 
         if ($batchCode === null) {
-            throw new HttpException(422, 'Batch code is required.');
+            throw new HttpException(422, 'Vui lòng nhập mã lô hàng.');
         }
 
         $batch = CnBatch::query()
@@ -87,13 +122,8 @@ class VietnamWarehouseReceiptService
             ->lockForUpdate()
             ->first();
 
-        if (! $batch) {
-            throw new HttpException(404, 'Khong tim thay ma lo.');
-        }
-
-        if ($batch->status !== CnBatch::STATUS_EXPORTING) {
-            throw new HttpException(422, 'Chi lo da xuat kho Trung Quoc va dang van chuyen moi duoc tiep nhan tai Viet Nam.');
-        }
+        $batch ??= $this->missingBatch($batchCode);
+        $this->assertBatchCanStartReceipt($batch, $receivedAt);
 
         $receipt = VnBatchReceipt::query()
             ->with($this->receiptRelations())
@@ -102,7 +132,7 @@ class VietnamWarehouseReceiptService
             ->first();
 
         if ($receipt && $receipt->status === VnBatchReceipt::STATUS_CONFIRMED) {
-            throw new HttpException(422, 'Lo hang nay da duoc xac nhan nhap kho Viet Nam.');
+            throw new HttpException(422, 'Lô hàng đã được xác nhận nhập kho Việt Nam.');
         }
 
         $expectedPackages = $batch->packages()->with($this->expectedPackageRelations())->get();
@@ -112,7 +142,7 @@ class VietnamWarehouseReceiptService
             'cn_batch_id' => $batch->id,
         ]);
         $warehouseId = $input['vn_warehouse_id'] ?? $receipt->vn_warehouse_id;
-        abort_unless($warehouseId && VnWarehouse::query()->whereKey($warehouseId)->where('status', 'active')->exists(),
+        abort_unless($warehouseId && VnWarehouse::query()->whereKey($warehouseId)->where('status', 'active')->lockForUpdate()->first(),
             422, 'Cần xác nhận kho Việt Nam thực nhận đang hoạt động trước khi lưu phiếu nhập.');
 
         $actualBatchWeight = isset($input['actual_batch_weight']) ? (float) $input['actual_batch_weight'] : null;
@@ -213,11 +243,33 @@ class VietnamWarehouseReceiptService
             ->exists();
 
         if ($existingScan) {
-            throw new HttpException(422, 'Ma van don nay da duoc quet trong phieu nhap kho.');
+            throw new HttpException(422, 'Mã vận đơn này đã được quét trong phiếu nhập kho.');
+        }
+
+        if ($matchedPackage) {
+            $this->lockAvailableSource($matchedPackage->id);
+        } elseif (CnPackage::query()->where('tracking_number', $trackingNumber)->exists()) {
+            throw new HttpException(422, 'Kiện hàng không thuộc lô đang tiếp nhận.');
         }
 
         $physicalCondition = $this->normalizeCondition($input['physical_condition'] ?? 'normal');
-        $actualWeight = isset($input['actual_weight']) ? (float) $input['actual_weight'] : null;
+        $source = [
+            'actual_weight' => $matchedPackage?->weight,
+            ...($matchedPackage?->only(\App\Services\Shipping\ParcelDimensions::AXES) ?? []),
+        ];
+        $measurements = [];
+        foreach (['actual_weight', ...\App\Services\Shipping\ParcelDimensions::AXES] as $field) {
+            $value = $input[$field] ?? $source[$field] ?? null;
+            $measurements[$field] = is_numeric($value) ? round((float) $value, 2) : null;
+            if (! \App\Services\Shipping\ParcelDimensions::positive($measurements[$field])) {
+                throw new HttpException(422, 'Cần số đo thực tế lớn hơn 0 cho '.match ($field) {
+                    'actual_weight' => 'khối lượng', 'actual_length' => 'chiều dài',
+                    'actual_width' => 'chiều rộng', 'actual_height' => 'chiều cao',
+                }.'.');
+            }
+        }
+        $actualWeight = $measurements['actual_weight'];
+        $measurements['actual_volume'] = round(\App\Services\Shipping\ParcelDimensions::cubicCentimetres($measurements) / 1_000_000, 4);
         $cnWeight = $matchedPackage?->weight !== null ? (float) $matchedPackage->weight : null;
         $weightDifference = $actualWeight !== null && $cnWeight !== null
             ? round($actualWeight - $cnWeight, 2)
@@ -240,7 +292,7 @@ class VietnamWarehouseReceiptService
         ], true) || $requiresItemInspection;
         $handlerId = Auth::id();
 
-        VnPackage::query()->updateOrCreate(
+        $scannedPackage = VnPackage::query()->updateOrCreate(
             [
                 'vn_batch_receipt_id' => $receipt->id,
                 'tracking_number_snapshot' => $trackingNumber,
@@ -249,12 +301,8 @@ class VietnamWarehouseReceiptService
                 'cn_batch_id' => $batch->id,
                 'cn_package_id' => $matchedPackage?->id,
                 'cn_weight_snapshot' => $cnWeight,
-                'actual_weight' => $input['actual_weight'] ?? null,
+                ...$measurements,
                 'weight_difference' => $weightDifference,
-                'actual_length' => $input['actual_length'] ?? null,
-                'actual_width' => $input['actual_width'] ?? null,
-                'actual_height' => $input['actual_height'] ?? null,
-                'actual_volume' => $input['actual_volume'] ?? null,
                 'physical_condition' => $physicalCondition,
                 'requires_item_inspection' => $requiresItemInspection,
                 'item_inspection_status' => $requiresItemInspection ? 'pending' : 'not_required',
@@ -273,6 +321,13 @@ class VietnamWarehouseReceiptService
             ],
         );
 
+        if ($matchedPackage && collect($source)->contains(fn ($value, $field) => $value === null || (float) $value !== $measurements[$field])) {
+            AuditLog::query()->create([
+                'user_id' => $handlerId, 'action' => 'vn_package_measurement_reconciled',
+                'entity_type' => 'VnPackage', 'entity_id' => $scannedPackage->id,
+                'before_data' => $source, 'after_data' => $measurements, 'created_at' => now(),
+            ]);
+        }
         $receipt->refresh();
         $receivedPackages = $receipt->packages()->get();
         $summary = $this->calculateSummary($expectedPackages, $receivedPackages);
@@ -285,6 +340,8 @@ class VietnamWarehouseReceiptService
     public function inspectPackageItems(string|int $packageId, array $items): array
     {
         BusinessWriteGuard::assertEnabled(__METHOD__);
+
+        $this->lockPackageReceipt($packageId);
 
         $package = VnPackage::query()
             ->with(['receipt.batch', 'cnPackage.packageItems.orderItem', 'inspectedItems'])
@@ -426,9 +483,11 @@ class VietnamWarehouseReceiptService
         return $this->buildReceiptPayload($batch->fresh($this->batchRelations()), $receipt->fresh($this->receiptRelations()));
     }
 
-    public function resolvePackageDiscrepancy(string|int $packageId, mixed $resolutionNote): array
+    public function resolvePackageDiscrepancy(string|int $packageId, mixed $resolutionNote, ?string $sourceTracking = null): array
     {
         BusinessWriteGuard::assertEnabled(__METHOD__);
+
+        $this->lockPackageReceipt($packageId);
 
         $package = VnPackage::query()->with('receipt.batch')->lockForUpdate()->find($packageId);
 
@@ -441,6 +500,38 @@ class VietnamWarehouseReceiptService
 
         if ($note === null) {
             throw new HttpException(422, 'Can nhap ket qua xu ly sai lech kien hang.');
+        }
+
+        if ($package->received_at !== null) {
+            throw new HttpException(422, 'Kiện hàng đã được nhập kho Việt Nam.');
+        }
+
+        $source = $package->cnPackage;
+        if ($sourceTracking !== null) {
+            $source = $package->receipt->batch->packages()
+                ->where('cn_packages.tracking_number', $this->normalizeTrackingNumber($sourceTracking))
+                ->first();
+            if (! $source) {
+                throw new HttpException(422, 'Kiện hàng không thuộc lô đang tiếp nhận.');
+            }
+        }
+        if (! $source) {
+            throw new HttpException(422, 'Chưa xác định được kiện nguồn Trung Quốc.');
+        }
+        if ($package->cn_package_id !== null && (int) $package->cn_package_id !== (int) $source->id) {
+            throw new HttpException(422, 'Hãy gỡ quét kiện trước khi đổi kiện nguồn.');
+        }
+        if (! $package->cn_package_id) {
+            $this->lockAvailableSource($source->id);
+            $package->update([
+                'cn_package_id' => $source->id,
+                'tracking_number_snapshot' => $source->tracking_number,
+                'cn_weight_snapshot' => $source->weight,
+                'weight_difference' => $package->actual_weight !== null && $source->weight !== null
+                    ? round((float) $package->actual_weight - (float) $source->weight, 2) : null,
+                'order_code_snapshot' => $source->order?->order_code,
+                'customer_name_snapshot' => $source->order?->customer?->name,
+            ]);
         }
 
         $package->update([
@@ -471,6 +562,8 @@ class VietnamWarehouseReceiptService
     public function updatePackageError(array $input): VnPackage
     {
         BusinessWriteGuard::assertEnabled(__METHOD__);
+
+        $this->lockPackageReceipt($input['package_id'] ?? null);
 
         $package = VnPackage::query()->with(['receipt', 'receipt.warehouse', 'receipt.batch', 'cnPackage.order.customer', 'cnPackage.packageItems.orderItem', 'inspectedItems', 'evidences.creator', 'handler', 'resolver'])
             ->lockForUpdate()->find($input['package_id'] ?? null);
@@ -505,6 +598,8 @@ class VietnamWarehouseReceiptService
     {
         BusinessWriteGuard::assertEnabled(__METHOD__);
 
+        $this->lockPackageReceipt($id);
+
         $package = VnPackage::query()
             ->with(['receipt.batch', 'evidences'])
             ->lockForUpdate()
@@ -521,6 +616,9 @@ class VietnamWarehouseReceiptService
         }
 
         $this->ensureReceiptIsEditable($receipt);
+        if ($package->received_at !== null) {
+            throw new HttpException(422, 'Kiện hàng đã được nhập kho Việt Nam.');
+        }
 
         $batch = $receipt->batch()->with($this->batchRelations())->firstOrFail();
         $evidenceFiles = $package->evidences->map(fn ($evidence) => [$evidence->disk, $evidence->file_path])->all();
@@ -606,11 +704,7 @@ class VietnamWarehouseReceiptService
             throw new HttpException(404, 'Khong tim thay phieu nhap kho.');
         }
 
-        if (in_array($receipt->status, [VnBatchReceipt::STATUS_CONFIRMED, VnBatchReceipt::STATUS_CANCELLED], true)) {
-            throw new HttpException(422, 'Phieu nhap kho nay khong the xac nhan them.');
-        }
-        abort_unless($receipt->warehouse?->status === 'active', 422,
-            'Phiếu nhập chưa có kho thực nhận đang hoạt động. Mở bước tiếp nhận để xác nhận kho Việt Nam.');
+        $this->ensureReceiptIsEditable($receipt);
 
         $batch = $receipt->batch()->with($this->batchRelations())->firstOrFail();
         $expectedPackages = $batch->packages()->with($this->expectedPackageRelations())->get();
@@ -732,11 +826,36 @@ class VietnamWarehouseReceiptService
         ]);
     }
 
+    private function lockPackageReceipt(int|string|null $packageId): void
+    {
+        $receiptId = VnPackage::query()->whereKey($packageId)->value('vn_batch_receipt_id');
+        if ($receiptId !== null) {
+            VnBatchReceipt::query()->whereKey($receiptId)->lockForUpdate()->first();
+        }
+    }
+
+    private function lockAvailableSource(int $sourceId, ?int $packageId = null): void
+    {
+        if (! CnPackage::query()->whereKey($sourceId)->lockForUpdate()->first()) {
+            throw new HttpException(422, 'Chưa xác định được kiện nguồn Trung Quốc.');
+        }
+        $existing = VnPackage::query()->where('cn_package_id', $sourceId)->lockForUpdate()->first();
+        if ($existing && (int) $existing->id !== $packageId) {
+            throw new HttpException(422, $existing->received_at
+                ? 'Kiện hàng đã được nhập kho Việt Nam.'
+                : 'Kiện hàng đã thuộc phiếu nhập khác hoặc đã được quét.');
+        }
+    }
+
     private function ensureReceiptIsEditable(VnBatchReceipt $receipt): void
     {
         if (in_array($receipt->status, [VnBatchReceipt::STATUS_CONFIRMED, VnBatchReceipt::STATUS_CANCELLED], true)) {
             throw new HttpException(422, 'Phieu nhap kho da bi khoa, khong the chinh sua.');
         }
+
+        // Inspection and discrepancy resolution can also finalize a receipt.
+        abort_unless($receipt->vn_warehouse_id && $receipt->warehouse()->where('status', 'active')->lockForUpdate()->first(), 422,
+            'Phiếu nhập chưa có kho thực nhận đang hoạt động. Mở bước tiếp nhận để xác nhận kho Việt Nam.');
     }
 
     private function finalizeReceiptIfComplete(VnBatchReceipt $receipt, CnBatch $batch, mixed $completedAt = null): bool

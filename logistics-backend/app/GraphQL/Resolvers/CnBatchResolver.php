@@ -708,6 +708,7 @@ class CnBatchResolver
                 'status' => CnBatch::STATUS_EXPORTING,
             ]);
             app(\App\Services\Warehouses\China\ConsignmentDispatch::class)->recordDeparture($batch, $packages);
+            $batch->forceFill(['journey_required' => true])->save();
             $this->audit($batch, 'cn_batch_dispatched', ['status' => CnBatch::STATUS_PENDING], [
                 'status' => $batch->status, 'destination_warehouse_id' => $destination->id,
                 'reviewed_package_ids' => $reviewedPackageIds->all(), 'departed_at' => $departedAt->toDateTimeString(),
@@ -836,8 +837,8 @@ class CnBatchResolver
         if (blank($package->tracking_number) || $package->status !== 'matched') {
             $issues[] = 'Tracking chưa khớp hợp lệ';
         }
-        if ((float) $package->weight <= 0) {
-            $issues[] = 'Thiếu khối lượng thực tế';
+        if (! \App\Services\Shipping\ParcelDimensions::complete($package->getAttributes())) {
+            $issues[] = 'Thiếu khối lượng hoặc kích thước hợp lệ của kiện';
         }
         if (! ($package->package_items_exists ?? $package->packageItems->contains(fn ($item) => (int) $item->quantity > 0))) {
             $issues[] = 'Chưa xác nhận sản phẩm';
@@ -986,22 +987,13 @@ class CnBatchResolver
                 }
             }
 
-            $length = $row['actual_length'];
-            $width = $row['actual_width'];
-            $height = $row['actual_height'];
-            $hasDimensions = $length > 0 && $width > 0 && $height > 0;
-            $volume = $hasDimensions ? round(($length * $width * $height) / 1_000_000, 4) : null;
-            $volumetricWeight = $hasDimensions ? round(($length * $width * $height) / 6000, 2) : null;
-
-            $package->update([
-                'weight' => $row['weight'],
-                'actual_length' => $length,
-                'actual_width' => $width,
-                'actual_height' => $height,
-                'volume' => $volume,
-                'volumetric_weight' => $volumetricWeight,
-                'chargeable_weight' => max($row['weight'], $volumetricWeight ?? 0),
-            ]);
+            $fields = ['weight', ...\App\Services\Shipping\ParcelDimensions::AXES];
+            \App\Services\Shipping\ParcelDimensions::validateReceiving($package->only($fields));
+            foreach ($fields as $field) {
+                if ((float) $row[$field] !== (float) $package->$field) {
+                    throw new CnPackageInputException('Hãy cập nhật số đo thực tế tại kho Trung Quốc trước khi lưu lô.', $field);
+                }
+            }
 
             if (! $currentPackageIds->contains((string) $package->id)) {
                 $batch->packages()->attach($package->id);

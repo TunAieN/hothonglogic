@@ -27,7 +27,7 @@ final class PurchaseFeeController extends Controller
         return ['enabled' => (bool) config('purchase_fees.enabled'), 'installed' => $this->fees->installed(),
             'can_edit' => $this->permissions->allows($r->user(), 'purchase_fees.update'),
             'can_publish' => $this->permissions->allows($r->user(), 'purchase_fees.publish'),
-            'cards' => $this->fees->installed() ? FeeRateCard::with('details')->orderByDesc('version')->get() : [],
+            'cards' => $this->fees->installed() ? FeeRateCard::with('details')->where('service_id', DB::table('fee_services')->where('code', 'PURCHASE')->value('id'))->orderByDesc('version')->get() : [],
             'audit' => $this->fees->installed() ? AuditLog::where('entity_type', 'FeeRateCard')->orderByDesc('id')->limit(100)->get() : []];
     }
 
@@ -45,10 +45,12 @@ final class PurchaseFeeController extends Controller
             abort_unless($service, 503, 'Chưa cài đặt danh mục phí mua hộ.');
             $card = ! empty($data['id']) ? FeeRateCard::lockForUpdate()->findOrFail($data['id']) : new FeeRateCard;
             abort_if($card->exists && $card->status !== 'draft', 409, 'Bảng giá đã công bố không thể sửa; hãy tạo phiên bản mới.');
+            abort_if($card->exists && (int) $card->service_id !== (int) $service->id, 422, 'Sai dịch vụ.');
+            $card->calculation_method = 'progressive_tier';
             $before = $card->exists ? $card->load('details')->toArray() : null;
             $card->fill(['name' => $data['name'], 'effective_from' => Carbon::parse($data['effective_from']), 'effective_to' => empty($data['effective_to']) ? null : Carbon::parse($data['effective_to'])]);
             if (! $card->exists) {
-                $card->fill(['service_id' => $service->id, 'version' => (int) FeeRateCard::where('service_id', $service->id)->max('version') + 1, 'created_by' => $r->user()->id, 'status' => 'draft', 'calculation_method' => 'flat_tier']);
+                $card->fill(['service_id' => $service->id, 'version' => (int) FeeRateCard::where('service_id', $service->id)->max('version') + 1, 'created_by' => $r->user()->id, 'status' => 'draft']);
             }
             $card->save();
             $card->details()->delete();
@@ -68,8 +70,9 @@ final class PurchaseFeeController extends Controller
         $action = $r->validate(['action' => 'required|in:publish,retire'])['action'];
 
         return DB::transaction(function () use ($r, $card, $action) {
-            DB::table('fee_services')->where('code', 'PURCHASE')->lockForUpdate()->first();
+            $service = DB::table('fee_services')->where('code', 'PURCHASE')->lockForUpdate()->first();
             $rate = FeeRateCard::with('details')->lockForUpdate()->findOrFail($card);
+            abort_unless($service && (int) $rate->service_id === (int) $service->id, 422, 'Sai dịch vụ.');
             $before = $rate->toArray();
             if ($action === 'publish') {
                 abort_unless($rate->status === 'draft', 409, 'Chỉ có thể công bố bản nháp.');
@@ -96,7 +99,7 @@ final class PurchaseFeeController extends Controller
         $data = $r->validate(['base_amount_vnd' => 'required|integer|min:0|max:9999999999999', 'card_id' => 'required|integer']);
         $card = FeeRateCard::with('details')->findOrFail($data['card_id']);
 
-        return $this->calculator->calculate((int) $data['base_amount_vnd'], $card->details->toArray()) + ['rate_card_id' => $card->id, 'version' => $card->version];
+        return $this->calculator->calculate((int) $data['base_amount_vnd'], $card->details->toArray(), $card->calculation_method) + ['rate_card_id' => $card->id, 'version' => $card->version];
     }
 
     public function order(Request $r, int $order): array

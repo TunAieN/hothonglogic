@@ -50,10 +50,12 @@ describe("real customer logistics pages", () => {
   it("displays a Staging label separately from the physical shipment", async () => {
     portalApi.getCustomerOrderShipments.mockResolvedValue({
       ...trackingResponse,
-      staging_labels: [{ order_code: "FIXTUREGHN", carrier_status: "delivered", timeline: [{ status: "delivered" }] }],
+      staging_labels: [{ order_code: "FIXTUREGHN", carrier_status: "cancel", timeline: [{ status: "cancel" }] }],
     });
     render(<OrderShipmentPanel orderId={91} routes={routes} />);
     expect(await screen.findByText("FIXTUREGHN")).toBeInTheDocument();
+    expect(screen.getByText(/GHN báo Đã hủy/)).toBeInTheDocument();
+    expect(screen.getByText("Đã hủy", { selector: "li" })).toBeInTheDocument();
     expect(screen.getByText(/Trạng thái bàn giao được theo dõi riêng/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Xem hành trình" })).toHaveAttribute("href", "/tai-khoan/tra-cuu?code=YT123456");
   });

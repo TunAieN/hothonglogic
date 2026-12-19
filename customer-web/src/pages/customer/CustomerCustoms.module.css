@@ -1,0 +1,20 @@
+.card { min-width: 0; border: 1px solid #dbe6f4; border-radius: 14px; padding: 16px; background: #fff; color: #213a56; }
+.card h3 { display: flex; gap: 8px; align-items: center; margin: 0 0 12px; color: #123556; font-size: 16px; }
+.card p { margin: 8px 0; }
+.status { font-size: 13px; color: #146250; }
+.status[data-pending='true'] { color: #805118; }
+.summary { display: block; color: #405a75; margin-top: 4px; line-height: 1.5; }
+.money { margin: 0; display: grid; gap: 8px; }
+.money > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 8px; }
+.money dt { min-width: 0; }
+.money dd { margin: 0; font-weight: 650; color: #123556; font-variant-numeric: tabular-nums; }
+.voucherTax { border: 1px solid #dbe6f4; border-radius: 10px; padding: 12px; background: #f5f8fc; font-size: 13px; }
+.details { margin-top: 10px; }
+.details summary { cursor: pointer; color: #184c80; }
+.lines { margin: 10px 0 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.lines > li { min-width: 0; display: grid; gap: 5px; border: 1px solid #e3ecf6; border-radius: 10px; padding: 10px; background: #f8fbff; overflow-wrap: anywhere; }
+.events { margin: 8px 0 0; padding-left: 20px; }
+.events li { margin-bottom: 6px; }
+.events time, .lines > li > time { display: block; font-size: 12px; color: #48637f; }
+.link { width: fit-content; display: inline-block; margin-top: 5px; color: #174e83; font-weight: 650; }
+@media (max-width: 600px) { .card { padding: 12px; } .money { font-size: 13px; } }

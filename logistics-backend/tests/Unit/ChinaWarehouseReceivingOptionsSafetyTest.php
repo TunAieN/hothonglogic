@@ -19,13 +19,13 @@ class ChinaWarehouseReceivingOptionsSafetyTest extends TestCase
         self::assertStringNotContainsString('password', $schema);
     }
 
-    public function test_create_uses_active_database_warehouse_and_receiver_ids(): void
+    public function test_create_uses_active_database_warehouse_and_authenticated_receiver(): void
     {
         $resolver = file_get_contents(dirname(__DIR__, 2).'/app/GraphQL/Resolvers/CnPackageResolver.php');
 
         self::assertStringContainsString("empty(\$input['warehouse_id'])", $resolver);
         self::assertStringContainsString("->where('status', 'active')", $resolver);
-        self::assertStringContainsString("\$this->resolveReceiver(\$input['receiver_user_id'] ?? null)", $resolver);
+        self::assertStringContainsString('$receiver = Auth::user();', $resolver);
         self::assertStringContainsString("'receiver_name' => \$receiver->name", $resolver);
         self::assertStringNotContainsString('firstOrCreate(', $resolver);
     }
@@ -39,7 +39,7 @@ class ChinaWarehouseReceivingOptionsSafetyTest extends TestCase
         self::assertStringContainsString("foreignId('receiver_user_id')", $migration);
         self::assertStringContainsString('->nullable()', $migration);
         self::assertStringContainsString('->nullOnDelete()', $migration);
-        self::assertStringContainsString('$receiver?->name ?? $package->receiver_name', $resolver);
+        self::assertStringNotContainsString("\$input['receiver_user_id']", $resolver);
         self::assertStringNotContainsString('truncate', strtolower($migration));
     }
 
@@ -75,7 +75,7 @@ class ChinaWarehouseReceivingOptionsSafetyTest extends TestCase
         $input = $match['body'] ?? '';
 
         self::assertStringContainsString('warehouse_id: ID!', $input);
-        self::assertStringContainsString('receiver_user_id: ID!', $input);
+        self::assertStringNotContainsString('receiver_user_id: ID!', $input);
         self::assertStringContainsString('tracking_number: String!', $input);
         self::assertStringContainsString('weight: Float!', $input);
         self::assertStringContainsString('received_at: DateTime!', $input);

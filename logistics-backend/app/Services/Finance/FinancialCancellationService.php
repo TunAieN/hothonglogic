@@ -100,7 +100,9 @@ final class FinancialCancellationService
         if(!$charge)return 'Chưa có căn cứ phí gốc để quyết toán hủy.';
         $executed=app(PurchaseExecutionService::class)->inspect($order);
         $performed=array_sum(array_column($executed,'goods_value_vnd'));
-        $earned=\Brick\Math\BigDecimal::of($performed)->multipliedBy($charge->percentage)->dividedBy(100,0,\Brick\Math\RoundingMode::HALF_UP)->toInt();
+        $earned = ($charge->calculation_snapshot['calculation_method'] ?? '') === 'progressive_tier'
+            ? app(\App\Services\Fees\PurchaseFeeCalculator::class)->lockedProgressive($performed, $charge->calculation_snapshot)
+            : \Brick\Math\BigDecimal::of($performed)->multipliedBy($charge->percentage)->dividedBy(100,0,\Brick\Math\RoundingMode::HALF_UP)->toInt();
         $reductions=(int)FinancialAdjustmentItem::with('adjustment')->where('service_charge_id',$charge->id)->whereHas('adjustment',fn($q)=>$q->where('status','posted'))->get()
             ->sum(fn($line)=>($line->adjustment->adjustment_type==='credit'?1:-1)*$line->amount_vnd);
         return $charge->final_amount_vnd-$reductions>min($earned,$charge->final_amount_vnd)

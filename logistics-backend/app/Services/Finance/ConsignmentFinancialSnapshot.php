@@ -41,7 +41,10 @@ final class ConsignmentFinancialSnapshot
             $packageOrders = $voucher->packages->mapWithKeys(fn ($p) => [$p->id => ['order_id' => (int) $p->order_id, 'cn_package_id' => (int) $p->vnPackage->cn_package_id]])->all();
             $orderIds = array_unique(array_column($packageOrders, 'order_id'));
             if ($orderIds === [] && $voucher->order_id) $orderIds = [$voucher->order_id];
-            $orders = Order::with('items')->whereIn('id', $orderIds)->get();
+            $taxOrderIds = $voucher->items->whereIn('item_type', \App\Services\Payments\VoucherImportTax::TYPES)
+                ->map(fn ($line) => (int) $line->metadata['order_id'])->all();
+            $orders = Order::with('items')->whereIn('id', array_unique([...$orderIds, ...$taxOrderIds]))->get();
+            $partial = $voucher->items->firstWhere('item_type', 'order_amount')?->metadata['partial_goods_components'] ?? null;
             $weights = [];
             foreach ($voucher->packages as $package) {
                 $weight = \Brick\Math\BigDecimal::of($package->chargeable_weight)->toScale(3, \Brick\Math\RoundingMode::HALF_UP)->multipliedBy(1000)->toScale(0)->toInt();
@@ -56,11 +59,12 @@ final class ConsignmentFinancialSnapshot
                     'policy_version' => $consignment ? 2 : $order->financial_policy_version];
                 if (! $consignment) {
                     foreach ($order->items as $item) {
-                        $amount = $money->vnd($item->subtotal_vnd);
                         $key = FinancialSnapshotFactory::goodsKey($order->id, $item->id);
+                        if ($partial !== null && ! isset($partial[$key])) continue;
+                        $amount = $partial[$key]['amount_vnd'] ?? $money->vnd($item->subtotal_vnd);
                         $components[$key] = ['key' => $key, 'order_id' => $order->id, 'order_item_id' => $item->id, 'service_charge_id' => null,
                             'payment_voucher_item_id' => $voucher->items->firstWhere('item_type', 'order_amount')?->id,
-                            'component_type' => 'order_amount', 'amount_vnd' => $amount, 'quantity' => $item->quantity, 'description' => $item->product_name];
+                            'component_type' => 'order_amount', 'amount_vnd' => $amount, 'quantity' => $partial[$key]['quantity'] ?? $item->quantity, 'description' => $item->product_name];
                         $goods += $amount;
                     }
                 }
@@ -84,7 +88,7 @@ final class ConsignmentFinancialSnapshot
                         && $chargeLine->amount_vnd === $money->vnd($line->amount), 409, 'Phí task không khớp dòng phiếu.');
                     $chargeId = $chargeLine->service_charge_id;
                 }
-                $components[$key] = ['key' => $key, 'order_id' => (int) $source, 'order_item_id' => null, 'service_charge_id' => $chargeId,
+                $components[$key] = ['key' => $key, 'order_id' => (int) $source, 'order_item_id' => $line->metadata['order_item_id'] ?? null, 'service_charge_id' => $chargeId,
                     'payment_voucher_item_id' => $line->id, 'component_type' => $line->item_type === 'weight_fee' ? 'international_freight' : $line->item_type,
                     'amount_vnd' => $share, 'description' => $line->description,
                     'shared_cost_basis' => count($shares) > 1 ? ['method' => 'largest_remainder_chargeable_weight_g', 'weights' => $weights] : null];
@@ -104,6 +108,7 @@ final class ConsignmentFinancialSnapshot
         if ($shippingCredit > 0) {
             $snapshot['shipping_deposit_credit_vnd'] = $shippingCredit;
         }
+        if (isset($partial)) $snapshot['partial_scope'] = $partial;
         return $snapshot + ['snapshot_hash' => FinancialCommandService::hash($snapshot)];
     }
 }

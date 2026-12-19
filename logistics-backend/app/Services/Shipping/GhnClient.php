@@ -9,6 +9,7 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class GhnClient
@@ -173,6 +174,20 @@ class GhnClient
             : $this->request('get', '/v2/shipping-order/detail', ['order_code' => $code]);
     }
 
+    public static function indicatesPartialReturn(array $data): bool
+    {
+        return filter_var($data['IsPartialReturn'] ?? $data['is_partial_return'] ?? false, FILTER_VALIDATE_BOOLEAN)
+            || trim((string) ($data['PartialReturnCode'] ?? $data['partial_return_code'] ?? '')) !== ''
+            || in_array($data['Status'] ?? $data['status'] ?? null, ['delivery_part', 'delivery_partial', 'partial_return', 'partially_delivered'], true);
+    }
+
+    public static function matchesStoredClientReference(array $detail, string $expected): bool
+    {
+        $reference = $detail['client_order_code'] ?? '';
+
+        return $expected !== '' && ($reference === $expected || (($detail['status'] ?? null) === 'cancel' && $reference === ''));
+    }
+
     public function createTaskStagingOrder(array $payload): array
     {
         BusinessWriteGuard::assertEnabled(__METHOD__);
@@ -194,6 +209,34 @@ class GhnClient
         $result = $this->request('post', '/v2/switch-status/cancel', ['order_codes' => [$code]]);
         abort_unless(($result[0]['order_code'] ?? null) === $code && ($result[0]['result'] ?? false) === true,
             409, 'GHN chưa xác nhận hủy vận đơn.');
+    }
+
+    public function confirmTaskStagingCancellation(string $code, callable $lookup, ?callable $beforeCancel = null): array
+    {
+        $detail = $lookup();
+        abort_if(self::indicatesPartialReturn($detail), 409, 'GHN báo hoàn một phần. Cần đối soát từng kiện.');
+        if (($detail['status'] ?? null) === 'cancel') {
+            return $detail;
+        }
+        abort_unless(in_array($detail['status'] ?? null, ['ready_to_pick', 'picking'], true), 409,
+            'GHN không còn ở trạng thái hủy trước bàn giao. Kiểm tra luồng giao hoặc hoàn hàng.');
+        $failure = null;
+        if ($beforeCancel !== null) {
+            $beforeCancel();
+        }
+        try {
+            $this->cancelTaskStagingOrder($code);
+        } catch (HttpException $error) {
+            $failure = $error;
+        }
+        // GHN may have executed the cancellation before the response was lost.
+        $detail = $lookup();
+        if (($detail['status'] ?? null) !== 'cancel' || self::indicatesPartialReturn($detail)) {
+            throw new HttpException($failure?->getStatusCode() ?? 409,
+                'GHN chưa xác nhận đã hủy. Kiểm tra lại vận đơn và thử lại thao tác hủy.', $failure);
+        }
+
+        return $detail;
     }
 
     public function stagingOrderFee(string $code): int
@@ -265,12 +308,21 @@ class GhnClient
         if ($test && ($response->failed() || (int) $response->json('code') !== 200)) {
             $status = $response->status();
             $carrierCode = $response->json('code_message');
+            if ($path === '/v2/shipping-order/create' && $carrierCode === 'SERVER_ERR_COMMON'
+                && str_starts_with((string) ($payload['client_order_code'] ?? ''), 'VT-STG-TASK-')) {
+                Log::warning('GHN Staging create result unconfirmed', ['endpoint' => $path, 'http_status' => $status, 'carrier_code' => $carrierCode]);
+                throw new HttpException(502, 'GHN Staging chưa xác nhận kết quả tạo vận đơn (SERVER_ERR_COMMON).');
+            }
             if ($path === '/v2/shipping-order/create' && $carrierCode === 'COD_IS_OVER_LIMIT') {
                 throw new HttpException(422, 'GHN Staging từ chối khoản thu hộ vì vượt hạn mức của hãng (COD_IS_OVER_LIMIT).');
             }
+            $message = $response->json('message');
             if (str_contains($path, '/detail') && in_array($status, [400, 404], true)
                 && ($response->json('code_message') === 'ORDER_NOT_FOUND'
-                    || in_array($response->json('message'), ['Đơn hàng không tồn tại', 'Order not found'], true))) {
+                    || in_array($message, ['Đơn hàng không tồn tại', 'Order not found'], true)
+                    || ($path === '/v2/shipping-order/detail-by-client-code' && (int) $response->json('code') === 400
+                        && is_string($message)
+                        && preg_match('/\ALỗi gọi API: [^\r\n]{1,80} - Đơn hàng không tồn tại\z/u', $message)))) {
                 throw new HttpException(404, 'GHN Staging chưa tìm thấy vận đơn.');
             }
             if (in_array($status, [401, 403], true)) {

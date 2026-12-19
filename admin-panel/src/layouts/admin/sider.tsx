@@ -142,6 +142,7 @@ const menuSections: SidebarGroupConfig[] = [
     title: "Hỗ trợ & vận hành",
     items: [
       { key: "/customer-support", icon: <CustomerServiceOutlined />, label: "Hỗ trợ khách hàng", permission: "support_cases.read" },
+      { key: "/wallet-refunds", icon: <CustomerServiceOutlined />, label: "Hoàn tiền", permission: "support_cases.refund.read" },
       { key: "/assigned-work", icon: <InboxOutlined />, label: "Công việc được giao", permission: "support_cases.read" },
       { key: "/incident-management", icon: <SafetyCertificateOutlined />, label: "Xử lý sự cố", permission: "support_cases.read" },
     ],

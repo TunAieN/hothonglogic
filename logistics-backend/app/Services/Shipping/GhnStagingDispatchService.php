@@ -205,7 +205,8 @@ final class GhnStagingDispatchService
     private function finish(GhnStagingDispatch $dispatch, array $detail, ?int $creationFee, ?int $socFee): void
     {
         $code = $this->orderCode($detail);
-        $this->assertCarrierOrder($dispatch, $detail);
+        $partialReturn = GhnClient::indicatesPartialReturn($detail);
+        $this->assertCarrierOrder($dispatch, $detail, $partialReturn);
         DB::transaction(function () use ($dispatch, $code, $creationFee, $socFee, $detail) {
             $locked = GhnStagingDispatch::query()->lockForUpdate()->findOrFail($dispatch->id);
             if ($locked->state === 'created') {
@@ -217,15 +218,18 @@ final class GhnStagingDispatchService
                 'shipping_fee' => $socFee ?? $creationFee,
                 'raw_response' => json_encode([
                     'environment' => 'staging', 'order_code' => $code, 'cod_amount' => $locked->cod_vnd, 'payment_type_id' => 1,
+                    'shipping_task_id' => $locked->shipping_task_id,
                     'create_fee_vnd' => $creationFee, 'soc_fee_vnd' => $socFee,
                     ...$this->carrierWeights($detail),
                 ], JSON_THROW_ON_ERROR),
             ]);
             $this->audit($locked, 'created');
         }, 3);
-        if (! empty($detail['status']) && ! empty($detail['updated_date'])) {
-            $this->recordCarrierEvent($dispatch->fresh(), 'lookup', $detail['status'], $detail['updated_date']);
-            $this->applyCarrierCodEvidence($dispatch, $detail);
+        if ($partialReturn || (! empty($detail['status']) && ! empty($detail['updated_date']))) {
+            $this->recordCarrierLookup($dispatch->fresh(), $detail, $partialReturn);
+            if (! $partialReturn) {
+                $this->applyCarrierCodEvidence($dispatch, $detail);
+            }
         }
     }
 
@@ -234,21 +238,33 @@ final class GhnStagingDispatchService
         $this->guard();
         $dispatch = GhnStagingDispatch::query()->where('shipping_task_id', $taskId)->where('state', 'created')->firstOrFail();
         $detail = $this->client->stagingOrder($dispatch->order_code);
-        $this->assertCarrierOrder($dispatch, $detail);
-        $this->recordCarrierEvent($dispatch, 'lookup', (string) ($detail['status'] ?? ''), (string) ($detail['updated_date'] ?? ''));
-        $this->updateCarrierDetails($dispatch, $detail);
-        $this->applyCarrierCodEvidence($dispatch, $detail);
+        $partialReturn = GhnClient::indicatesPartialReturn($detail);
+        $this->assertCarrierOrder($dispatch, $detail, $partialReturn);
+        $this->recordCarrierLookup($dispatch, $detail, $partialReturn);
+        if (! $dispatch->partialReturnPending()) {
+            $this->updateCarrierDetails($dispatch, $detail);
+            $this->applyCarrierCodEvidence($dispatch, $detail);
+        }
 
         return $this->view($taskId);
     }
 
-    private function assertCarrierOrder(GhnStagingDispatch $dispatch, array $detail): void
+    private function recordCarrierLookup(GhnStagingDispatch $dispatch, array $detail, bool $partialReturn): void
+    {
+        $time = (string) ($detail['updated_date'] ?? '');
+        if ($partialReturn && ! $this->evidenceDate($time)) {
+            $time = now()->toISOString();
+        }
+        $this->recordCarrierEvent($dispatch, 'lookup', (string) ($detail['status'] ?? ($partialReturn ? 'partial_return' : '')), $time, $partialReturn);
+    }
+
+    private function assertCarrierOrder(GhnStagingDispatch $dispatch, array $detail, bool $partialReturn = false): void
     {
         if (($dispatch->order_code && $this->orderCode($detail) !== $dispatch->order_code)
-            || ($detail['client_order_code'] ?? '') !== $dispatch->client_order_code
+            || ! GhnClient::matchesStoredClientReference($detail, $dispatch->client_order_code)
             || (int) ($detail['shop_id'] ?? 0) !== (int) $dispatch->shop_id
-            || filter_var($detail['cod_amount'] ?? null, FILTER_VALIDATE_INT) !== $dispatch->cod_vnd
-            || filter_var($detail['payment_type_id'] ?? null, FILTER_VALIDATE_INT) !== 1) {
+            || (! $partialReturn && (filter_var($detail['cod_amount'] ?? null, FILTER_VALIDATE_INT) !== $dispatch->cod_vnd
+                || filter_var($detail['payment_type_id'] ?? null, FILTER_VALIDATE_INT) !== 1))) {
             throw new HttpException(502, 'Dữ liệu GHN Staging không khớp Shop, mã vận đơn, số tiền COD hoặc bên chịu phí vận chuyển.');
         }
     }
@@ -280,7 +296,7 @@ final class GhnStagingDispatchService
         $occurred = $this->evidenceDate($detail['updated_date'] ?? null);
         DB::transaction(function () use ($dispatch, $metadata, $occurred) {
             $row = GhnStagingDispatch::query()->lockForUpdate()->findOrFail($dispatch->id);
-            if ($row->state !== 'created' || ! $occurred || $row->carrier_updated_at?->gt($occurred)) {
+            if ($row->state !== 'created' || ! $occurred || $row->carrier_updated_at?->gt($occurred) || $row->partialReturnPending()) {
                 return;
             }
             $shipment = $row->shipment()->lockForUpdate()->firstOrFail();
@@ -303,7 +319,7 @@ final class GhnStagingDispatchService
         }
         DB::transaction(function () use ($dispatch, $collected, $transferred) {
             $row = GhnStagingDispatch::query()->lockForUpdate()->findOrFail($dispatch->id);
-            if ($row->state !== 'created' || $row->carrier_status !== 'delivered') {
+            if ($row->state !== 'created' || $row->carrier_status !== 'delivered' || $row->partialReturnPending()) {
                 return;
             }
             if (Schema::hasColumn('ghn_staging_dispatches', 'cod_collected_at')) {
@@ -345,23 +361,26 @@ final class GhnStagingDispatchService
 
     public function acceptWebhook(array $data): void
     {
+        $partialReturn = $data['Type'] === 'update_partial_return' || GhnClient::indicatesPartialReturn($data);
         $dispatch = GhnStagingDispatch::query()->where('shop_id', $data['ShopID'])
             ->where('client_order_code', $data['ClientOrderCode'])->first();
         if ($dispatch && in_array($dispatch->state, ['sending', 'uncertain'], true)) {
             throw new HttpException(503, 'Chờ xác minh mã vận đơn trước khi nhận sự kiện.');
         }
-        if ($dispatch?->state !== 'created' || $dispatch->order_code !== $data['OrderCode']) {
+        if (! $dispatch || $dispatch->order_code !== $data['OrderCode']
+            || ($dispatch->state !== 'created' && ! ($partialReturn && $dispatch->state === 'released'))) {
             return;
         }
-        $this->recordCarrierEvent($dispatch, $data['Type'], $data['Status'], $data['Time']);
+        $this->recordCarrierEvent($dispatch, $data['Type'], $data['Status'], $data['Time'], $partialReturn);
         if ($data['Type'] === 'cod' && $dispatch->carrier_cod_state !== 'transferred'
+            && ! $dispatch->partialReturnPending()
             && (int) ($data['CODAmount'] ?? 0) === $dispatch->cod_vnd
             && $this->evidenceDate($data['CODTransferDate'] ?? null)) {
             $this->synchronize((int) $dispatch->shipping_task_id);
         }
     }
 
-    private function recordCarrierEvent(GhnStagingDispatch $dispatch, string $type, string $status, string $time): void
+    private function recordCarrierEvent(GhnStagingDispatch $dispatch, string $type, string $status, string $time, bool $partialReturn): void
     {
         if (! preg_match('/^[a-z_]{2,40}$/D', $status)
             || ! preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/D', $time)) {
@@ -375,12 +394,14 @@ final class GhnStagingDispatchService
         if ($occurred->gt(now()->addMinutes(5))) {
             throw new HttpException(422, 'Thời gian sự kiện GHN Staging nằm trong tương lai.');
         }
-        DB::transaction(function () use ($dispatch, $type, $status, $occurred) {
+        DB::transaction(function () use ($dispatch, $type, $status, $occurred, $partialReturn) {
+            $task = ShippingTask::query()->with('exportSlip.items')->lockForUpdate()->findOrFail($dispatch->shipping_task_id);
             $locked = GhnStagingDispatch::query()->lockForUpdate()->findOrFail($dispatch->id);
-            if ($locked->state !== 'created') {
+            if ($locked->state !== 'created' && ! ($partialReturn && $locked->state === 'released')) {
                 return;
             }
-            $key = hash('sha256', implode('|', [$locked->shop_id, $locked->order_code, $type, $occurred->format('Y-m-d\TH:i:s.u\Z')]));
+            $key = hash('sha256', implode('|', [$locked->shop_id, $locked->order_code, $type, $occurred->format('Y-m-d\TH:i:s.u\Z')])
+                .($partialReturn ? '|partial_return' : ''));
             $mapped = match ($status) {
                 'picked', 'storing', 'transporting', 'sorting', 'delivering' => ['in_transit', 'in_transit', 'shipped', 'in_delivery'],
                 'delivered' => ['completed', 'delivered', 'delivered', 'delivered'],
@@ -389,11 +410,16 @@ final class GhnStagingDispatchService
                 'returned' => ['returned', 'returned', 'returned', 'returned'],
                 default => null,
             };
-            ShipmentTrackingEvent::query()->firstOrCreate(['event_key' => $key], [
-                'shipment_id' => $locked->shipment_id, 'carrier_status' => $status, 'internal_status' => $mapped[0] ?? $type,
+            $event = ShipmentTrackingEvent::query()->firstOrCreate(['event_key' => $key], [
+                'shipment_id' => $locked->shipment_id, 'carrier_status' => $status,
+                'internal_status' => $partialReturn ? GhnStagingDispatch::PARTIAL_RETURN_REVIEW : ($mapped[0] ?? $type),
                 'source' => $type === 'lookup' ? 'ghn_staging_lookup' : 'ghn_staging_webhook', 'occurred_at' => $occurred,
             ]);
+            if ($partialReturn && $event->wasRecentlyCreated) {
+                $this->audit($locked, GhnStagingDispatch::PARTIAL_RETURN_REVIEW, ['tracking_event_id' => $event->id]);
+            }
             if (! in_array($type, ['lookup', 'switch_status', 'create'], true)
+                || $partialReturn || $locked->partialReturnPending()
                 || ($locked->carrier_updated_at && ! $occurred->gt($locked->carrier_updated_at))
                 || in_array($locked->carrier_status, ['delivered', 'returned', 'cancel'], true)) {
                 return;
@@ -401,10 +427,10 @@ final class GhnStagingDispatchService
             $locked->update(['carrier_status' => $status, 'carrier_updated_at' => $occurred->format('Y-m-d H:i:s.u')]);
             if ($mapped) {
                 [$taskStatus, $slipStatus, $requestStatus, $packageStatus] = $mapped;
-                $task = ShippingTask::query()->with('exportSlip.items')->findOrFail($locked->shipping_task_id);
+                $from = $task->status;
                 $task->update(['status' => $taskStatus]);
                 $locked->shipment()->update(['status' => $slipStatus]);
-                $task->exportSlip()->update(['status' => $slipStatus]);
+                $task->exportSlip?->update(['status' => $slipStatus]);
                 $task->deliveryRequests()->update(['status' => $requestStatus]);
                 VnPackage::query()->whereIn('id', $task->exportSlip?->items->pluck('vn_package_id') ?? [])->update([
                     'delivery_status' => $packageStatus,
@@ -418,8 +444,35 @@ final class GhnStagingDispatchService
                 } elseif ($status === 'delivery_fail') {
                     PaymentCollectionAuthorization::query()->where('shipping_task_id', $task->id)->update(['failed_at' => $occurred]);
                 }
+                $action = match ($status) {
+                    'delivery_fail' => 'failure',
+                    'delivered' => 'delivered',
+                    default => $from === 'delivery_failed' && $taskStatus === 'in_transit' ? 'retry' : null,
+                };
+                if ($action) {
+                    $this->auditTask($task, $action, $from, $occurred);
+                }
             }
         }, 3);
+    }
+
+    public function cancelBeforeHandover(ShippingTask $task, GhnStagingDispatch $dispatch, array $cancellation): void
+    {
+        $this->guard();
+        $case = PaymentCollectionAuthorization::query()->where('shipping_task_id', $task->id)->lockForUpdate()->firstOrFail();
+        abort_if($case->handed_over_at || $dispatch->partialReturnPending()
+            || in_array($dispatch->carrier_cod_state, ['collected', 'transferred'], true), 409,
+            'Vận đơn phải được xử lý qua luồng giao hàng, hoàn kho hoặc đối soát.');
+        $detail = $this->client->confirmTaskStagingCancellation($dispatch->order_code, function () use ($dispatch) {
+            $detail = $this->client->stagingOrder($dispatch->order_code);
+            $partialReturn = GhnClient::indicatesPartialReturn($detail);
+            $this->assertCarrierOrder($dispatch, $detail, $partialReturn);
+            abort_unless(($detail['is_cod_collected'] ?? null) === false && ($detail['is_cod_transferred'] ?? null) === false,
+                409, 'Cần xác minh vận đơn chưa thu hoặc chuyển tiền COD.');
+
+            return $detail;
+        });
+        $this->releaseConfirmedShipment($dispatch, $detail, $cancellation);
     }
 
     public function receiveReturned(int $taskId, string $evidence): array
@@ -429,16 +482,36 @@ final class GhnStagingDispatchService
         if ($evidence === '') {
             throw new HttpException(422, 'Cần bằng chứng đã nhận và kiểm lại các kiện hoàn.');
         }
-        $row = GhnStagingDispatch::query()->where('shipping_task_id', $taskId)->where('state', 'created')->firstOrFail();
-        $detail = $this->client->stagingOrder($row->order_code);
-        if ($this->orderCode($detail) !== $row->order_code || ($detail['client_order_code'] ?? '') !== $row->client_order_code
-            || (int) ($detail['shop_id'] ?? 0) !== (int) $row->shop_id || ! in_array($detail['status'] ?? '', ['returned', 'cancel'], true)
-            || ($detail['is_cod_collected'] ?? null) !== false || ($detail['is_cod_transferred'] ?? null) !== false) {
-            throw new HttpException(409, 'GHN chưa xác nhận vận đơn đã hoàn hoặc hủy mà chưa thu COD.');
+        $row = GhnStagingDispatch::query()->where('shipping_task_id', $taskId)->whereIn('state', ['created', 'released'])->firstOrFail();
+        if ($row->state === 'released') {
+            return $this->view($taskId);
         }
-        DB::transaction(function () use ($row, $detail, $evidence) {
+        abort_if($row->partialReturnPending(), 409, 'GHN báo hoàn một phần. Cần đối soát từng kiện trước khi giải phóng.');
+        $detail = $this->client->stagingOrder($row->order_code);
+        if (GhnClient::indicatesPartialReturn($detail)) {
+            $this->assertCarrierOrder($row, $detail, partialReturn: true);
+            $this->recordCarrierLookup($row, $detail, true);
+            throw new HttpException(409, 'GHN báo hoàn một phần. Cần đối soát từng kiện trước khi giải phóng.');
+        }
+        if ($this->orderCode($detail) !== $row->order_code || ! GhnClient::matchesStoredClientReference($detail, $row->client_order_code)
+            || (int) ($detail['shop_id'] ?? 0) !== (int) $row->shop_id || ($detail['status'] ?? null) !== 'returned'
+            || ($detail['is_cod_collected'] ?? null) !== false || ($detail['is_cod_transferred'] ?? null) !== false) {
+            throw new HttpException(409, 'GHN chưa xác nhận vận đơn đã hoàn mà chưa thu COD. Vận đơn hủy được xử lý qua thao tác hủy nhiệm vụ.');
+        }
+        $this->releaseConfirmedShipment($row, $detail, ['evidence' => $evidence]);
+
+        return $this->view($taskId);
+    }
+
+    private function releaseConfirmedShipment(GhnStagingDispatch $row, array $detail, array $audit): void
+    {
+        DB::transaction(function () use ($row, $detail, $audit) {
             $task = ShippingTask::query()->with('exportSlip.items')->lockForUpdate()->findOrFail($row->shipping_task_id);
             $locked = GhnStagingDispatch::query()->lockForUpdate()->findOrFail($row->id);
+            if ($locked->state === 'released') {
+                return;
+            }
+            abort_if($locked->partialReturnPending(), 409, 'GHN báo hoàn một phần. Cần đối soát từng kiện trước khi giải phóng.');
             if ($locked->state !== 'created' || in_array($locked->carrier_cod_state, ['collected', 'transferred'], true)) {
                 throw new HttpException(409, 'Vận đơn đã xử lý hoặc có tiền thu hộ cần đối chiếu.');
             }
@@ -446,27 +519,35 @@ final class GhnStagingDispatchService
             $case = PaymentCollectionAuthorization::query()->where('shipping_task_id', $task->id)->lockForUpdate()->firstOrFail();
             $ids = $task->exportSlip?->items->pluck('vn_package_id') ?? collect();
             $packages = VnPackage::query()->whereIn('id', $ids)->lockForUpdate()->get();
-            if ($packages->isEmpty() || $packages->contains(fn ($package) => (int) $package->payment_voucher_id !== (int) $voucher->id
+            if ($packages->isEmpty() || $task->status === 'completed'
+                || ($detail['status'] === 'cancel' && ($case->handed_over_at || ! in_array($task->status, ['created', 'preparing'], true)))
+                || $packages->contains(fn ($package) => (int) $package->payment_voucher_id !== (int) $voucher->id
+                || $package->delivery_status === 'delivered'
                 || ! $package->received_at || ! in_array($package->error_resolution_status, [null, 'resolved'], true))) {
                 throw new HttpException(422, 'Có kiện thiếu dữ liệu hoặc ngoại lệ kho chưa xử lý.');
             }
             $paid = $voucher->status === PaymentVoucher::STATUS_PAID;
+            $from = $task->status;
             $this->eligibility->archiveExportReservation($task);
             $task->update(['status' => $detail['status'] === 'cancel' ? 'cancelled' : 'returned']);
-            $task->exportSlip()->update(['status' => 'returned']);
-            $locked->shipment()->update(['status' => $detail['status']]);
+            $task->exportSlip?->update(['status' => $detail['status'] === 'cancel' ? 'cancelled' : 'returned']);
+            $locked->shipment()->update(['status' => $detail['status'] === 'cancel' ? 'cancelled' : 'returned']);
             $task->deliveryRequests()->update(['status' => $paid ? DeliveryRequest::STATUS_READY_TO_SHIP : DeliveryRequest::STATUS_AWAITING_PAYMENT, 'shipping_task_id' => null]);
             VnPackage::query()->whereIn('id', $ids)->update([
                 'inspection_status' => VnPackage::STATUS_INSPECTED, 'delivery_status' => $paid ? 'ready_for_delivery' : 'waiting_payment',
             ]);
-            $case->forceFill(['shipping_task_id' => null, 'handed_over_at' => null, 'returned_at' => now(),
-                ...($case->vip_cod_snapshot ? ['status' => 'requested', 'vip_cod_released_at' => now(), 'approved_vnd' => null,
-                    'decision_reason' => 'Đã tiếp nhận hàng hoàn. Cần xét duyệt lại COD.'] : [])])->save();
+            if ($detail['status'] === 'cancel') {
+                $this->eligibility->detachCancelledDispatch($task, $case);
+            } else {
+                $case->forceFill(['shipping_task_id' => null, 'handed_over_at' => null, 'returned_at' => now(),
+                    ...($case->vip_cod_snapshot ? ['status' => 'requested', 'vip_cod_released_at' => now(), 'approved_vnd' => null,
+                        'decision_reason' => 'Đã tiếp nhận hàng hoàn. Cần xét duyệt lại COD.'] : [])])->save();
+            }
             $locked->update(['state' => 'released', 'carrier_status' => $detail['status']]);
-            $this->audit($locked, 'return_received', ['evidence' => $evidence, 'package_ids' => $ids->all()]);
+            $action = $detail['status'] === 'cancel' ? 'cancel' : 'receive_return';
+            $this->audit($locked, $action === 'cancel' ? 'cancelled' : 'return_received', $audit + ['package_ids' => $ids->all()]);
+            $this->auditTask($task, $action, $from, now(), $audit);
         }, 3);
-
-        return $this->view($taskId);
     }
 
     public function simulate(int $taskId, string $step, ?int $receivedVnd, ?int $deductionVnd): array
@@ -521,6 +602,7 @@ final class GhnStagingDispatchService
             'state' => $row?->state, 'shop_id' => $row?->shop_id, 'order_code' => $row?->order_code,
             'client_order_code' => $row?->client_order_code, 'carrier_status' => $row?->carrier_status,
             'carrier_cod_state' => $row?->carrier_cod_state,
+            'partial_return_pending' => $row?->partialReturnPending() ?? false,
             'reconciliation_state' => $row?->reconciliationState(),
             'cod_vnd' => $row?->cod_vnd ?? $case?->approved_vnd, 'shipping_fee_vnd' => $row?->shipment?->shipping_fee,
             'create_fee_vnd' => $row?->shipment?->raw_response['create_fee_vnd'] ?? null,
@@ -566,6 +648,16 @@ final class GhnStagingDispatchService
             'user_id' => Auth::id(), 'action' => 'ghn_staging_'.$action, 'entity_type' => 'GhnStagingDispatch',
             'entity_id' => $row->id, 'after_data' => ['task_id' => $row->shipping_task_id, 'state' => $row->state] + $details,
             'created_at' => now(),
+        ]);
+    }
+
+    private function auditTask(ShippingTask $task, string $action, string $from, \DateTimeInterface $occurred, array $audit = []): void
+    {
+        AuditLog::query()->create([
+            'user_id' => Auth::id(), 'action' => 'shipping_packages_'.$action, 'entity_type' => 'ShippingTask',
+            'entity_id' => $task->id, 'after_data' => ['from' => $from, 'to' => $task->status, 'source' => 'ghn_staging',
+                'package_ids' => $task->exportSlip?->items->pluck('vn_package_id')->all() ?? []] + $audit,
+            'created_at' => $occurred,
         ]);
     }
 }

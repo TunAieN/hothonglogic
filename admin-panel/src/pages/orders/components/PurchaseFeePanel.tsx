@@ -1,9 +1,10 @@
+import {FeeTiers, type Tier} from './FeeTiers';
 import {useEffect, useState} from 'react';
 import {Alert, Descriptions, Space, Tag} from 'antd';
 import {feeRequest} from '../../shipping-rates/purchaseFeeApi';
 import { PurchaseFeeCard } from './PurchaseFeeCard';
 import { feeStatusLabel, feePercentageLabel } from './purchaseFeePresentation';
-export type Fee = {status:string;message?:string;rate_card_name?:string;version?:number;percentage?:string;gross_amount_vnd?:number;discount_amount_vnd?:number;base_amount_vnd?:number;final_amount_vnd?:number;band?:{amount_from_vnd:number;amount_to_vnd:number|null};financial?:{original_goods_vnd:number;goods_reduction_vnd:number;net_goods_vnd:number;original_fee_vnd:number;fee_reduction_vnd:number;net_fee_vnd:number;position:{trusted:boolean;stage?:string;notice?:string;remaining_vnd?:number;excess_vnd?:number;unbilled_obligation_vnd?:number};documents:{id:number;adjustment_code:string;support_case_id:number;total_amount_vnd:number;adjustment_type:string}[]}};
+export type Fee = {tiers?:Tier[];quote_token?:string;calculation_method?:string;status:string;message?:string;rate_card_name?:string;version?:number;percentage?:string;gross_amount_vnd?:number;discount_amount_vnd?:number;base_amount_vnd?:number;final_amount_vnd?:number;band?:{amount_from_vnd:number;amount_to_vnd:number|null};financial?:{original_goods_vnd:number;goods_reduction_vnd:number;net_goods_vnd:number;original_fee_vnd:number;fee_reduction_vnd:number;net_fee_vnd:number;position:{trusted:boolean;stage?:string;notice?:string;remaining_vnd?:number;excess_vnd?:number;unbilled_obligation_vnd?:number};documents:{id:number;adjustment_code:string;support_case_id:number;total_amount_vnd:number;adjustment_type:string}[]}};
 export function PurchaseFeePanel({orderId,footerContainer}:{orderId:string|number;footerContainer?:HTMLElement|null}) {
   const [fee,setFee]=useState<Fee>(); const [error,setError]=useState('');
   // Preserve the existing reset so a different order never displays the previous order's fee.
@@ -15,8 +16,9 @@ export function PurchaseFeePanel({orderId,footerContainer}:{orderId:string|numbe
     {key:'card',label:'Bảng giá',children:fee?.rate_card_name ? `${fee.rate_card_name} · v${fee.version}` : fee?.message || 'Đang tải…'},
     {key:'version',label:'Phiên bản chính sách',children:fee?.version ?? 'Chưa xác định'},
     {key:'base',label:'Tiền sản phẩm toàn đơn',children:money(fee?.base_amount_vnd)},
+    ...(fee?.tiers ? [{key:'tiers',label:'Cách tính',children:<FeeTiers tiers={fee.tiers}/>}] : [
     {key:'band',label:'Bậc giá',children:fee?.band ? `${money(fee.band.amount_from_vnd)} – ${fee.band.amount_to_vnd==null?'Không giới hạn':money(fee.band.amount_to_vnd)}` : '—'},
-    {key:'rate',label:'Tỷ lệ',children:fee?.percentage==null?'Chưa xác định':feePercentageLabel(fee.percentage)},
+    {key:'rate',label:'Tỷ lệ',children:fee?.percentage==null?'Chưa xác định':feePercentageLabel(fee.percentage)}]),
     {key:'gross',label:'Phí mua hộ ban đầu',children:money(fee?.gross_amount_vnd)},
     {key:'discount',label:'Giảm phí theo chính sách',children:money(fee?.discount_amount_vnd)},
     {key:'fee',label:'Phí mua hộ',children:money(fee?.final_amount_vnd)},

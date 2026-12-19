@@ -31,12 +31,20 @@ class CustomerValueAddedController extends Controller
         return ['task' => ValueAddedCustomerView::task($row, OrderServiceRequest::findOrFail($row->request_id))];
     }
 
+    public function decideFeeConsent(Request $request, int $task): array
+    {
+        $data = $request->validate(['token'=>'required|uuid','decision'=>'required|in:accept,reject',
+            'reason'=>'nullable|required_if:decision,reject|string|min:5|max:1000']);
+        return app(\App\Services\Fees\ConsignmentPriceConsent::class)->decide(
+            $task, $request->user('customer'), $data['token'], $data['decision'], $data['reason'] ?? null);
+    }
+
     public function evidence(Request $request, int $task, int $index)
     {
         $row = OrderServiceTask::findOrFail($task);
         $service = OrderServiceRequest::findOrFail($row->request_id);
         Order::where('customer_id', $request->user('customer')->customer_id)->findOrFail($service->order_id);
-        $path = $row->status === 'completed' ? ($row->evidence[$index] ?? null) : null;
+        $path = \App\Services\Fees\ValueAddedCustomerView::hasCustomerEvidence($row) ? ($row->evidence[$index] ?? null) : null;
         abort_unless(is_string($path) && preg_match('~\Aservice-evidence/'.$task.'/[A-Za-z0-9_-]+\.(?:jpe?g|png|webp)\z~Di', $path) === 1 && Storage::disk('local')->exists($path), 404);
 
         return Storage::disk('local')->response($path, null, ['Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff']);

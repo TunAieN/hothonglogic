@@ -19,6 +19,7 @@ export function PurchaseFeeCard({fee,details,footerContainer}:{fee?:Fee;details:
       <div className="order-fee__heading"><strong><ShoppingOutlined />Phí mua hộ</strong><Tag color={feeStatusColors[fee.status]}>{feeStatusLabel(fee.status)}</Tag></div>
       <strong className="order-fee__amount">{money(fee.final_amount_vnd)}</strong>
       <div className="order-fee__chips">
+        {fee.tiers && <span>Lũy tiến từng phần</span>}
         {fee.percentage!=null && <span>{feePercentageLabel(fee.percentage)}</span>}
         {fee.version!=null && <span title={fee.rate_card_name}><TagsOutlined />Bảng giá v{fee.version}</span>}
         {fee.band && <span><FileTextOutlined />{money(fee.band.amount_from_vnd)} – {fee.band.amount_to_vnd==null?'Không giới hạn':money(fee.band.amount_to_vnd)}</span>}

@@ -19,7 +19,17 @@ export type VoucherCheckout = {
   address?: CustomerAddress | null;
 };
 
+export type VoucherTaxReadiness = {
+  package_id: string;
+  batch_id?: string | null;
+  state: "not_applicable" | "awaiting" | "draft" | "confirmed" | "no_tax";
+  eligible: boolean;
+  reason?: string | null;
+  message?: string | null;
+};
+
 export type EligiblePaymentPackage = {
+  taxReadiness?: VoucherTaxReadiness;
   id: string;
   tracking_number_snapshot?: string | null;
   actual_weight?: number | null;
@@ -130,6 +140,10 @@ export type VoucherPreview = {
   storage_total?: number;
   shipping_deposit_credit?: number | null;
   storage_quote_hash?: string | null;
+  customs_tax_quote_hash?: string | null;
+  customs_tax_batches?: string[];
+  import_duty_total?: number;
+  import_vat_total?: number;
   storage_items?: { cn_package_id: string; site: string; billable_days: number; amount_vnd: number; calculated_through: string }[];
   vas_items?: { id: string; cn_package_id: string; service_name: string; amount_vnd: number }[];
   customer: PaymentCustomer;
@@ -259,6 +273,7 @@ export type PaymentVoucher = {
     amount: number;
     reference_type?: string | null;
     reference_id?: string | null;
+    customs_batch_code?: string | null;
     created_at: string;
   }>;
   deliveryRequest?: {

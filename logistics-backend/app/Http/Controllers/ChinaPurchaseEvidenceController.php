@@ -282,7 +282,8 @@ final class ChinaPurchaseEvidenceController extends Controller
         $orderId = TaobaoPurchaseOrder::query()->findOrFail($purchase)->order_id;
 
         return DB::transaction(function () use ($orderId, $purchase, $callback) {
-            Order::query()->lockForUpdate()->findOrFail($orderId);
+            $order = Order::query()->lockForUpdate()->findOrFail($orderId);
+            app(\App\Services\Support\WalletCancellationWorkflow::class)->assertPurchaseAllowed($order);
 
             return $callback(TaobaoPurchaseOrder::query()->where('order_id', $orderId)->lockForUpdate()->findOrFail($purchase));
         });

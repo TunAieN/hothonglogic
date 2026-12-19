@@ -1,3 +1,5 @@
+import {FeeTiers} from './FeeTiers';
+import type {Fee} from './PurchaseFeePanel';
 import {
   Alert,
   Avatar,
@@ -77,6 +79,7 @@ export type RiskAssessmentEvidence = {
 };
 
 type Props = {
+  feeReview?: {fee?:Fee;error?:string};
   open: boolean;
   order?: Order;
   loading: boolean;
@@ -139,6 +142,7 @@ export function OrderConfirmationModal({
   onEvidenceChange,
   onRetry,
   onCancel,
+  feeReview,
   onConfirm,
 }: Props) {
   const items = order?.items ?? [];
@@ -243,6 +247,12 @@ export function OrderConfirmationModal({
       </header>
 
       <div className="order-confirmation__body">
+        <section style={{ padding: 14, background: '#f3f7fc', borderRadius: 8 }}>
+          <strong>Phí mua hộ {feeReview?.fee?.version ? '· v'+feeReview.fee.version : ''} </strong>
+          {feeReview?.fee?.final_amount_vnd != null ? formatVnd(feeReview.fee.final_amount_vnd) :
+            feeReview?.error || feeReview?.fee?.message || 'Đang tải dự toán…'}
+          <FeeTiers tiers={feeReview?.fee?.tiers}/>
+        </section>
         <section className="order-confirmation__overview">
           <div className="order-confirmation__overview-cell"><span>Đơn hàng</span><Tooltip title={order?.order_code}><strong>{order?.order_code ?? "-"}</strong></Tooltip><small>{formatDateTime(order?.created_at)} · {order?.purchaseAssignment?.owner?.name ?? "Chưa phân công"}</small></div>
           <div className="order-confirmation__overview-cell order-confirmation__overview-customer"><Avatar size={34} icon={<UserOutlined />} src={order?.customer?.avatar} /><div><span>Khách hàng</span><Tooltip title={order?.customer?.email}><strong>{order?.customer?.name ?? "-"}</strong></Tooltip></div></div>

@@ -1,3 +1,4 @@
+import { ghnStatusLabel } from "../../shared/ghn";
 import { useEffect, useRef, useState } from "react";
 import { Alert, Button, Card, Checkbox, Col, Descriptions, Form, Input, InputNumber, Row, Select, Space, Timeline, Typography } from "antd";
 import { client, syncGraphqlAuthToken } from "../../providers/graphqlClient";
@@ -36,12 +37,6 @@ const statusFields = "configured shop_id create_available cod_limit_vnd fixture_
 const orderFields = "order_code carrier_status carrier_updated_at created_at cod_vnd cod_collected cod_transferred payment_type_id actual_weight_g chargeable_weight_g create_fee_vnd soc_fee_vnd soc_fee_basis timeline { status time }";
 const money = (value?: number | null) => value == null ? "Chưa có" : `${value.toLocaleString("vi-VN")} đ`;
 const grams = (value?: number | null) => value == null ? "Chưa có" : `${value.toLocaleString("vi-VN")} g`;
-const labels: Record<string, string> = {
-  ready_to_pick: "Chờ GHN lấy hàng", picking: "Đang lấy hàng", picked: "Đã lấy hàng",
-  storing: "Đang lưu kho hãng", transporting: "Đang vận chuyển", sorting: "Đang phân loại",
-  delivering: "Đang giao", delivered: "Đã giao", delivery_fail: "Giao thất bại",
-  waiting_to_return: "Chờ hoàn", returning: "Đang hoàn", returned: "Đã hoàn", cancel: "Đã hủy",
-};
 
 export function GhnSandboxPage() {
   const [status, setStatus] = useState<SandboxStatus>();
@@ -115,8 +110,8 @@ export function GhnSandboxPage() {
     }
   };
   return <div className="shipping-page">
-    <Typography.Title level={2}>GHN Staging</Typography.Title>
-    <Alert type="warning" showIcon title="GHN STAGING — KHÔNG PHẢI ĐƠN GIAO THỰC TẾ"
+    <Typography.Title level={2}>GHN thử nghiệm</Typography.Title>
+    <Alert type="warning" showIcon title="GHN THỬ NGHIỆM — KHÔNG PHẢI ĐƠN GIAO THỰC TẾ"
       description={status?.business_dispatch_allowed
         ? "Các thao tác tại đây dùng hồ sơ thử riêng, tách khỏi đơn hàng và Shipment."
         : "Khu vực thử độc lập. Tạo vận đơn từ nhiệm vụ COD thật vẫn bị khóa trên database này."} />
@@ -124,15 +119,15 @@ export function GhnSandboxPage() {
     <Row gutter={[16, 16]}>
       <Col xs={24} lg={12}><Card title="Kết nối và tra cứu">
         <Space orientation="vertical" style={{ width: "100%" }}>
-          <Typography.Text>Shop {status?.shop_id ?? "—"}</Typography.Text>
-          {!status?.configured && <Typography.Text type="secondary">Chờ cấu hình token GHN Staging trên máy chủ.</Typography.Text>}
+          <Typography.Text>Cửa hàng {status?.shop_id ?? "—"}</Typography.Text>
+          {!status?.configured && <Typography.Text type="secondary">Chờ cấu hình mã xác thực GHN thử nghiệm trên máy chủ.</Typography.Text>}
           <Button disabled={disabled} loading={busy === "verify"} onClick={() => void run<{ shop_id: string; pickup_address: string }>("verify",
             "mutation { verifyGhnSandbox { shop_id pickup_address } }", {}, setVerifiedShop)}>Kiểm tra kết nối</Button>
-          {verifiedShop && <Alert type="success" showIcon title={`GHN Staging xác nhận Shop ${verifiedShop.shop_id} hoạt động`} description={verifiedShop.pickup_address} />}
+          {verifiedShop && <Alert type="success" showIcon title={`GHN thử nghiệm xác nhận cửa hàng ${verifiedShop.shop_id} hoạt động`} description={verifiedShop.pickup_address} />}
           <Space.Compact style={{ width: "100%" }}>
-            <Input aria-label="Mã vận đơn Staging" value={code} onChange={(event) => setCode(event.target.value)} onPressEnter={() => {
+            <Input aria-label="Mã vận đơn thử nghiệm" value={code} onChange={(event) => setCode(event.target.value)} onPressEnter={() => {
               if (code.trim() && !disabled) lookup(code.trim());
-            }} placeholder="Mã vận đơn Staging" maxLength={50} />
+            }} placeholder="Mã vận đơn thử nghiệm" maxLength={50} />
             <Button disabled={disabled || !code.trim()} loading={busy === "lookup"} onClick={() => lookup(code.trim())}>Tra cứu</Button>
           </Space.Compact>
         </Space>
@@ -185,7 +180,7 @@ export function GhnSandboxPage() {
               </Col>)}
             </Row>
             <Form.Item name="payment_type_id" label="Bên chịu cước" rules={[{ required: true }]}>
-              <Select options={[{ value: 1, label: "Shop" }, { value: 2, label: "Người nhận" }]} />
+              <Select options={[{ value: 1, label: "Cửa hàng" }, { value: 2, label: "Người nhận" }]} />
             </Form.Item>
             <Space wrap>
               <Button loading={busy === "validate"} onClick={() => void prepare("validate")}>Kiểm tra dữ liệu</Button>
@@ -194,27 +189,27 @@ export function GhnSandboxPage() {
               {validated && <Typography.Text type="success">Dữ liệu thử hợp lệ</Typography.Text>}
             </Space>
           </Form>
-          <Checkbox checked={confirmed} disabled={createDisabled || !validated} onChange={(event) => setConfirmed(event.target.checked)}>Tôi xác nhận dữ liệu và COD chỉ dùng trên GHN Staging</Checkbox>
-          <Button type="primary" disabled={createDisabled || !confirmed || !validated} loading={busy === "create"} onClick={() => void prepare("create")}>Tạo vận đơn GHN Staging</Button>
+          <Checkbox checked={confirmed} disabled={createDisabled || !validated} onChange={(event) => setConfirmed(event.target.checked)}>Tôi xác nhận dữ liệu và COD chỉ dùng trên GHN thử nghiệm</Checkbox>
+          <Button type="primary" disabled={createDisabled || !confirmed || !validated} loading={busy === "create"} onClick={() => void prepare("create")}>Tạo vận đơn GHN thử nghiệm</Button>
         </Space>
       </Card></Col>
-      {order && <Col span={24}><Card title={`Vận đơn Staging ${order.order_code}`} extra={<Button disabled={disabled} onClick={() => lookup(order.order_code)}>Đồng bộ tracking</Button>}>
+      {order && <Col span={24}><Card title={`Vận đơn thử nghiệm ${order.order_code}`} extra={<Button disabled={disabled} onClick={() => lookup(order.order_code)}>Đồng bộ hành trình</Button>}>
         <Descriptions size="small" column={{ xs: 1, sm: 2, lg: 3 }} items={[
-          { key: "status", label: "Trạng thái hãng", children: order.carrier_status ? labels[order.carrier_status] ?? order.carrier_status : "Chưa có" },
+          { key: "status", label: "Trạng thái hãng", children: order.carrier_status ? ghnStatusLabel(order.carrier_status) : "Chưa có" },
           { key: "updated", label: "Lần cập nhật từ GHN", children: order.carrier_updated_at ? new Date(order.carrier_updated_at).toLocaleString("vi-VN") : "Chưa có" },
           { key: "cod", label: "COD", children: money(order.cod_vnd) },
           { key: "collected", label: "Hãng xác nhận đã thu COD", children: order.cod_collected ? "Có" : "Chưa" },
           { key: "transferred", label: "Hãng xác nhận đã chuyển COD", children: order.cod_transferred ? "Có" : "Chưa" },
           { key: "weight", label: "Cân thực", children: grams(order.actual_weight_g) },
           { key: "charge", label: "Cân tính cước", children: grams(order.chargeable_weight_g) },
-          { key: "payer", label: "Bên chịu cước", children: order.payment_type_id === 1 ? "Shop" : order.payment_type_id === 2 ? "Người nhận" : "Chưa có" },
+          { key: "payer", label: "Bên chịu cước", children: order.payment_type_id === 1 ? "Cửa hàng" : order.payment_type_id === 2 ? "Người nhận" : "Chưa có" },
           { key: "create", label: "Cước lúc tạo", children: money(order.create_fee_vnd) },
-          { key: "soc", label: "Cước tra cứu SOC", children: order.soc_fee_basis === "components" ? `${money(order.soc_fee_vnd)} (cộng các khoản phí)` : money(order.soc_fee_vnd) },
-          { key: "delta", label: "SOC trừ cước lúc tạo", children: money(order.soc_fee_vnd != null && order.create_fee_vnd != null ? order.soc_fee_vnd - order.create_fee_vnd : null) },
+          { key: "soc", label: "Cước đối soát GHN", children: order.soc_fee_basis === "components" ? `${money(order.soc_fee_vnd)} (cộng các khoản phí)` : money(order.soc_fee_vnd) },
+          { key: "delta", label: "Cước đối soát GHN trừ cước lúc tạo", children: money(order.soc_fee_vnd != null && order.create_fee_vnd != null ? order.soc_fee_vnd - order.create_fee_vnd : null) },
         ]} />
         {order.timeline.length > 0 && <Timeline items={order.timeline.map((event, index) => ({
           key: `${event.status}-${event.time}-${index}`,
-          content: `${labels[event.status] ?? event.status}${event.time ? " · " + new Date(event.time).toLocaleString("vi-VN") : ""}`,
+          content: `${ghnStatusLabel(event.status)}${event.time ? " · " + new Date(event.time).toLocaleString("vi-VN") : ""}`,
         }))} />}
       </Card></Col>}
     </Row>

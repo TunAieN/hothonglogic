@@ -98,7 +98,10 @@ class ValueAddedRateController extends Controller
                 abort_if($rate->effective_to && $rate->effective_to->lte(now()), 422, 'Bảng giá đã hết hạn.');
                 $overlap = FeeRateCard::where('service_id', $serviceId)->where('status', 'published')->whereKeyNot($card)
                     ->where(fn ($q) => $q->whereNull('effective_to')->orWhere('effective_to', '>', $rate->effective_from))
-                    ->when($rate->effective_to, fn ($q) => $q->where('effective_from', '<', $rate->effective_to))->exists();
+                    ->when($rate->effective_to, fn ($q) => $q->where('effective_from', '<', $rate->effective_to))->get()
+                    ->contains(fn ($other) => ! ValueAddedService::distinctWoodMethods($service->code,
+                        json_decode($rate->quantity_rules, true, flags: JSON_THROW_ON_ERROR),
+                        json_decode($other->quantity_rules, true, flags: JSON_THROW_ON_ERROR)));
                 abort_if($overlap, 409, 'Có phiên bản khác chồng thời gian hiệu lực.');
                 $rate->update(['status' => 'published', 'approved_by' => $request->user()->id, 'approved_at' => now()]);
             } else {

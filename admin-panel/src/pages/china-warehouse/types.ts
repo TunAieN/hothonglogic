@@ -19,7 +19,7 @@ export type ChinaWarehousePackage = {
   orderKind?: "purchase" | "consignment";
   orderTrackingId?: string;
   receiverName: string;
-  receiverUserId?: string;
+  receiverRole?: string;
   crossBorderServiceId?: string;
   crossBorderRouteId?: string;
   crossBorderServiceName?: string;
@@ -53,7 +53,6 @@ export type ChinaWarehousePackage = {
 export type PackageFormValues = {
   receiptConfirmed?: boolean;
   trackingCode: string;
-  receiverUserId?: string;
   warehouseId?: string;
   weight: number;
   actualLength?: number;
@@ -90,15 +89,7 @@ export type TrackingValidation = {
 
 export type ChinaWarehouseReceivingOptions = {
   warehouses: Array<{ id: string; code: string; name: string; address?: string | null; status: string }>;
-  receivers: Array<{
-    id: string;
-    name: string;
-    email: string;
-    phone?: string | null;
-    department?: string | null;
-    status: string;
-    role?: { id: string; key?: string | null; name: string; description?: string | null; permissions?: string[] | null } | null;
-  }>;
+  receiving_warehouses: ChinaWarehouseReceivingOptions["warehouses"];
 };
 
 export type ChinaWarehouseFilters = {

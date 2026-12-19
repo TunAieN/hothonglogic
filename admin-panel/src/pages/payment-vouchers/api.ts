@@ -1,6 +1,6 @@
 import { ClientError } from "graphql-request";
 import { client, syncGraphqlAuthToken } from "../../providers/graphqlClient";
-import type { CustomerAddress, EligiblePaymentPackage, GhnDistrict, GhnProvince, GhnShippingQuote, GhnWard, PaymentAccount, PaymentVoucher, VoucherPreview, VoucherSurchargeInput } from "./types";
+import type { CustomerAddress, EligiblePaymentPackage, GhnDistrict, GhnProvince, GhnShippingQuote, GhnWard, PaymentAccount, PaymentVoucher, VoucherPreview, VoucherSurchargeInput, VoucherTaxReadiness } from "./types";
 
 const PACKAGE_FIELDS = `
   id
@@ -90,7 +90,7 @@ const VOUCHER_FIELDS = `
     total_amount
     vnPackage { ${PACKAGE_FIELDS} }
   }
-  items { id item_type description quantity unit_price amount reference_type reference_id created_at }
+  items { id item_type description quantity unit_price amount reference_type reference_id created_at customs_batch_code }
   deliveryRequest {
     id delivery_method preferred_carrier delivery_note status shipping_task_id checkout_method checkout_warehouse { id name address }
     address { id receiver_name receiver_phone province_code province_name district_code district_name ward_code ward_name address_line full_address }
@@ -123,6 +123,15 @@ export const getPaymentErrorMessage = (error: unknown) => {
   return error instanceof Error ? error.message : "Có lỗi không xác định.";
 };
 
+export const fetchVoucherTaxReadiness = async (packageIds: string[], signal?: AbortSignal) => {
+  if (!packageIds.length) return new Map<string, VoucherTaxReadiness>();
+  const query = `query VoucherTaxReadiness($ids: [ID!]!) {
+    paymentVoucherTaxReadiness(package_ids: $ids) { package_id batch_id state eligible reason message }
+  }`;
+  const result = await requestGraphql<{ paymentVoucherTaxReadiness: VoucherTaxReadiness[] }, { ids: string[] }>(query, { ids: packageIds }, signal);
+  return new Map(result.paymentVoucherTaxReadiness.map((row) => [row.package_id, row]));
+};
+
 export const fetchEligiblePaymentPackages = async (signal?: AbortSignal) => {
   const query = `
     query EligiblePaymentPackages($page: Int!, $first: Int!) {
@@ -133,7 +142,9 @@ export const fetchEligiblePaymentPackages = async (signal?: AbortSignal) => {
     }
   `;
   const res = await requestGraphql<{ eligiblePaymentPackages: { data: EligiblePaymentPackage[] } }, { page: number; first: number }>(query, { page: 1, first: 200 }, signal);
-  return res.eligiblePaymentPackages.data;
+  const packages = res.eligiblePaymentPackages.data;
+  const readiness = await fetchVoucherTaxReadiness(packages.map(({ id }) => id), signal);
+  return packages.map((item) => ({ ...item, taxReadiness: readiness.get(item.id) }));
 };
 
 export const notifyPickupWarehouseChange = (packageIds: string[]) => requestGraphql<{ notifyPickupWarehouseChange: boolean }, { packageIds: string[] }>(
@@ -231,6 +242,10 @@ export const previewPaymentVoucher = async (packageIds: string[], surcharges: Vo
         storage_total
         shipping_deposit_credit
         storage_quote_hash
+      import_duty_total
+      import_vat_total
+      customs_tax_batches
+      customs_tax_quote_hash
         storage_items { cn_package_id site billable_days amount_vnd calculated_through }
         vas_items { id cn_package_id service_name amount_vnd }
         china_domestic_shipping_total
@@ -258,6 +273,7 @@ export const createPaymentVoucher = async (input: {
   package_ids: string[];
   checkout_revisions?: string[];
   storage_quote_hash?: string;
+  customs_tax_quote_hash?: string;
   request_uuid: string;
   vn_warehouse_id?: string;
   delivery_method: "pickup_at_warehouse" | "delivery";

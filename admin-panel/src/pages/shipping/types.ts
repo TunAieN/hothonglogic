@@ -1,10 +1,18 @@
 export type ShippingPackage = {
+  receive_method?: string;
+  receive_warehouse_id?: string | null;
+  customer_id?: string | null;
+  voucher_code?: string | null;
+  payment_plan?: string | null;
+  paid_vnd?: number | null;
+  dispatch_status?: string | null;
   payment_status?: string | null;
   dispatch_method?: string | null;
   remaining_vnd?: number | null;
   payment_voucher_id?: string | null;
   cod_held_vnd?: number | null;
   dispatch_reason?: string | null;
+  can_dispatch?: boolean | null;
   dispatch_warehouse?: string | null;
   id: string;
   tracking_number?: string | null;
@@ -37,6 +45,7 @@ export type ShippingQueueOrder = {
 };
 
 export type ShippingQueueStats = {
+  dispatchable_packages: number;
   total_orders: number;
   total_packages: number;
   total_weight: number;
@@ -59,6 +68,7 @@ export type ShippingQueuePage = {
 };
 
 export type ShippingQueueFilter = {
+  receive_method?: string;
   search?: string;
   status?: string;
   carrier?: string;
@@ -74,11 +84,12 @@ export type ShippingTaskOptions = {
 };
 
 export type CreateShippingTaskInput = {
+  package_ids?: string[];
   order_ids: string[];
   delivery_staff_id?: string;
   carrier_code: string;
   carrier_name?: string;
-  scheduled_delivery_date: string;
+  scheduled_delivery_date?: string;
   vn_warehouse_id: string;
   note?: string;
   service_type?: string;
@@ -156,6 +167,15 @@ export type ShippingTaskGhnPreview = {
 };
 
 export type ShippingTask = {
+  pickup_detail?: {
+    warehouse_id: string | null;
+    can_collect: boolean;
+    can_invoice: boolean;
+    updated_at?: string | null;
+    warehouse_address?: string | null;
+    vouchers: Array<{id:string; code:string; subtotal:number; deposit:number; credit:number; paid:number; remaining:number; status:string; approval:string;
+      bank_review:boolean; receipts:Array<{code:string; method:string; amount:number; at?:string; actor?:string}>}>;
+  } | null;
   id: string;
   task_code: string;
   export_slip_id?: string | null;
@@ -173,6 +193,8 @@ export type ShippingTask = {
   created_at?: string | null;
   scheduled_delivery_date?: string | null;
   status: string;
+  dispatch_phase?: string | null;
+  dispatch_outcome?: { id: string; tracking_number?: string | null; status: "ready" | "blocked" | "held" | "reassigned"; reason: string }[] | null;
   note?: string | null;
   service_type?: string | null;
   delivery_method?: string | null;
@@ -219,6 +241,7 @@ export type ShippingTask = {
 export type ShippingTaskStats = {
   total_tasks: number;
   preparing: number;
+  ready_for_pickup: number;
   in_transit: number;
   completed: number;
   cancelled: number;
@@ -327,6 +350,10 @@ export type ExportSlip = {
   history?: Array<{
     id: string;
     action: string;
+    package_ids?: string[];
+    evidence?: string | null;
+    reason?: string | null;
+    note?: string | null;
     from_status?: string | null;
     to_status?: string | null;
     actor_name?: string | null;

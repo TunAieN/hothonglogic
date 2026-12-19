@@ -5,6 +5,7 @@ use App\Http\Controllers\ChinaPurchaseEvidenceController;
 use App\Http\Controllers\CrossBorderOrderController;
 use App\Http\Controllers\GhnStagingWebhookController;
 use App\Http\Controllers\PartnerBatchCostController;
+use App\Http\Controllers\CustomsTaxFinanceController;
 use App\Http\Controllers\PartnerTransportController;
 use App\Http\Controllers\PurchaseOwnershipController;
 use App\Http\Controllers\SepayWebhookController;
@@ -16,6 +17,12 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware(['auth:api', 'throttle:60,1', 'support.qa'])->group(function () {
+    Route::get('cn-batches/{batch}/import-tax', [\App\Http\Controllers\BatchImportTaxController::class, 'show'])->whereNumber('batch');
+    Route::post('cn-batches/{batch}/import-tax', [\App\Http\Controllers\BatchImportTaxController::class, 'store'])->whereNumber('batch')->middleware('business.writes');
+    Route::post('cn-batches/{batch}/import-tax/confirm', [\App\Http\Controllers\BatchImportTaxController::class, 'confirm'])->whereNumber('batch')->middleware('business.writes');
+    Route::get('cn-batches/{batch}/journey', [\App\Http\Controllers\BatchJourneyController::class, 'show'])->whereNumber('batch');
+    Route::post('cn-batches/{batch}/journey', [\App\Http\Controllers\BatchJourneyController::class, 'store'])->whereNumber('batch')->middleware('business.writes');
+    Route::get('cn-batches/{batch}/journey/documents/{evidence}', [\App\Http\Controllers\BatchJourneyController::class, 'document'])->whereNumber(['batch', 'evidence']);
     Route::prefix('consignment-operations')->controller(\App\Http\Controllers\ConsignmentOperationsController::class)->group(function () {
         Route::get('/', 'index');
         Route::get('warehouses', 'warehouses');
@@ -30,6 +37,7 @@ Route::middleware(['auth:api', 'throttle:60,1', 'support.qa'])->group(function (
             Route::post('packages/{package}/verify', 'verify')->whereNumber('package');
             Route::post('packages/{package}/measure', 'measure')->whereNumber('package');
             Route::post('tasks/{task}/complete', 'complete')->whereNumber('task');
+            Route::post('tasks/{task}/fee-consent', 'sendFeeConsent')->whereNumber('task')->middleware('throttle:20,1');
             Route::post('tasks/{task}/evidence', 'upload')->whereNumber('task');
             Route::post('tasks/{task}/evidence/remove', 'removeEvidence')->whereNumber('task');
             Route::post('warehouses/{warehouse}', 'warehouse')->whereNumber('warehouse');
@@ -79,6 +87,12 @@ Route::middleware(['auth:api', 'throttle:60,1', 'support.qa'])->group(function (
             });
         });
     }
+    Route::post('wallet-cancellations/{case}/refunds/{refund}', [\App\Http\Controllers\WalletCancellationController::class, 'advanceRefund'])->whereNumber(['case', 'refund'])->middleware('business.writes');
+    Route::post('wallet-cancellations/{case}/reject', [\App\Http\Controllers\WalletCancellationController::class, 'reject'])->whereNumber('case')->middleware('business.writes');
+    Route::get('wallet-cancellations/orders', [\App\Http\Controllers\WalletCancellationController::class, 'orders']);
+    Route::get('wallet-cancellations', [\App\Http\Controllers\WalletCancellationController::class, 'index']);
+    Route::post('wallet-cancellations', [\App\Http\Controllers\WalletCancellationController::class, 'store'])->middleware('business.writes');
+    Route::post('wallet-cancellations/{case}/finish', [\App\Http\Controllers\WalletCancellationController::class, 'finish'])->whereNumber('case')->middleware('business.writes');
     Route::prefix('support-cases')->controller(SupportCaseController::class)->group(function () {
         Route::get('/', 'index');
         Route::get('options', 'options');
@@ -143,6 +157,10 @@ Route::middleware(['auth:api', 'throttle:60,1', 'support.qa'])->group(function (
         Route::post('deactivate', 'deactivate')->middleware('business.writes');
     });
     Route::get('cn-batches/{batch}/partner-cost', [PartnerBatchCostController::class, 'show'])->whereNumber('batch');
+    Route::get('reports/customs-tax', [CustomsTaxFinanceController::class, 'report']);
+    Route::get('reports/customs-tax/{batch}', [CustomsTaxFinanceController::class, 'details'])->whereNumber('batch');
+    Route::get('cn-batches/{batch}/partner-customs-tax', [CustomsTaxFinanceController::class, 'partner'])->whereNumber('batch');
+    Route::post('cn-batches/{batch}/partner-customs-tax', [CustomsTaxFinanceController::class, 'record'])->whereNumber('batch')->middleware('business.writes');
     Route::post('cn-batches/{batch}/partner-cost/confirm', [PartnerBatchCostController::class, 'confirm'])->whereNumber('batch')->middleware('business.writes');
     Route::get('orders/{order}/cross-border', [CrossBorderOrderController::class, 'show'])->whereNumber('order');
     Route::patch('orders/{order}/cross-border', [CrossBorderOrderController::class, 'update'])->whereNumber('order')->middleware('business.writes');

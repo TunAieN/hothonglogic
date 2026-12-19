@@ -81,68 +81,89 @@ class ShippingRateService
     {
         BusinessWriteGuard::assertEnabled(__METHOD__);
 
-        $rate = ShippingRate::query()->findOrFail($id);
-        RateMutationSafety::assertEditable($rate);
-        $rate->update(['status' => ShippingRate::STATUS_INACTIVE]);
+        return $this->withEditableRate($id, function (ShippingRate $rate) {
+            $rate->update(['status' => ShippingRate::STATUS_INACTIVE]);
 
-        return $this->show($rate->id);
+            return $this->show($rate->id);
+        });
     }
 
     public function createDetail(int|string $rateId, array $input): ShippingRateDetail
     {
         BusinessWriteGuard::assertEnabled(__METHOD__);
 
-        $rate = ShippingRate::query()->with('details')->findOrFail($rateId);
-        RateMutationSafety::assertEditable($rate);
-        $details = $rate->details->map(fn ($row) => [
-            'min_weight' => $this->detailMin($row),
-            'max_weight' => $this->detailMax($row),
-            'price' => $this->detailPrice($row),
-        ])->push([
-            'min_weight' => $input['min_weight'] ?? $input['weight_from'] ?? 0,
-            'max_weight' => $input['max_weight'] ?? $input['weight_to'] ?? null,
-            'price' => $input['price'] ?? $input['price_per_kg'] ?? 0,
-        ])->all();
-        $this->assertDetailsValid($details);
+        return $this->withEditableRate($rateId, function (ShippingRate $rate) use ($rateId, $input) {
+            $details = $rate->details->map(fn ($row) => [
+                'min_weight' => $this->detailMin($row),
+                'max_weight' => $this->detailMax($row),
+                'price' => $this->detailPrice($row),
+            ])->push([
+                'min_weight' => $input['min_weight'] ?? $input['weight_from'] ?? 0,
+                'max_weight' => $input['max_weight'] ?? $input['weight_to'] ?? null,
+                'price' => $input['price'] ?? $input['price_per_kg'] ?? 0,
+            ])->all();
+            $this->assertDetailsValid($details);
 
-        $this->assertCrossBorderSchedule($rate->getAttributes(), $rate->details->map(fn ($row) => $row->getAttributes())->push($this->normalizeDetailInput($rateId, $input))->all());
+            $this->assertCrossBorderSchedule($rate->getAttributes(), $rate->details->map(fn ($row) => $row->getAttributes())->push($this->normalizeDetailInput($rateId, $input))->all());
 
-        return ShippingRateDetail::query()->create($this->normalizeDetailInput($rateId, $input));
+            return ShippingRateDetail::query()->create($this->normalizeDetailInput($rateId, $input));
+        });
     }
 
     public function updateDetail(int|string $id, array $input): ShippingRateDetail
     {
         BusinessWriteGuard::assertEnabled(__METHOD__);
 
-        $detail = ShippingRateDetail::query()->findOrFail($id);
-        $rate = ShippingRate::query()->with('details')->findOrFail($detail->rate_id);
-        RateMutationSafety::assertEditable($rate);
-        $details = $rate->details->filter(fn ($row) => (int) $row->id !== (int) $detail->id)->map(fn ($row) => [
-            'min_weight' => $this->detailMin($row),
-            'max_weight' => $this->detailMax($row),
-            'price' => $this->detailPrice($row),
-        ])->push([
-            'min_weight' => $input['min_weight'] ?? $input['weight_from'] ?? $this->detailMin($detail),
-            'max_weight' => array_key_exists('max_weight', $input) ? $input['max_weight'] : ($input['weight_to'] ?? $this->detailMax($detail)),
-            'price' => $input['price'] ?? $input['price_per_kg'] ?? $this->detailPrice($detail),
-        ])->all();
-        $this->assertDetailsValid($details);
-        $this->assertCrossBorderSchedule($rate->getAttributes(), $rate->details->filter(fn ($row) => $row->id !== $detail->id)->map(fn ($row) => $row->getAttributes())->push($this->normalizeDetailInput($detail->rate_id, $input, $detail))->all());
-        $detail->update($this->normalizeDetailInput($detail->rate_id, $input, $detail));
+        return $this->withEditableDetail($id, function (ShippingRate $rate, ShippingRateDetail $detail) use ($input) {
+            $details = $rate->details->filter(fn ($row) => (int) $row->id !== (int) $detail->id)->map(fn ($row) => [
+                'min_weight' => $this->detailMin($row),
+                'max_weight' => $this->detailMax($row),
+                'price' => $this->detailPrice($row),
+            ])->push([
+                'min_weight' => $input['min_weight'] ?? $input['weight_from'] ?? $this->detailMin($detail),
+                'max_weight' => array_key_exists('max_weight', $input) ? $input['max_weight'] : ($input['weight_to'] ?? $this->detailMax($detail)),
+                'price' => $input['price'] ?? $input['price_per_kg'] ?? $this->detailPrice($detail),
+            ])->all();
+            $this->assertDetailsValid($details);
+            $this->assertCrossBorderSchedule($rate->getAttributes(), $rate->details->filter(fn ($row) => $row->id !== $detail->id)->map(fn ($row) => $row->getAttributes())->push($this->normalizeDetailInput($detail->rate_id, $input, $detail))->all());
+            $detail->update($this->normalizeDetailInput($detail->rate_id, $input, $detail));
 
-        return $detail->fresh();
+            return $detail->fresh();
+        });
     }
 
     public function deleteDetail(int|string $id): bool
     {
         BusinessWriteGuard::assertEnabled(__METHOD__);
 
-        $detail = ShippingRateDetail::query()->findOrFail($id);
-        $rate = ShippingRate::query()->with('details')->findOrFail($detail->rate_id);
-        RateMutationSafety::assertEditable($rate);
-        $this->assertCrossBorderSchedule($rate->getAttributes(), $rate->details->filter(fn ($row) => $row->id !== $detail->id)->map(fn ($row) => $row->getAttributes())->all());
+        return $this->withEditableDetail($id, function (ShippingRate $rate, ShippingRateDetail $detail) {
+            $this->assertCrossBorderSchedule($rate->getAttributes(), $rate->details->filter(fn ($row) => $row->id !== $detail->id)->map(fn ($row) => $row->getAttributes())->all());
 
-        return (bool) $detail->delete();
+            return (bool) $detail->delete();
+        });
+    }
+
+    private function withEditableDetail(int|string $id, callable $operation): mixed
+    {
+        // Take locks in the same order as replacing all bands or publishing a rate.
+        $rateId = ShippingRateDetail::query()->findOrFail($id)->rate_id;
+
+        return $this->withEditableRate($rateId, function (ShippingRate $rate) use ($id, $operation) {
+            $detail = $rate->details()->whereKey($id)->lockForUpdate()->firstOrFail();
+
+            return $operation($rate, $detail);
+        });
+    }
+
+    private function withEditableRate(int|string $id, callable $operation): mixed
+    {
+        return DB::transaction(function () use ($id, $operation) {
+            $rate = ShippingRate::query()->lockForUpdate()->findOrFail($id);
+            RateMutationSafety::assertEditable($rate);
+            $rate->setRelation('details', $rate->details()->lockForUpdate()->get());
+
+            return $operation($rate);
+        });
     }
 
     public function findActiveRate(array $criteria = []): ?ShippingRate

@@ -2,6 +2,7 @@
 
 namespace App\GraphQL\Resolvers;
 
+use App\Models\CnBatch;
 use App\Models\VnPackage;
 use App\Models\VnWarehouse;
 use App\Services\Warehouses\Vietnam\VietnamWarehouseReceiptService;
@@ -19,7 +20,11 @@ class VietnamWarehouseResolver
 
     public function cnBatchByCode($_, array $args)
     {
-        return $this->service->findBatchByCode($args['batch_code']);
+        $batch = $this->service->findBatchByCode($args['batch_code']);
+        abort_if(in_array($batch->status, [CnBatch::STATUS_COMPLETED, CnBatch::STATUS_CANCELLED], true),
+            422, 'Lô hàng này không còn khả dụng để nhập kho Việt Nam.');
+
+        return $batch;
     }
 
     public function batches(): Builder
@@ -30,7 +35,12 @@ class VietnamWarehouseResolver
 
     public function vietnamWarehouseReceipt($_, array $args): array
     {
-        $batch = $this->service->findBatchByCode($args['batch_code']);
+        try {
+            $batch = $this->service->findBatchByCode($args['batch_code']);
+            $this->service->assertReceiptLookupAllowed($batch);
+        } catch (HttpException $error) {
+            $this->throwReceiptInputError($error);
+        }
         $receipt = $batch->vnBatchReceipt;
 
         return $this->service->buildReceiptPayload($batch, $receipt);
@@ -86,7 +96,20 @@ class VietnamWarehouseResolver
 
     public function startVietnamWarehouseReceipt($_, array $args)
     {
-        return DB::transaction(fn () => $this->service->startReceipt($args['input'] ?? []));
+        try {
+            return DB::transaction(fn () => $this->service->startReceipt($args['input'] ?? []));
+        } catch (HttpException $error) {
+            $this->throwReceiptInputError($error);
+        }
+    }
+
+    private function throwReceiptInputError(HttpException $error): never
+    {
+        if (in_array($error->getStatusCode(), [404, 409, 422], true)) {
+            throw new UserError($error->getMessage());
+        }
+
+        throw $error;
     }
 
     public function receiptWarehouseOptions()
@@ -107,17 +130,17 @@ class VietnamWarehouseResolver
 
     public function scanVietnamPackage($_, array $args): array
     {
-        return DB::transaction(fn () => $this->service->scanPackage($args['input'] ?? []));
+        return $this->receiptTransaction(fn () => $this->service->scanPackage($args['input'] ?? []));
     }
 
     public function removeVietnamPackage($_, array $args): array
     {
-        return DB::transaction(fn () => $this->service->removePackage($args['id']));
+        return $this->receiptTransaction(fn () => $this->service->removePackage($args['id']));
     }
 
     public function inspectVietnamPackageItems($_, array $args): array
     {
-        return DB::transaction(fn () => $this->service->inspectPackageItems(
+        return $this->receiptTransaction(fn () => $this->service->inspectPackageItems(
             $args['package_id'],
             $args['items'] ?? [],
         ));
@@ -125,7 +148,7 @@ class VietnamWarehouseResolver
 
     public function resolveVietnamReceiptDiscrepancy($_, array $args): array
     {
-        return DB::transaction(fn () => $this->service->resolveReceiptDiscrepancy(
+        return $this->receiptTransaction(fn () => $this->service->resolveReceiptDiscrepancy(
             $args['receipt_id'],
             $args['resolution_note'] ?? null,
         ));
@@ -133,24 +156,33 @@ class VietnamWarehouseResolver
 
     public function resolveVietnamPackageDiscrepancy($_, array $args): array
     {
-        return DB::transaction(fn () => $this->service->resolvePackageDiscrepancy(
+        return $this->receiptTransaction(fn () => $this->service->resolvePackageDiscrepancy(
             $args['package_id'],
             $args['resolution_note'] ?? null,
+            $args['source_tracking_number'] ?? null,
         ));
     }
 
     public function updateVietnamPackageError($_, array $args): VnPackage
     {
-        return DB::transaction(fn () => $this->service->updatePackageError($args['input'] ?? []));
+        return $this->receiptTransaction(fn () => $this->service->updatePackageError($args['input'] ?? []));
     }
 
     public function confirmVietnamWarehouseReceipt($_, array $args)
     {
-        return DB::transaction(fn () => $this->service->confirmReceipt($args['receipt_id']));
+        return $this->receiptTransaction(fn () => $this->service->confirmReceipt($args['receipt_id']));
     }
 
     public function moveVietnamWarehouseReceiptToErrorQueue($_, array $args)
     {
-        return DB::transaction(fn () => $this->service->moveReceiptToErrorQueue($args['receipt_id']));
+        return $this->receiptTransaction(fn () => $this->service->moveReceiptToErrorQueue($args['receipt_id']));
+    }
+    private function receiptTransaction(callable $write): mixed
+    {
+        try {
+            return DB::transaction($write);
+        } catch (HttpException $error) {
+            throw new UserError($error->getMessage());
+        }
     }
 }
